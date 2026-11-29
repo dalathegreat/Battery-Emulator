@@ -24,6 +24,7 @@
 #include "ECMP-BATTERY.h"
 #include "ECMP-V2-BATTERY.h"
 #include "ENNOID-BMS.h"
+#include "FIAT-500E-BATTERY.h"
 #include "FISKER-OCEAN-BATTERY.h"
 #include "FORD-MACH-E-BATTERY.h"
 #include "FOXESS-BATTERY.h"
@@ -174,6 +175,8 @@ const char* name_for_battery_type(BatteryType type) {
       return Mg5Battery::Name;
     case BatteryType::StellantisEcmpV2:
       return EcmpV2Battery::Name;
+    case BatteryType::Fiat500e:
+      return Fiat500eBattery::Name;
 #endif
     case BatteryType::MgGen1:
       return MgGen1Battery::Name;
@@ -347,6 +350,8 @@ Battery* create_battery(BatteryType type) {
       return new Mg5Battery();
     case BatteryType::StellantisEcmpV2:
       return new EcmpV2Battery();
+    case BatteryType::Fiat500e:
+      return new Fiat500eBattery();
 #endif
     case BatteryType::MgGen1:
       return new MgGen1Battery();
@@ -469,6 +474,7 @@ bool battery_detects_capacity(BatteryType type) {
     case BatteryType::CmpSmartCar:
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::StellantisEcmpV2:
+    case BatteryType::Fiat500e:
 #endif
     case BatteryType::FordMachE:
     case BatteryType::GeelyGeometryC:
