@@ -10,7 +10,21 @@
 #include "../network/network_status.h"  // network_connected()
 
 #define MAX_LINE_LENGTH_PRINTF 128
-#define MAX_LENGTH_TIME_STR 14
+
+/* Log lines are stamped with the uptime, and once the clock is valid with the time in UTC,
+   2026-11-29T21:20:00.123Z, which syslog also gets as their RFC 5424 TIMESTAMP. Small flash devices
+   stick to the uptime, and leave syslog's time to the syslog server. */
+#ifndef SMALL_FLASH_DEVICE
+static constexpr bool UTC_STAMPS = true;
+#else
+static constexpr bool UTC_STAMPS = false;
+#endif  // SMALL_FLASH_DEVICE
+#define MAX_LENGTH_TIME_STR (UTC_STAMPS ? 26 : 14)
+
+// The clock a log line is stamped with: UTC ms, 0 while it is not valid
+static uint64_t log_clock_ms() {
+  return UTC_STAMPS ? clock_utc_ms() : 0;
+}
 
 bool previous_message_was_newline = true;
 
@@ -63,7 +77,8 @@ static size_t syslogLineLen = 0;
 // two tasks can never interleave inside syslogUdp (which produced corrupted packets before).
 //
 // Lines logged before we have connectivity simply wait in the queue and are sent once the sender
-// task sees the link come up. Record layout: [uint8 severity][uint64 UTC ms][task name\0][text\0]
+// task sees the link come up. Record layout: [uint8 severity][uint64 UTC ms][task name\0][text\0],
+// the UTC ms only with UTC_STAMPS
 #define SYSLOG_QUEUE_MAX 4096
 #define SYSLOG_MSG_MAX (SYSLOG_LINE_MAX + 24)  // room for the "[boot +N.NNNs] " prefix
 static char* syslogQueue = nullptr;
@@ -88,9 +103,11 @@ static void syslog_send(uint8_t sev, uint64_t utc_ms, const char* proc, const ch
   uint8_t pri = (uint8_t)((syslog_facility & 0x1F) * 8 + (sev & 0x07));
   // When the line was logged. While the clock is not valid, NILVALUE '-' -> the syslog server
   // stamps on receipt.
-  char timestamp[25] = "-";
-  if (utc_ms != 0) {
-    format_utc_timestamp(timestamp, sizeof(timestamp), utc_ms);
+  const char* timestamp = "-";
+  char stamp[25];
+  if (UTC_STAMPS && utc_ms != 0) {
+    format_utc_timestamp(stamp, sizeof(stamp), utc_ms);
+    timestamp = stamp;
   }
   if (syslogUdp.beginPacket(syslog_ip.c_str(), syslog_port)) {
     // RFC 5424: <PRI>1 TIMESTAMP HOSTNAME APP PROCID MSGID MSG
@@ -109,7 +126,7 @@ static void syslog_queue_push(uint8_t sev, const char* msg) {
     proc = "-";  // NILVALUE
   }
   size_t plen = strlen(proc);
-  const uint64_t utc_ms = clock_utc_ms();
+  const uint64_t utc_ms = log_clock_ms();
   char rec[SYSLOG_MSG_MAX];
   int n;
   if (syslog_online() || utc_ms != 0) {
@@ -140,7 +157,7 @@ static void syslog_queue_push(uint8_t sev, const char* msg) {
     }
   }
 
-  size_t need = 1 + sizeof(utc_ms) + plen + 1 + (size_t)n + 1;
+  size_t need = 1 + (UTC_STAMPS ? sizeof(utc_ms) : 0) + plen + 1 + (size_t)n + 1;
   if (syslogQueueLen + need > SYSLOG_QUEUE_MAX && syslogQueuePos > 0) {
     // Tail hit the cap but the head is already sent: slide the pending region down.
     memmove(syslogQueue, syslogQueue + syslogQueuePos, syslogQueueLen - syslogQueuePos);
@@ -156,8 +173,10 @@ static void syslog_queue_push(uint8_t sev, const char* msg) {
   }
 
   syslogQueue[syslogQueueLen++] = (char)sev;
-  memcpy(syslogQueue + syslogQueueLen, &utc_ms, sizeof(utc_ms));
-  syslogQueueLen += sizeof(utc_ms);
+  if (UTC_STAMPS) {
+    memcpy(syslogQueue + syslogQueueLen, &utc_ms, sizeof(utc_ms));
+    syslogQueueLen += sizeof(utc_ms);
+  }
   memcpy(syslogQueue + syslogQueueLen, proc, plen + 1);
   syslogQueueLen += plen + 1;
   memcpy(syslogQueue + syslogQueueLen, rec, n + 1);
@@ -179,8 +198,10 @@ static void syslog_task(void* arg) {
     if (syslog_online() && syslogMutex != nullptr && xSemaphoreTake(syslogMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
       if (syslogQueue != nullptr && syslogQueuePos < syslogQueueLen) {
         sev = (uint8_t)syslogQueue[syslogQueuePos++];
-        memcpy(&utc_ms, &syslogQueue[syslogQueuePos], sizeof(utc_ms));
-        syslogQueuePos += sizeof(utc_ms);
+        if (UTC_STAMPS) {
+          memcpy(&utc_ms, &syslogQueue[syslogQueuePos], sizeof(utc_ms));
+          syslogQueuePos += sizeof(utc_ms);
+        }
         const char* rec = &syslogQueue[syslogQueuePos];
         snprintf(proc, sizeof(proc), "%s", rec);  // task name
         syslogQueuePos += strlen(rec) + 1;
@@ -205,7 +226,7 @@ static void syslog_task(void* arg) {
     if (dropped) {
       char note[64];
       snprintf(note, sizeof(note), "syslog queue was full, %u line(s) dropped", dropped);
-      syslog_send(4, clock_utc_ms(), "syslog", note);  // severity 4 = warning
+      syslog_send(4, log_clock_ms(), "syslog", note);  // severity 4 = warning
       dropped = 0;
     }
 
@@ -280,17 +301,15 @@ void Logging::add_timestamp(size_t size) {
     timestr = timestr_buffer;
   }
 
-  // The uptime, "     123.456", or once the clock is valid the time of day in UTC, "21:20:00.123"
-  const uint64_t utc_ms = clock_utc_ms();
+  const uint64_t utc_ms = log_clock_ms();
   int length;
   if (utc_ms != 0) {
-    const unsigned long day_ms = utc_ms % 86400000;
-    length = snprintf(timestr, MAX_LENGTH_TIME_STR, "%02lu:%02lu:%02lu.%03lu ", day_ms / 3600000, day_ms / 60000 % 60,
-                      day_ms / 1000 % 60, day_ms % 1000);
+    length = format_utc_timestamp(timestr, MAX_LENGTH_TIME_STR, utc_ms, " ");
   } else {
     length = snprintf(timestr, MAX_LENGTH_TIME_STR, "%8lu.%03lu ", currentTime / 1000, currentTime % 1000);
   }
-  offset += min(MAX_LENGTH_TIME_STR - 1, length);
+  length = min(MAX_LENGTH_TIME_STR - 1, length);
+  offset += length;
 
   if (datalayer.system.info.web_logging_active) {
     datalayer.system.info.logged_can_messages_offset = offset;  // Update offset in buffer
@@ -298,7 +317,7 @@ void Logging::add_timestamp(size_t size) {
 
 #ifdef SDCARD
   if (datalayer.system.info.SD_logging_active) {
-    add_log_to_buffer((uint8_t*)timestr, MAX_LENGTH_TIME_STR);
+    add_log_to_buffer((uint8_t*)timestr, length);
   }
 #endif
 

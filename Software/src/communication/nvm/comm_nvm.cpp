@@ -343,7 +343,9 @@ void init_stored_settings() {
   wifi_static_gateway = settings.getIP("GATEWAY");
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
+#ifndef SMALL_FLASH_DEVICE
   ntp_server = settings.getString("NTPSERVER").c_str();
+#endif  // SMALL_FLASH_DEVICE
 
   mqtt_server = settings.getString("MQTTSERVER").c_str();
   mqtt_port = settings.getUInt("MQTTPORT", 1883);

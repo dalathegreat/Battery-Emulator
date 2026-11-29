@@ -23,6 +23,13 @@ TEST(FormatUtcTimestamp, IsAnRfc5424TimestampInUtc) {
   EXPECT_EQ(utc_timestamp(4107542400000), "2100-03-01T00:00:00.000Z");
 }
 
+// As the general log has it, with the space before the message
+TEST(FormatUtcTimestamp, EndsWithWhatItIsGiven) {
+  char out[26];
+  EXPECT_EQ(format_utc_timestamp(out, sizeof(out), 1794299900123, " "), 25);
+  EXPECT_STREQ(out, "2026-11-10T08:38:20.123Z ");
+}
+
 // Every day up to 2200, leap years and the 2100 that is not one included, against the host's gmtime_r()
 TEST(FormatUtcTimestamp, MatchesGmtime) {
   for (uint64_t day = 0; day < 84000; day++) {

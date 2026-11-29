@@ -1,5 +1,6 @@
 #include "ntp.h"
 
+#ifndef SMALL_FLASH_DEVICE
 #include <IPAddress.h>
 #include <esp_sntp.h>
 
@@ -43,3 +44,4 @@ String ntp_dhcp_server() {
   const ip_addr_t* server = esp_sntp_getserver(0);
   return (ntp_server.empty() && !ip_addr_isany(server)) ? IPAddress(server).toString() : String();
 }
+#endif  // SMALL_FLASH_DEVICE

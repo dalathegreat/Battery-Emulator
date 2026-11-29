@@ -4,7 +4,6 @@
 #include "millis64.h"
 
 bool clock_valid = false;
-bool clock_from_ntp = false;
 
 static constexpr uint64_t EARLIEST_UTC_S = 1735689600;  // 2025-01-01 00:00:00 UTC
 static constexpr uint64_t US_PER_S = 1000000;
@@ -15,10 +14,14 @@ static constexpr uint64_t US_PER_S = 1000000;
    the RTC counter says the emulator has run since power-on, which after weeks can be hours off. */
 static constexpr uint64_t RESTORE_WITHIN_US = 2 * 3600 * US_PER_S;
 
+#ifndef SMALL_FLASH_DEVICE
+bool clock_from_ntp = false;
+
 /* NTP is the more accurate, so the inverter's time is ignored for this long after NTP set the clock.
    Without internet NTP stops setting it, and then the inverter takes over */
 static constexpr uint64_t NTP_WINS_FOR_MS = 2 * 3600 * 1000;
 static uint64_t ntp_set_ms = 0;
+#endif  // SMALL_FLASH_DEVICE
 
 /* The time the clock was last set to, and the RTC counter at that moment. On the ESP32 this is in
    RTC memory, which a restart of the firmware leaves alone. After a power cycle it holds whatever
@@ -57,10 +60,15 @@ static bool write_clock(uint64_t utc_us) {
 static uint64_t read_clock_us() {
   return test_clock_us + (millis64() - test_clock_set_ms) * 1000;
 }
+
+static uint64_t read_clock_s() {
+  return read_clock_us() / US_PER_S;
+}
 #else
 #include <esp_attr.h>  // RTC_NOINIT_ATTR
 #include <soc/rtc.h>   // rtc_time_get(), rtc_clk_cal(), rtc_time_slowclk_to_us()
 #include <sys/time.h>  // settimeofday(), gettimeofday()
+#include <time.h>      // time()
 
 static RTC_NOINIT_ATTR ClockAnchor anchor;
 
@@ -82,6 +90,10 @@ static bool write_clock(uint64_t utc_us) {
   return settimeofday(&now, nullptr) == 0;
 }
 
+static uint64_t read_clock_s() {
+  return (uint64_t)time(nullptr);
+}
+
 static uint64_t read_clock_us() {
   struct timeval now;
   gettimeofday(&now, nullptr);
@@ -99,7 +111,7 @@ static uint32_t anchor_checksum() {
 }
 
 static bool set_clock(uint64_t utc_us) {
-  if (utc_us < EARLIEST_UTC_S * US_PER_S || !write_clock(utc_us)) {
+  if (!write_clock(utc_us)) {
     return false;
   }
   anchor.utc_us = utc_us;
@@ -111,24 +123,33 @@ static bool set_clock(uint64_t utc_us) {
 }
 
 bool clock_set_utc(uint64_t utc_s) {
-  if ((clock_from_ntp && millis64() - ntp_set_ms < NTP_WINS_FOR_MS) || !set_clock(utc_s * US_PER_S)) {
+#ifndef SMALL_FLASH_DEVICE
+  if (clock_from_ntp && millis64() - ntp_set_ms < NTP_WINS_FOR_MS) {
+    return false;  // NTP wins
+  }
+#endif  // SMALL_FLASH_DEVICE
+  if (utc_s < EARLIEST_UTC_S || !set_clock(utc_s * US_PER_S)) {
     return false;
   }
+#ifndef SMALL_FLASH_DEVICE
   clock_from_ntp = false;
+#endif  // SMALL_FLASH_DEVICE
   return true;
 }
 
+#ifndef SMALL_FLASH_DEVICE
 bool clock_set_ntp_us(uint64_t utc_us) {
-  if (!set_clock(utc_us)) {
+  if (utc_us < EARLIEST_UTC_S * US_PER_S || !set_clock(utc_us)) {
     return false;
   }
   clock_from_ntp = true;
   ntp_set_ms = millis64();
   return true;
 }
+#endif  // SMALL_FLASH_DEVICE
 
 uint64_t clock_utc_s() {
-  return clock_utc_ms() / 1000;
+  return clock_valid ? read_clock_s() : 0;
 }
 
 uint64_t clock_utc_ms() {

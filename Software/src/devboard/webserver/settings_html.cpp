@@ -826,6 +826,7 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return (WiFi.isConnected() && dns != IPAddress(0, 0, 0, 0)) ? dns.toString() : String();
   }
 
+#ifndef SMALL_FLASH_DEVICE
   if (var == "NTPSERVER") {
     return settings.getString("NTPSERVER");
   }
@@ -834,6 +835,7 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   if (var == "NTPSERVERPH") {
     return ntp_dhcp_server();
   }
+#endif  // SMALL_FLASH_DEVICE
 
   // Emitted once per use so the regex is stored in flash a single time, not once per input field.
   if (var == "IPPATTERN") {
@@ -1528,6 +1530,18 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
+// NTP server, left out on small flash devices together with the time sync
+#define NTP_SETTING_HTML \
+  R"rawliteral(
+        <label>NTP server: </label>
+        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
+        placeholder="%NTPSERVERPH%" />
+  )rawliteral"
+#else
+#define NTP_SETTING_HTML ""
+#endif  // SMALL_FLASH_DEVICE
+
+#ifndef SMALL_FLASH_DEVICE
 // BMW i3 SOC Havrla selector, end-of-charge power and charge ramp shift, left out on small flash devices together with the calculation
 #define BMWI3_SOCHAVR_SETTING_HTML \
   R"rawliteral(
@@ -2099,11 +2113,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
           });
         });
         </script>
-
-        <label>NTP server: </label>
-        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
-        placeholder="%NTPSERVERPH%" />
-
+)rawliteral" NTP_SETTING_HTML R"rawliteral(
         <label>Broadcast Wi-Fi Access Point: </label>
         <input type='checkbox' name='WIFIAPENABLED' value='on' %WIFIAPENABLED% />
 
