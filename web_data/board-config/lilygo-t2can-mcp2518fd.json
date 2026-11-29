@@ -81,15 +81,15 @@
       "active_low": false,
       "always_on": false,
       "reset_hold": true,
-      "notes": "2 - top connector; 3 - bottom header",
-      "gpio": { "pin": 2 }
+      "notes": "3 - bottom header, as on main; 2 - top connector, when the equipment stop sits on GPIO1",
+      "gpio": { "pin": 3 }
     },
     {
       "type": "e_stop",
       "name": "Equipment stop",
       "enabled": false,
       "notes": "36 - bottom header; 1 - top connector",
-      "gpio": { "pin": 1 }
+      "gpio": { "pin": 36 }
     },
     {
       "type": "battery_wakeup",

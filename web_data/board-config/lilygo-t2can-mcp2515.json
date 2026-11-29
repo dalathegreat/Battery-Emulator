@@ -80,8 +80,8 @@
       "active_low": false,
       "always_on": false,
       "reset_hold": true,
-      "notes": "2 - top connector or 3 - bottom header",
-      "gpio": { "pin": 2 }
+      "notes": "3 - bottom header, as on main; 2 - top connector, when the equipment stop sits on GPIO1",
+      "gpio": { "pin": 3 }
     },
     {
       "type": "e_stop",
@@ -94,7 +94,7 @@
       "type": "battery_wakeup",
       "name": "Battery wake-up",
       "enabled": false,
-      "notes": "1 and 2 - top connector; 18 and 24 bottom header",
+      "notes": "1 and 2 - top connector; 18 and 14 - bottom header",
       "gpio": { "wup1": 1, "wup2": 2 }
     },
     {
