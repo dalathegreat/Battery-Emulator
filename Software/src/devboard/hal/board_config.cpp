@@ -345,6 +345,31 @@ void resolve_spi_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const
   }
 }
 
+// An I2C device port that leaves its gpio out, to sit on the shared i2c port.
+struct I2cUser {
+  size_t row;
+  std::string name;
+  gpio_num_t* sda;
+  gpio_num_t* scl;
+};
+
+// Puts the I2C devices that named no pins of their own on the shared bus, once
+// every port has been read, so the i2c port may come anywhere in the file.
+void resolve_i2c_bus(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const std::vector<I2cUser>& users,
+                     const std::string& bus_name) {
+  for (const auto& user : users) {
+    if (cfg.i2c_sda == GPIO_NUM_NC) {
+      issues.push_back({ConfigIssueLevel::Error, user.name,
+                        "names no sda and scl of its own, and no enabled i2c port is there to share"});
+      cfg.rows[user.row].status = PortStatus::Invalid;
+      continue;
+    }
+    *user.sda = cfg.i2c_sda;
+    *user.scl = cfg.i2c_scl;
+    cfg.rows[user.row].pins = "on " + bus_name;
+  }
+}
+
 // ── Parsing ──────────────────────────────────────────────────────────────────
 
 // Fills out, which may be nullptr when we only want the findings. Returns false
@@ -395,6 +420,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   std::map<std::string, int> enabled_count;
   size_t fd_rows[2] = {0, 0};
   size_t mcp2515_row = 0;
+  std::vector<I2cUser> i2c_users;
+  std::string i2c_name;
 
   auto add_interface = [&cfg](comm_interface iface, const char* name, const char* type) {
     cfg.interfaces.push_back(iface);
@@ -448,13 +475,51 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
                             std::string("color_order \"") + order + "\" is not \"rgb\" or \"grb\", using rgb"});
         }
 
+      } else if (strcmp(type, "i2c") == 0) {
+        gpio_num_t sda = v.take(name, "sda", pin_of(gpio, "sda"), PinRole::Bus);
+        gpio_num_t scl = v.take(name, "scl", pin_of(gpio, "scl"), PinRole::Bus);
+        if (!v.port_failed() && (sda == GPIO_NUM_NC || scl == GPIO_NUM_NC)) {
+          v.error(name, "sda and scl are required");
+        }
+        if (v.port_failed())
+          return false;
+        cfg.i2c_sda = sda;
+        cfg.i2c_scl = scl;
+        i2c_name = name;
+
       } else if (strcmp(type, "display_ssd1306") == 0) {
+        if (gpio.isNull()) {
+          i2c_users.push_back({cfg.rows.size() - 1, name, &cfg.display_sda, &cfg.display_scl});
+          return true;
+        }
         gpio_num_t sda = v.take(name, "sda", pin_of(gpio, "sda"), PinRole::Bus);
         gpio_num_t scl = v.take(name, "scl", pin_of(gpio, "scl"), PinRole::Bus);
         if (v.port_failed())
           return false;
         cfg.display_sda = sda;
         cfg.display_scl = scl;
+
+      } else if (strcmp(type, "precharge_dac") == 0) {
+        int address = port["address"] | 0x61;
+        if (address < 0x08 || address > 0x77) {
+          v.error(name, "address must be a 7-bit I2C address, 8-119 (0x08-0x77)");
+        }
+        if (gpio.isNull()) {
+          if (v.port_failed())
+            return false;
+          i2c_users.push_back({cfg.rows.size() - 1, name, &cfg.precharge_dac_sda, &cfg.precharge_dac_scl});
+        } else {
+          gpio_num_t sda = v.take(name, "sda", pin_of(gpio, "sda"), PinRole::Bus);
+          gpio_num_t scl = v.take(name, "scl", pin_of(gpio, "scl"), PinRole::Bus);
+          if (!v.port_failed() && (sda == GPIO_NUM_NC || scl == GPIO_NUM_NC)) {
+            v.error(name, "sda and scl go together; leave both out to sit on the i2c port");
+          }
+          if (v.port_failed())
+            return false;
+          cfg.precharge_dac_sda = sda;
+          cfg.precharge_dac_scl = scl;
+        }
+        cfg.precharge_dac_address = address;
 
       } else if (strcmp(type, "contactor_control") == 0) {
         gpio_num_t pos = v.take(name, "positive", pin_of(gpio, "positive"), PinRole::Output);
@@ -670,6 +735,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   }
 
   resolve_spi_buses(cfg, issues, fd_rows, mcp2515_row);
+  resolve_i2c_bus(cfg, issues, i2c_users, i2c_name);
   cfg.gpio0_claimed = v.claimed(0);
 
   cfg.valid = true;

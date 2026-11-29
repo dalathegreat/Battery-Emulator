@@ -7,6 +7,7 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../hal/hal.h"
+#include "../hal/i2c_bus.h"
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
@@ -156,6 +157,15 @@ void init_display() {
     return;
   }
 
+#ifdef HW_UNIFIED_S3
+  // The board config may put other I2C devices on the display's pins, so the
+  // display joins the bus they share instead of claiming the pins for its own.
+  bus_handle = shared_i2c_bus(display_sda, display_scl);
+  if (bus_handle == nullptr) {
+    logging.printf("Failed to create I2C bus for Display\n");
+    return;
+  }
+#else
   if (!esp32hal->alloc_pins("I2C Display", display_sda, display_scl)) {
     logging.printf("Failed to allocate pins for I2C Display\n");
     return;
@@ -179,6 +189,7 @@ void init_display() {
     logging.printf("Failed to create I2C bus for Display\n");
     return;
   }
+#endif  // HW_UNIFIED_S3
 
   // Common OLED addresses: 0x3C default, 0x3D if the address jumper is set.
   const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;

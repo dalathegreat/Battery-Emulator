@@ -60,7 +60,9 @@ which the firmware matches on, and an `enabled` flag.
 | Type | Pins | Extra fields |
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
-| `display_ssd1306` | `sda`, `scl` | |
+| `i2c` | `sda`, `scl` | |
+| `display_ssd1306` | `sda`, `scl`, or none to sit on `i2c` | |
+| `precharge_dac` | `sda`, `scl`, or none to sit on `i2c` | `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
 | `contactor_second_battery` | `pin` | `active_low` |
 | `contactor_third_battery` | `pin` | `active_low` |
@@ -131,6 +133,20 @@ carries just its own `cs` and `int`, and is given the shared lines, so it also c
 when it is the only one in use. Two ports on one bus that both list those lines are
 refused: the bus would run on whichever opened it first. An `mcp2515` needs a bus of
 its own.
+
+`precharge_dac` is the MCP4725 that sets the vehicle-side precharge voltage for the
+Chargebyte CCS battery, at I2C `address` 97 (0x61) unless its A0 pin moves it. Main
+puts it on GPIO13 and GPIO19, the Stark CMR's pins; on the ESP32-S3 GPIO19 is the USB
+port, so the unified image only drives the DAC where this port says, and without one
+the battery runs with the precharge voltage uncontrolled.
+
+### Sharing an I2C bus
+
+An `i2c` port describes an I2C header that several devices share. A
+`display_ssd1306` or `precharge_dac` port that leaves its `gpio` out sits on that bus,
+so both can be enabled on the same two pins; enable the `i2c` port with them. A device
+port that lists `sda` and `scl` gets a bus of its own on those pins instead, as files
+written before the `i2c` port did.
 
 ## Validation
 

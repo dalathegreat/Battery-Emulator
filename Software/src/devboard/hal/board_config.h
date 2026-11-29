@@ -91,6 +91,15 @@ struct BoardConfig {
   gpio_num_t display_sda = GPIO_NUM_NC;
   gpio_num_t display_scl = GPIO_NUM_NC;
 
+  // Shared I2C bus, for the I2C devices that leave their own pins out
+  gpio_num_t i2c_sda = GPIO_NUM_NC;
+  gpio_num_t i2c_scl = GPIO_NUM_NC;
+
+  // MCP4725 that sets the Chargebyte CCS precharge voltage
+  gpio_num_t precharge_dac_sda = GPIO_NUM_NC;
+  gpio_num_t precharge_dac_scl = GPIO_NUM_NC;
+  uint8_t precharge_dac_address = 0x61;
+
   // Contactors
   gpio_num_t positive = GPIO_NUM_NC;
   gpio_num_t negative = GPIO_NUM_NC;

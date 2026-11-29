@@ -93,11 +93,24 @@
       "gpio": { "wup1": 8, "wup2": 9 }
     },
     {
+      "type": "i2c",
+      "name": "I2C (GPIO1/2)",
+      "enabled": false,
+      "notes": "Shared by the display and the precharge DAC; enable it with them. Alternative to statusled: SCL shares GPIO2, so enable one or the other, never both.",
+      "gpio": { "sda": 1, "scl": 2 }
+    },
+    {
       "type": "display_ssd1306",
       "name": "SSD1306-compatible I2C display",
       "enabled": false,
-      "notes": "Alternative to statusled: SCL shares GPIO2, so enable one or the other, never both.",
-      "gpio": { "sda": 1, "scl": 2 }
+      "notes": "Sits on the I2C port, so enable that as well."
+    },
+    {
+      "type": "precharge_dac",
+      "name": "Precharge DAC (Chargebyte CCS)",
+      "enabled": false,
+      "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
+      "address": 97
     },
     {
       "type": "current_sensor_adc",
