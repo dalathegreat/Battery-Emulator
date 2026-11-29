@@ -67,7 +67,6 @@ class FroniusGenericStorageTest : public ::testing::Test {
     user_selected_fronius_iso_check = false;
     user_selected_primo_gen24 = false;
     user_selected_accept_inverter_reboot = false;
-    inverter_modbus_utc_epoch_s = 0;
     clock_valid = false;
     inverter_modbus_watchdog_timeout_s = MODBUS_INV_WATCHDOG_DEFAULT_S;
     inverter_modbus_watchdog_changed = false;
@@ -81,7 +80,6 @@ class FroniusGenericStorageTest : public ::testing::Test {
   void TearDown() override {
     user_selected_inverter_contactor_mode = inverter_contactor_mode_enum::NoWorkaround;
     user_selected_fronius_iso_check = false;
-    inverter_modbus_utc_epoch_s = 0;
     clock_valid = false;
     inverter_modbus_watchdog_timeout_s = MODBUS_INV_WATCHDOG_DEFAULT_S;
     inverter_modbus_watchdog_changed = false;
@@ -569,7 +567,7 @@ TEST_F(FroniusGenericStorageTest, ControlDataIsReadFromThe500Block) {
 
   EXPECT_EQ(inverter_modbus_watchdog_timeout_s, 120u);
   EXPECT_TRUE(inverter_modbus_watchdog_changed);
-  EXPECT_EQ(inverter_modbus_utc_epoch_s, 1794299900u);
+  EXPECT_EQ(clock_utc_s(), 1794299900u);
 }
 
 TEST_F(FroniusGenericStorageTest, InverterDetailsAreDecoded) {
@@ -636,12 +634,14 @@ TEST_F(FroniusGenericStorageTest, FaultsBeforeTheClockAreBackDatedOnceItIsKnown)
   EXPECT_EQ(inverter.u32(1012), 1794299900u - 30);  // Fault_1: the cell overvoltage, 30 s ago
   EXPECT_EQ(inverter.mbPV[1015], 24);
 
-  // From here on a new fault gets the time at once
+  // From here on a new fault gets the time at once. The watchdog moved, or a minute in the inverter
+  // would go missing, which is a fault entry of its own
   set_millis64(1000 + 60000);
+  inverter.watchdog_tick();
   set_event(EVENT_HVIL_FAILURE, 0, 1);
   inverter.update_values();
   EXPECT_EQ(inverter.u32(1022), 1794299900u + 10);
-  EXPECT_EQ(inverter.mbPV[1025], 47);
+  EXPECT_EQ(inverter.mbPV[1025], 49);  // BYD2-49 "Faulty wiring of the battery supply line"
 
   clear_event(EVENT_CELL_CRITICAL_OVER_VOLTAGE, 1);
   clear_event(EVENT_HVIL_FAILURE, 1);
@@ -669,12 +669,11 @@ TEST_F(FroniusGenericStorageTest, TheInvertersTimeSetsTheClock) {
   EXPECT_EQ(clock_utc_s(), 1794303502u);
 }
 
-// An inverter clock that was never set does not make ours valid. The settings page still shows it
+// An inverter clock that was never set does not make ours valid
 TEST_F(FroniusGenericStorageTest, ATimeBefore2025DoesNotSetTheClock) {
   inverter.write_utc(86400);  // 1970-01-02
   inverter.update_values();
 
-  EXPECT_EQ(inverter_modbus_utc_epoch_s, 86400u);
   EXPECT_FALSE(clock_valid);
   EXPECT_EQ(clock_utc_s(), 0u);
 }
@@ -687,7 +686,7 @@ TEST_F(FroniusGenericStorageTest, FaultsAreStampedFromTheClock) {
   inverter.update_values();
 
   EXPECT_EQ(inverter.u32(1002), 1794299905u);
-  EXPECT_EQ(inverter.mbPV[1005], 47);
+  EXPECT_EQ(inverter.mbPV[1005], 49);
 
   clear_event(EVENT_HVIL_FAILURE, 1);
 }

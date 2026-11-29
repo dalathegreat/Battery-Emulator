@@ -11,33 +11,6 @@
 #include "../devboard/utils/version.h"
 #include "../inverter/INVERTERS.h"
 
-/* Emulator error events and the fault type each one is reported as. The types are those of the
-   BYD2 table the inverter holds (see MSG_PREFIX), so its event log shows a text instead of a bare
-   number. Only events at error level are reported: the inverter drops everything milder anyway. */
-const FroniusGenericStorageInverter::FaultMapping FroniusGenericStorageInverter::FAULT_MAP[] = {
-    {EVENT_CAN_BATTERY_MISSING, 3, 1},           // The BCU cannot communicate with all the battery modules
-    {EVENT_DISCHARGE_LIMIT_EXCEEDED, 3, 7},      // Over current during discharge detected
-    {EVENT_CELL_CRITICAL_UNDER_VOLTAGE, 3, 13},  // Cell Under Voltage 3
-    {EVENT_BATTERY_UNDERVOLTAGE, 3, 13},         // Cell Under Voltage 3
-    {EVENT_CHARGE_LIMIT_EXCEEDED, 3, 18},        // Charge Over Current
-    {EVENT_CELL_CRITICAL_OVER_VOLTAGE, 3, 24},   // Cell Over Voltage 3
-    {EVENT_BATTERY_OVERVOLTAGE, 3, 24},          // Cell Over Voltage 3
-    {EVENT_BATTERY_OVERHEAT, 3, 27},             // Charge Over Temperature 3
-    {EVENT_BATTERY_FROZEN, 3, 29},               // Charge Under Temperature 3
-    {EVENT_CELL_DEVIATION_HIGH, 3, 32},          // Battery Imbalance
-    {EVENT_THERMAL_RUNAWAY, 3, 38},              // Cell Failure
-    {EVENT_CONTACTOR_WELDED, 3, 44},             // BCU_Main Circuit Failure
-    {EVENT_CONTACTOR_OPEN, 3, 44},               // BCU_Main Circuit Failure
-    {EVENT_BATTERY_FUSE, 3, 45},                 // Battery Break
-    {EVENT_INTERNAL_OPEN_FAULT, 3, 45},          // Battery Break
-    {EVENT_EQUIPMENT_STOP, 1, 45},               // Battery Break
-    {EVENT_HVIL_FAILURE, 3, 47},                 // Hardware fault at the battery control unit (BCU)
-    {EVENT_PRECHARGE_FAILURE, 1, 48},            // Pre-charge Fault
-    {EVENT_AUTOMATIC_PRECHARGE_FAILURE, 1, 48},  // Pre-charge Fault
-    {EVENT_BATTERY_ISOLATION, 3, 49},            // DCBusFault
-};
-const uint8_t FroniusGenericStorageInverter::FAULT_MAP_SIZE = sizeof(FAULT_MAP) / sizeof(FAULT_MAP[0]);
-
 const char* FroniusGenericStorageInverter::request_name(uint16_t request) {
   static const char* const names[] = {"Standby", "Inactive", "Active"};
   return (request <= REQUEST_ACTIVE) ? names[request] : "unknown";
@@ -51,11 +24,6 @@ const char* FroniusGenericStorageInverter::state_name(uint16_t state) {
 void FroniusGenericStorageInverter::put_u32(uint16_t reg, uint32_t value) {
   mbPV[reg] = value >> 16;
   mbPV[reg + 1] = value & 0xFFFF;
-}
-
-void FroniusGenericStorageInverter::put_u64(uint16_t reg, uint64_t value) {
-  put_u32(reg, value >> 32);
-  put_u32(reg + 2, value & 0xFFFFFFFF);
 }
 
 void FroniusGenericStorageInverter::put_string(uint16_t reg, uint8_t registers, const char* text) {
@@ -372,58 +340,4 @@ void FroniusGenericStorageInverter::update_monitoring() {
           std::abs(static_cast<int64_t>(datalayer.aggregate.total_discharged_battery_Wh)));  // TotalEnergyDischarged
   mbPV[REG_MONITORING + 28] = TEMPERATURE_NOT_AVAILABLE;                                     // TAmbient
   mbPV[REG_MONITORING + 29] = datalayer.aggregate.soh_pptt;                                  // SOH
-}
-
-void FroniusGenericStorageInverter::push_fault(uint16_t type, uint8_t battery, int16_t data, uint32_t now_ms) {
-  const uint8_t slot = fault_count % FAULT_ENTRIES;
-  const uint16_t entry = REG_FAULTS + slot * FAULT_ENTRY_SIZE;
-  fault_count++;
-  // The inverter takes an entry as valid when its timestamp is set, so that goes in last
-  put_u64(entry, 0);
-  mbPV[entry + 4] = fault_count;              // Number, counts up with every fault
-  mbPV[entry + 5] = type;                     // Type
-  mbPV[entry + 6] = 0;                        // Severity. 0 = Fault2, the battery has stopped
-  mbPV[entry + 7] = (uint16_t)data;           // Info_0, the data of the emulator event
-  mbPV[entry + 8] = 0;                        // Info_1
-  mbPV[entry + 9] = (battery << 8) | 0x00FF;  // Info_2, which pack. Low byte FF = the pack as a whole
-  const uint64_t time_s = clock_utc_s();
-  fault_entry_ms[slot] = now_ms;
-  fault_entry_unstamped[slot] = (time_s == 0);
-  put_u64(entry, time_s);  // Timestamp. 0 while the clock is not valid, see stamp_faults()
-}
-
-void FroniusGenericStorageInverter::stamp_faults(uint32_t now_ms) {
-  const uint64_t time_s = clock_utc_s();
-  if (time_s == 0) {
-    return;
-  }
-  for (uint8_t slot = 0; slot < FAULT_ENTRIES; slot++) {
-    if (fault_entry_unstamped[slot]) {
-      const uint32_t ago_s = (uint32_t)(now_ms - fault_entry_ms[slot]) / 1000;
-      put_u64(REG_FAULTS + slot * FAULT_ENTRY_SIZE, ago_s < time_s ? time_s - ago_s : 1);
-      fault_entry_unstamped[slot] = false;
-    }
-  }
-}
-
-void FroniusGenericStorageInverter::update_fault_buffers() {
-  static_assert(sizeof(FAULT_MAP) / sizeof(FAULT_MAP[0]) <= sizeof(fault_reported),
-                "fault_reported is too small for FAULT_MAP");
-  const uint32_t now = millis();
-  stamp_faults(now);
-
-  for (uint8_t i = 0; i < FAULT_MAP_SIZE; i++) {
-    for (uint8_t variant = 0; variant < FAULT_MAP[i].variants; variant++) {
-      const EVENTS_STRUCT_TYPE* event = get_event_pointer((EVENTS_ENUM_TYPE)(FAULT_MAP[i].event + variant));
-      const bool active = event->level == EVENT_LEVEL_ERROR &&
-                          (event->state == EVENT_STATE_ACTIVE || event->state == EVENT_STATE_ACTIVE_LATCHED);
-      const uint8_t bit = 1 << variant;
-      if (!active) {
-        fault_reported[i] &= ~bit;
-      } else if (!(fault_reported[i] & bit)) {
-        fault_reported[i] |= bit;
-        push_fault(FAULT_MAP[i].code, variant + 1, event->data, now);
-      }
-    }
-  }
 }

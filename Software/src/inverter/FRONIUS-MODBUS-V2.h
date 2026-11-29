@@ -59,16 +59,11 @@ class FroniusGenericStorageInverter : public BydModbusInverter {
   static constexpr uint16_t REG_NAMEPLATE = 300;          // NameplateData, 35 registers
   static constexpr uint16_t REG_MONITORING = 400;         // MonitoringData, 30 registers
   static constexpr uint16_t REG_CONTROL = 500;            // ControlData, 10 registers, written by the inverter
-  static constexpr uint16_t REG_FAULTS = 1000;            // FaultBuffers, 10 entries of 10 registers
   static constexpr uint16_t REG_UPDATE = 2000;            // UpdateType and UpdateTypeVendorChannel, 19 registers
   static constexpr uint16_t REG_INVERTER_DETAILS = 3000;  // InverterDetails, 42 registers, written by the inverter
 
-  static constexpr uint8_t FAULT_ENTRIES = 10;
-  static constexpr uint8_t FAULT_ENTRY_SIZE = 10;
-
  private:
   void put_u32(uint16_t reg, uint32_t value);
-  void put_u64(uint16_t reg, uint64_t value);
   // Two characters per register, high byte first, zero padded
   void put_string(uint16_t reg, uint8_t registers, const char* text);
   // out has to hold registers * 2 + 1 characters. Anything but plain text comes out as '?'
@@ -81,11 +76,6 @@ class FroniusGenericStorageInverter : public BydModbusInverter {
   void update_contactor_request();
   // Picks up the name and firmware version the inverter writes to InverterDetails
   void handle_inverter_details();
-  // Turns emulator error events into FaultBuffers entries, which the inverter shows in its event log
-  void update_fault_buffers();
-  void push_fault(uint16_t type, uint8_t battery, int16_t data, uint32_t now_ms);
-  // Gives the entries written while the clock was not yet valid the time they were raised
-  void stamp_faults(uint32_t now_ms);
   // The mode reported in MonitoringData.state
   uint16_t reported_state();
   static const char* state_name(uint16_t state);
@@ -143,25 +133,6 @@ class FroniusGenericStorageInverter : public BydModbusInverter {
 
   char inverter_name_text[65] = {0};
   char inverter_firmware_text[21] = {0};
-
-  uint16_t fault_count = 0;
-  /* Fault entries are stamped from the ESP32's clock, which the inverter's own clock sets (see
-     system_clock.h). A fault raised before that clock is valid goes into the buffers with no
-     timestamp, which the inverter takes as an empty entry. Once it is valid, the entry gets the time
-     the fault was raised, worked back from the uptime noted here. The real BMS re-stamps its stored
-     faults the same way when the inverter writes UTC. */
-  uint32_t fault_entry_ms[FAULT_ENTRIES] = {0};
-  bool fault_entry_unstamped[FAULT_ENTRIES] = {false};
-
-  struct FaultMapping {
-    EVENTS_ENUM_TYPE event;  // The pack 1 variant
-    uint8_t variants;        // 3 when the event exists per pack, in 1, 2, 3 order
-    uint8_t code;            // Fault type, looked up by the inverter under MSG_PREFIX
-  };
-  static const FaultMapping FAULT_MAP[];
-  static const uint8_t FAULT_MAP_SIZE;
-  // One bit per pack variant, set once the fault has been handed to the inverter
-  uint8_t fault_reported[24] = {0};
 
   // Selects the table the inverter takes its event texts from. Has to be one it knows, or the
   // event log shows nothing but the number. "BYD2" is the one of the BYD Battery-Box Premium HVS/HVM
