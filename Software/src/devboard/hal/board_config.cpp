@@ -221,6 +221,79 @@ std::string describe_gpio(JsonObjectConst gpio) {
   return s;
 }
 
+const char* spi_bus_name(uint8_t bus) {
+  return bus == FSPI ? "fspi" : "hspi";
+}
+
+// Takes an interface back out of the settings dropdowns, for a port that was
+// accepted while reading the file and rejected once every port had been read.
+void drop_interface(BoardConfig& cfg, comm_interface iface) {
+  for (size_t i = 0; i < cfg.interfaces.size(); i++) {
+    if (cfg.interfaces[i] == iface) {
+      cfg.interfaces.erase(cfg.interfaces.begin() + i);
+      cfg.interface_names.erase(cfg.interface_names.begin() + i);
+      return;
+    }
+  }
+}
+
+// Settles which pins each SPI CAN controller runs on once every port has been
+// read. The two MCP2518FD interfaces share a bus when they name the same
+// spi_bus: one of them lists sck, sdi and sdo and the other only its own cs and
+// int, in whichever order the file has them. The sharing one is given the bus
+// lines here, exactly as main's HAL hands the second interface the first one's
+// pins, so it still comes up when it is the only one in use. Without them it
+// would open the bus on GPIO -1.
+//
+// The SPI driver keeps the lines of whichever controller opened a bus first and
+// ignores any others, so two ports on one bus that both list lines are refused
+// rather than one of them silently running on the other's. The MCP2515 cannot
+// share a bus at all: the CAN setup reserves its lines for it alone.
+void resolve_spi_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const size_t fd_rows[2],
+                       size_t mcp2515_row) {
+  static const comm_interface fd_iface[2] = {comm_interface::CanFdAddonMcp2518, comm_interface::CanFdAddonMcp2518_2};
+  auto reject = [&](McpPorts& m, size_t row, comm_interface iface, const std::string& text) {
+    issues.push_back({ConfigIssueLevel::Error, m.name, text});
+    cfg.rows[row].status = PortStatus::Invalid;
+    m = McpPorts();
+    drop_interface(cfg, iface);
+  };
+
+  McpPorts* fd = cfg.mcp2518fd;
+  if (fd[0].enabled && fd[1].enabled && fd[0].bus == fd[1].bus) {
+    bool lines0 = fd[0].sck != GPIO_NUM_NC;
+    bool lines1 = fd[1].sck != GPIO_NUM_NC;
+    if (lines0 && lines1) {
+      reject(fd[1], fd_rows[1], fd_iface[1],
+             std::string("shares spi_bus ") + spi_bus_name(fd[1].bus) + " with " + fd[0].name +
+                 ", which already lists sck, sdi and sdo; leave them out here");
+    } else if (lines0 != lines1) {
+      int from = lines0 ? 0 : 1;
+      int to = 1 - from;
+      fd[to].sck = fd[from].sck;
+      fd[to].sdi = fd[from].sdi;
+      fd[to].sdo = fd[from].sdo;
+      cfg.rows[fd_rows[to]].pins += " (sck, sdi and sdo shared with " + fd[from].name + ")";
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    if (fd[i].enabled && fd[i].sck == GPIO_NUM_NC) {
+      reject(fd[i], fd_rows[i], fd_iface[i],
+             std::string("sck, sdi and sdo are required, unless the other mcp2518fd interface on spi_bus ") +
+                 spi_bus_name(fd[i].bus) + " lists them");
+    }
+  }
+
+  McpPorts& mcp = cfg.mcp2515;
+  for (int i = 0; i < 2 && mcp.enabled; i++) {
+    if (fd[i].enabled && fd[i].bus == mcp.bus) {
+      reject(mcp, mcp2515_row, comm_interface::CanAddonMcp2515,
+             std::string("spi_bus ") + spi_bus_name(mcp.bus) + " is used by " + fd[i].name +
+                 "; an MCP2515 needs a bus of its own");
+    }
+  }
+}
+
 // ── Parsing ──────────────────────────────────────────────────────────────────
 
 // Fills out, which may be nullptr when we only want the findings. Returns false
@@ -269,6 +342,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
   Validator v(issues, doc["strict"] | false);
   std::map<std::string, int> enabled_count;
+  size_t fd_rows[2] = {0, 0};
+  size_t mcp2515_row = 0;
 
   auto add_interface = [&cfg](comm_interface iface, const char* name, const char* type) {
     cfg.interfaces.push_back(iface);
@@ -402,11 +477,16 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         m.rst = v.take(name, "rst", pin_of(gpio, "rst"), PinRole::Output);
         if (v.port_failed())
           return false;
+        if (m.sck == GPIO_NUM_NC || m.sdi == GPIO_NUM_NC || m.sdo == GPIO_NUM_NC || m.cs == GPIO_NUM_NC) {
+          issues.push_back({ConfigIssueLevel::Error, name, "sck, mosi, miso and cs are required"});
+          return false;
+        }
         m.enabled = true;
         m.name = name;
         m.bus = (strcmp(port["spi_bus"] | "hspi", "fspi") == 0) ? FSPI : HSPI;
         m.freq = port["freq_hz"] | 0;
         cfg.mcp2515 = m;
+        mcp2515_row = cfg.rows.size() - 1;
         add_interface(comm_interface::CanAddonMcp2515, name, type);
 
       } else if (strcmp(type, "mcp2518fd") == 0) {
@@ -416,6 +496,10 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           return false;
         }
         McpPorts m;
+        int listed = (pin_of(gpio, "sck") >= 0) + (pin_of(gpio, "sdi") >= 0) + (pin_of(gpio, "sdo") >= 0);
+        if (listed != 0 && listed != 3) {
+          v.error(name, "sck, sdi and sdo go together; leave all three out to share the other interface's bus");
+        }
         m.sck = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
         m.sdi = v.take(name, "sdi", pin_of(gpio, "sdi"), PinRole::Bus);
         m.sdo = v.take(name, "sdo", pin_of(gpio, "sdo"), PinRole::Input);
@@ -433,6 +517,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         m.freq = port["freq_hz"] | 0;
         m.clkodiv = port["clkodiv"] | 0b11;
         cfg.mcp2518fd[index] = m;
+        fd_rows[index] = cfg.rows.size() - 1;
         add_interface(index == 0 ? comm_interface::CanFdAddonMcp2518 : comm_interface::CanFdAddonMcp2518_2, name, type);
 
       } else if (strcmp(type, "rs485") == 0) {
@@ -516,6 +601,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
     cfg.rows.back().status = applied ? PortStatus::Active : PortStatus::Invalid;
   }
+
+  resolve_spi_buses(cfg, issues, fd_rows, mcp2515_row);
 
   cfg.valid = true;
   return true;

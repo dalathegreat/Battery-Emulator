@@ -72,7 +72,7 @@
     },
 
     "spi_bus": {
-      "description": "Which SPI peripheral drives this device. Two devices may share a bus if only one of them declares sck/sdi/sdo.",
+      "description": "Which SPI peripheral drives this device. The two mcp2518fd interfaces may share a bus when exactly one of them lists sck/sdi/sdo; an mcp2515 needs a bus of its own.",
       "type": "string",
       "enum": ["fspi", "hspi"]
     },

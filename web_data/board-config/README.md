@@ -108,8 +108,12 @@ initialised; an interface with no port behind it never appears.
 
 ### Sharing an SPI bus
 
-Two `mcp2518fd` ports share a bus when they name the same `spi_bus` and only the first
-declares `sck`, `sdi` and `sdo`. The second then carries just its own `cs` and `int`.
+The two `mcp2518fd` interfaces share a bus when they name the same `spi_bus` and exactly
+one of them lists `sck`, `sdi` and `sdo`, whichever comes first in the file. The other
+carries just its own `cs` and `int`, and is given the shared lines, so it also comes up
+when it is the only one in use. Two ports on one bus that both list those lines are
+refused: the bus would run on whichever opened it first. An `mcp2515` needs a bus of
+its own.
 
 ## Validation
 
