@@ -14,9 +14,6 @@
 #include "BYD-ATTO-3-BATTERY.h"
 #include "BYD-BATTERY-BOX-BATTERY.h"
 #include "CELLPOWER-BMS.h"
-#ifndef SMALL_FLASH_DEVICE  // CHAdeMO is left out of the small flash devices
-#include "CHADEMO-BATTERY.h"
-#endif  // SMALL_FLASH_DEVICE
 #include "CHARGEBYTE-CCS.h"
 #include "CMFA-EV-BATTERY.h"
 #include "CMP-SMART-CAR-BATTERY.h"
@@ -24,7 +21,6 @@
 #include "ECMP-BATTERY.h"
 #include "ECMP-V2-BATTERY.h"
 #include "ENNOID-BMS.h"
-#include "FISKER-OCEAN-BATTERY.h"
 #include "FORD-MACH-E-BATTERY.h"
 #include "FOXESS-BATTERY.h"
 #include "GEELY-GEOMETRY-C-BATTERY.h"
@@ -65,6 +61,12 @@
 #include "THUNDERSTRUCK-BMS.h"
 #include "VOLVO-SPA-BATTERY.h"
 #include "VOLVO-SPA-HYBRID-BATTERY.h"
+
+#ifndef SMALL_FLASH_DEVICE  // Starting from 2027, new integrations are not added to small flash
+#include "CHADEMO-BATTERY.h"
+#include "FISKER-OCEAN-BATTERY.h"
+#include "VINFAST-BATTERY.h"
+#endif  // SMALL_FLASH_DEVICE
 
 Battery* battery = nullptr;
 Battery* battery2 = nullptr;
@@ -121,18 +123,12 @@ const char* name_for_battery_type(BatteryType type) {
       return BYDBatteryBoxBattery::Name;
     case BatteryType::CellPowerBms:
       return CellPowerBms::Name;
-#ifndef SMALL_FLASH_DEVICE
-    case BatteryType::Chademo:
-      return ChademoBattery::Name;
-#endif  // SMALL_FLASH_DEVICE
     case BatteryType::CmfaEv:
       return CmfaEvBattery::Name;
     case BatteryType::CmpSmartCar:
       return CmpSmartCarBattery::Name;
     case BatteryType::EnnoidBMS:
       return EnnoidBms::Name;
-    case BatteryType::FiskerOcean:
-      return FiskerOceanBattery::Name;
     case BatteryType::FordMachE:
       return FordMachEBattery::Name;
     case BatteryType::Foxess:
@@ -169,12 +165,6 @@ const char* name_for_battery_type(BatteryType type) {
       return MebBattery::Name;
     case BatteryType::VAGMqbEvo:
       return MqbEvoBattery::Name;
-#ifndef SMALL_FLASH_DEVICE
-    case BatteryType::Mg5:
-      return Mg5Battery::Name;
-    case BatteryType::StellantisEcmpV2:
-      return EcmpV2Battery::Name;
-#endif
     case BatteryType::MgGen1:
       return MgGen1Battery::Name;
     case BatteryType::NissanLeaf:
@@ -226,9 +216,19 @@ const char* name_for_battery_type(BatteryType type) {
     case BatteryType::VolvoSpaHybrid:
       return VolvoSpaHybridBattery::Name;
 #ifndef SMALL_FLASH_DEVICE
+    case BatteryType::FiskerOcean:
+      return FiskerOceanBattery::Name;
+    case BatteryType::Mg5:
+      return Mg5Battery::Name;
+    case BatteryType::StellantisEcmpV2:
+      return EcmpV2Battery::Name;
     case BatteryType::ChargebyteCCSBattery:
       return ChargebyteCCSBattery::Name;
-#endif
+    case BatteryType::Chademo:
+      return ChademoBattery::Name;
+    case BatteryType::Vinfast:
+      return VinFastBattery::Name;
+#endif  // SMALL_FLASH_DEVICE
     default:
       return nullptr;
   }
@@ -294,18 +294,12 @@ Battery* create_battery(BatteryType type) {
       return new BYDBatteryBoxBattery();
     case BatteryType::CellPowerBms:
       return new CellPowerBms();
-#ifndef SMALL_FLASH_DEVICE
-    case BatteryType::Chademo:
-      return new ChademoBattery();
-#endif  // SMALL_FLASH_DEVICE
     case BatteryType::CmfaEv:
       return new CmfaEvBattery();
     case BatteryType::CmpSmartCar:
       return new CmpSmartCarBattery();
     case BatteryType::EnnoidBMS:
       return new EnnoidBms();
-    case BatteryType::FiskerOcean:
-      return new FiskerOceanBattery();
     case BatteryType::FordMachE:
       return new FordMachEBattery();
     case BatteryType::Foxess:
@@ -342,12 +336,6 @@ Battery* create_battery(BatteryType type) {
       return new MebBattery();
     case BatteryType::VAGMqbEvo:
       return new MqbEvoBattery();
-#ifndef SMALL_FLASH_DEVICE
-    case BatteryType::Mg5:
-      return new Mg5Battery();
-    case BatteryType::StellantisEcmpV2:
-      return new EcmpV2Battery();
-#endif
     case BatteryType::MgGen1:
       return new MgGen1Battery();
     case BatteryType::NissanLeaf:
@@ -400,7 +388,17 @@ Battery* create_battery(BatteryType type) {
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::ChargebyteCCSBattery:
       return new ChargebyteCCSBattery();
-#endif
+    case BatteryType::FiskerOcean:
+      return new FiskerOceanBattery();
+    case BatteryType::Mg5:
+      return new Mg5Battery();
+    case BatteryType::StellantisEcmpV2:
+      return new EcmpV2Battery();
+    case BatteryType::Chademo:
+      return new ChademoBattery();
+    case BatteryType::Vinfast:
+      return new VinFastBattery();
+#endif  // SMALL_FLASH_DEVICE
     default:
       return nullptr;
   }
