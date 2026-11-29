@@ -359,7 +359,9 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         if (v.port_failed())
           return false;
         cfg.bms_power = pin;
-        cfg.bms_power_active_low = port["active_low"] | false;
+        if (port["active_low"] | false) {
+          cfg.set_active_low(pin);
+        }
         cfg.bms_power_always_on = port["always_on"] | false;
         cfg.bms_power_reset_hold = hold;
 

@@ -98,7 +98,6 @@ struct BoardConfig {
 
   // BMS power
   gpio_num_t bms_power = GPIO_NUM_NC;
-  bool bms_power_active_low = false;
   bool bms_power_always_on = false;
   bool bms_power_reset_hold = false;
 
@@ -156,6 +155,21 @@ struct BoardConfig {
   // it. The settings page drops an interface whose name is empty, which is how
   // a bus with no pins behind it stays out of the dropdowns.
   const char* name_for_interface(comm_interface iface) const;
+
+  // Outputs whose hardware is active low, one bit per GPIO. OUTPUT_LEVEL() in
+  // pin_levels.h flips the level the firmware drives on these.
+  uint64_t active_low_pins = 0;
+
+  void set_active_low(gpio_num_t pin) {
+    if (pin != GPIO_NUM_NC) {
+      active_low_pins |= 1ULL << pin;
+    }
+  }
+
+  uint8_t output_level(int pin, uint8_t level) const {
+    bool inverted = pin >= 0 && pin < 64 && ((active_low_pins >> pin) & 1);
+    return inverted ? !level : level;
+  }
 
   bool has_errors() const;
 };

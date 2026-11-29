@@ -2,6 +2,7 @@
 #include "../../battery/BATTERIES.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/pin_levels.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/led_handler.h"
 #include "../../inverter/INVERTERS.h"
@@ -182,10 +183,10 @@ bool init_contactors(bool cold_start) {
        BMS_POWER_COLD_START_MS after boot. After any other reset the pin may have been held on across it
        (hold_pins_across_reset()), and it is driven on again at once. */
     if (cold_start && millis() < BMS_POWER_COLD_START_MS) {
-      digitalWrite(pin, LOW);
+      digitalWrite(pin, OUTPUT_LEVEL(pin, LOW));
       delay(BMS_POWER_COLD_START_MS - millis());
     }
-    digitalWrite(pin, HIGH);
+    digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
     bms_power_on_ms = millis();
     set_indicator_led(IndicatorLed::BMS_POWER, true);
   }
@@ -525,12 +526,12 @@ During that time we also set the emulator state to paused in order to not try an
 Feature is only used if user has enabled PERIODIC_BMS_RESET */
 
 void bms_power_off() {
-  digitalWrite(esp32hal->BMS_POWER(), LOW);
+  digitalWrite(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), LOW));
   set_indicator_led(IndicatorLed::BMS_POWER, false);
 }
 
 void bms_power_on() {
-  digitalWrite(esp32hal->BMS_POWER(), HIGH);
+  digitalWrite(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), HIGH));
   bms_power_on_ms = millis();
   set_indicator_led(IndicatorLed::BMS_POWER, true);
 }
