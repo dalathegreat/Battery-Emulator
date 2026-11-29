@@ -390,6 +390,13 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.led = pin;
         cfg.led_count = port["led_count"] | 1;
         cfg.led_max_brightness = port["max_brightness"] | 40;
+        const char* order = port["color_order"] | "rgb";
+        if (strcmp(order, "grb") == 0) {
+          cfg.led_grb = true;
+        } else if (strcmp(order, "rgb") != 0) {
+          issues.push_back({ConfigIssueLevel::Warning, name,
+                            std::string("color_order \"") + order + "\" is not \"rgb\" or \"grb\", using rgb"});
+        }
 
       } else if (strcmp(type, "display_ssd1306") == 0) {
         gpio_num_t sda = v.take(name, "sda", pin_of(gpio, "sda"), PinRole::Bus);

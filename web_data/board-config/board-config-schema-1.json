@@ -130,6 +130,12 @@
           "maximum": 255,
           "default": 40
         },
+        "color_order": {
+          "description": "\"grb\" swaps red and green, for LEDs such as the WS2812D-F5 fitted to some LilyGo T-2CAN boards, which otherwise show red for OK.",
+          "type": "string",
+          "enum": ["rgb", "grb"],
+          "default": "rgb"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,

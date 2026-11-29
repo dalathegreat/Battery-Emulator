@@ -59,7 +59,7 @@ which the firmware matches on, and an `enabled` flag.
 
 | Type | Pins | Extra fields |
 |---|---|---|
-| `statusled` | `pin` | `led_count`, `max_brightness` |
+| `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `display_ssd1306` | `sda`, `scl` | |
 | `contactor_control` | `positive`, `negative`, `precharge` | |
 | `contactor_second_battery` | `pin` | |
@@ -77,6 +77,9 @@ which the firmware matches on, and an `enabled` flag.
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
 | `current_sensor_adc` | `pin` | |
 | `sdcard` | `miso`, `mosi`, `sclk`, `cs` | `spi_bus` |
+
+`color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
+for an LED that shows red when all is well, and the usual LED modes then apply.
 
 `sdcard` is accepted by the schema so the same schema version can cover the ESP32
 family later, but this image is built without SD support: an enabled `sdcard` port

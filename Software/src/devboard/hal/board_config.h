@@ -84,6 +84,7 @@ struct BoardConfig {
   gpio_num_t led = GPIO_NUM_NC;
   uint8_t led_count = 1;
   uint8_t led_max_brightness = 40;
+  bool led_grb = false;  // red and green swapped, as on the WS2812D-F5
 
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;

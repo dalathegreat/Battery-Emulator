@@ -14,7 +14,8 @@
       "enabled": true,
       "led_count": 1,
       "max_brightness": 40,
-      "notes": "GPIO35 is only free because this firmware leaves PSRAM uninitialised.",
+      "color_order": "rgb",
+      "notes": "GPIO35 is only free because this firmware leaves PSRAM uninitialised. Set color_order to grb if the LED shows red when all is well (WS2812D-F5).",
       "gpio": { "pin": 35 }
     },
     {
