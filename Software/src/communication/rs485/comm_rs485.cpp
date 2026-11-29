@@ -1,6 +1,7 @@
 #include "comm_rs485.h"
 #include <Arduino.h>
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/pin_levels.h"
 #ifndef UNIT_TEST
 #include "driver/uart.h"
 #endif
@@ -46,17 +47,17 @@ bool init_rs485() {
 
   if (en_pin != GPIO_NUM_NC) {
     pinMode(en_pin, OUTPUT);
-    digitalWrite(en_pin, HIGH);
+    digitalWrite(en_pin, OUTPUT_LEVEL(en_pin, HIGH));
   }
 
   if (se_pin != GPIO_NUM_NC) {
     pinMode(se_pin, OUTPUT);
-    digitalWrite(se_pin, HIGH);
+    digitalWrite(se_pin, OUTPUT_LEVEL(se_pin, HIGH));
   }
 
   if (pin_5v_en != GPIO_NUM_NC) {
     pinMode(pin_5v_en, OUTPUT);
-    digitalWrite(pin_5v_en, HIGH);
+    digitalWrite(pin_5v_en, OUTPUT_LEVEL(pin_5v_en, HIGH));
   }
 
 #ifndef SMALL_FLASH_DEVICE  // Hack to not include this for the LilyGo T-CAN485 which has limited memory (adds 2K)

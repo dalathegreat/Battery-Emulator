@@ -6,6 +6,7 @@
 #include "comm_can.h"
 #include "src/datalayer/datalayer.h"
 #include "src/devboard/hal/hal.h"
+#include "src/devboard/hal/pin_levels.h"
 #include "src/devboard/safety/safety.h"
 #include "src/devboard/sdcard/sdcard.h"
 #include "src/devboard/utils/events.h"
@@ -89,7 +90,7 @@ bool init_CAN() {
         return false;
       }
       pinMode(se_pin, OUTPUT);
-      digitalWrite(se_pin, LOW);
+      digitalWrite(se_pin, OUTPUT_LEVEL(se_pin, LOW));
     }
 
     if (!esp32hal->alloc_pins("CAN", tx_pin, rx_pin)) {

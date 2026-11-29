@@ -237,6 +237,41 @@ uint8_t pull_mode(JsonObjectConst port, const char* fallback, const char* name, 
   return strcmp(pull, "down") == 0 ? INPUT_PULLDOWN : INPUT;
 }
 
+// Marks outputs that the board's hardware inverts: "active_low": true flips all
+// of a port's outputs, a list such as ["en"] only the ones it names.
+void read_active_low(BoardConfig& cfg, JsonVariantConst value, const char* name,
+                     std::initializer_list<std::pair<const char*, gpio_num_t>> outputs,
+                     std::vector<ConfigIssue>& issues) {
+  if (value.is<bool>()) {
+    if (value.as<bool>()) {
+      for (const auto& output : outputs) {
+        cfg.set_active_low(output.second);
+      }
+    }
+    return;
+  }
+  if (!value.is<JsonArrayConst>()) {
+    if (!value.isNull()) {
+      issues.push_back({ConfigIssueLevel::Warning, name, "active_low must be true, false or a list of pin names"});
+    }
+    return;
+  }
+  for (JsonVariantConst item : value.as<JsonArrayConst>()) {
+    const char* role = item | "";
+    bool known = false;
+    for (const auto& output : outputs) {
+      if (strcmp(role, output.first) == 0) {
+        cfg.set_active_low(output.second);
+        known = true;
+      }
+    }
+    if (!known) {
+      issues.push_back({ConfigIssueLevel::Warning, name,
+                        std::string("active_low names \"") + role + "\", which is not an output of this port"});
+    }
+  }
+}
+
 const char* spi_bus_name(uint8_t bus) {
   return bus == FSPI ? "fspi" : "hspi";
 }
@@ -430,18 +465,22 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.positive = pos;
         cfg.negative = neg;
         cfg.precharge = pre;
+        read_active_low(cfg, port["active_low"], name, {{"positive", pos}, {"negative", neg}, {"precharge", pre}},
+                        issues);
 
       } else if (strcmp(type, "contactor_second_battery") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
         if (v.port_failed())
           return false;
         cfg.second_battery = pin;
+        read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
 
       } else if (strcmp(type, "contactor_third_battery") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
         if (v.port_failed())
           return false;
         cfg.third_battery = pin;
+        read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
 
       } else if (strcmp(type, "bms_power") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
@@ -457,9 +496,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         if (v.port_failed())
           return false;
         cfg.bms_power = pin;
-        if (port["active_low"] | false) {
-          cfg.set_active_low(pin);
-        }
+        read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
         cfg.bms_power_always_on = port["always_on"] | false;
         cfg.bms_power_reset_hold = hold;
 
@@ -490,6 +527,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.can_tx = tx;
         cfg.can_rx = rx;
         cfg.can_se = se;
+        read_active_low(cfg, port["active_low"], name, {{"se", se}}, issues);
         add_interface(comm_interface::CanNative, name, type);
 
       } else if (strcmp(type, "mcp2515") == 0) {
@@ -560,6 +598,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.rs485_en = en;
         cfg.rs485_se = se;
         cfg.pin_5v_en = en5v;
+        // The direction pin keeps de_active_high, which predates this key.
+        read_active_low(cfg, port["active_low"], name, {{"en", en}, {"se", se}, {"pin_5v_en", en5v}}, issues);
         cfg.rs485_de_active_high = port["de_active_high"] | true;
         add_interface(comm_interface::RS485, name, type);
 

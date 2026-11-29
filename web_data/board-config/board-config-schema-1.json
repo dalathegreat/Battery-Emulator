@@ -82,6 +82,14 @@
       "type": "boolean"
     },
 
+    "active_low": {
+      "description": "Outputs the board's hardware inverts - a transistor stage, an optocoupler, a relay module with active-low inputs - so the firmware drives them the other way round: true for all of this port's outputs, or a list naming the ones to flip.",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      ]
+    },
+
     "port": {
       "type": "object",
       "required": ["type", "enabled"],
@@ -178,6 +186,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -201,6 +210,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -220,6 +230,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -333,6 +344,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -435,6 +447,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "de_active_high": {
           "description": "Polarity of the direction pin on half-duplex transceivers with DE and /RE tied together. True means HIGH transmits.",
           "type": "boolean",

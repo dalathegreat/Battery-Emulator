@@ -89,9 +89,9 @@ void set(uint8_t pin, bool direction, uint32_t pwm_freq = 0xFFFF) {
     }
   }
   if (direction == 1) {
-    digitalWrite(pin, HIGH);
+    digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
   } else {  // 0
-    digitalWrite(pin, LOW);
+    digitalWrite(pin, OUTPUT_LEVEL(pin, LOW));
   }
 }
 
@@ -119,6 +119,8 @@ bool init_contactors(bool cold_start) {
       // Setup PWM Channel Frequency and Resolution
       ledcAttachChannel(posPin, pwm_frequency, PWM_RESOLUTION, PWM_Positive_Channel);
       ledcAttachChannel(negPin, pwm_frequency, PWM_RESOLUTION, PWM_Negative_Channel);
+      APPLY_PWM_POLARITY(posPin);
+      APPLY_PWM_POLARITY(negPin);
       // Set all pins OFF (0% PWM)
       ledcWrite(posPin, PWM_OFF_DUTY);
       ledcWrite(negPin, PWM_OFF_DUTY);
@@ -146,6 +148,7 @@ bool init_contactors(bool cold_start) {
 
     if (pwm_contactor_control) {
       ledcAttachChannel(second_contactors, pwm_frequency, PWM_RESOLUTION, PWM_Battery2_Channel);
+      APPLY_PWM_POLARITY(second_contactors);
       ledcWrite(second_contactors, PWM_OFF_DUTY);
     } else {
       pinMode(second_contactors, OUTPUT);
@@ -162,6 +165,7 @@ bool init_contactors(bool cold_start) {
 
     if (pwm_contactor_control) {
       ledcAttachChannel(triple_contactors, pwm_frequency, PWM_RESOLUTION, PWM_Battery3_Channel);
+      APPLY_PWM_POLARITY(triple_contactors);
       ledcWrite(triple_contactors, PWM_OFF_DUTY);
     } else {
       pinMode(triple_contactors, OUTPUT);

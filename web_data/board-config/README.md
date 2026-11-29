@@ -61,16 +61,16 @@ which the firmware matches on, and an `enabled` flag.
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `display_ssd1306` | `sda`, `scl` | |
-| `contactor_control` | `positive`, `negative`, `precharge` | |
-| `contactor_second_battery` | `pin` | |
-| `contactor_third_battery` | `pin` | |
+| `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
+| `contactor_second_battery` | `pin` | `active_low` |
+| `contactor_third_battery` | `pin` | `active_low` |
 | `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
-| `nativecan` | `tx`, `rx`, `se` | |
+| `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `mcp2515` | `sck`, `mosi`, `miso`, `cs`, `int`, `rst` | `spi_bus`, `freq_hz` |
 | `mcp2518fd` | `sck`, `sdi`, `sdo`, `cs`, `int` | `interface`, `spi_bus`, `freq_hz`, `clkodiv` |
-| `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high` |
+| `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
 | `e_stop` | `pin` | `pull` |
 | `longpress_reset` | `pin` | `pull` |
 | `battery_wakeup` | `wup1`, `wup2` | |
@@ -83,6 +83,14 @@ board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, wh
 inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
 `active_low` on `sma_enable` means the inverter allows the contactors to close by
 pulling the input low.
+
+`active_low` on an output port flips the level the firmware drives, for outputs the
+board's hardware inverts: a transistor stage, an optocoupler, a relay module with
+active-low inputs. `true` covers every output of the port, a list such as `["en"]`
+only the ones it names. On `rs485` that is `en`, `se` and `pin_5v_en`; the direction
+pin keeps `de_active_high`. Contactors running the PWM economizer get the signal
+inverted in hardware, so the duty still means the same. This is about the board, and
+separate from the NC contactor setting in the web UI, which describes the contactors.
 
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.
