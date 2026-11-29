@@ -467,6 +467,7 @@ bool battery_detects_capacity(BatteryType type) {
     case BatteryType::CmpSmartCar:
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::StellantisEcmpV2:
+    case BatteryType::Vinfast:
 #endif
     case BatteryType::FordMachE:
     case BatteryType::GeelyGeometryC:
