@@ -8,6 +8,9 @@
 #include "../../datalayer/datalayer.h"
 #include "../hal/hal.h"
 #include "../hal/i2c_bus.h"
+#ifdef HW_UNIFIED_S3
+#include "../hal/board_config.h"
+#endif
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
@@ -222,6 +225,14 @@ void init_display() {
     logging.printf("Failed to initialize I2C Display\n");
     return;
   }
+#ifdef HW_UNIFIED_S3
+  if (board_config.display_rotate_180) {
+    // Undoes the init sequence's mirroring in both directions, which turns the
+    // picture round for a panel mounted upside down.
+    const uint8_t rotate[] = {0x80, 0xa0, 0x80, 0xc0};  // seg remap = 0, com scan = inc
+    i2c_write(rotate, sizeof(rotate));
+  }
+#endif
 
   clear();
   display_initialized = true;

@@ -189,6 +189,11 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "rotate_180": {
+          "description": "Turn the picture round, for a panel mounted upside down.",
+          "type": "boolean",
+          "default": false
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,

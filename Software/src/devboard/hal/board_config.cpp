@@ -539,6 +539,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         i2c_name = name;
 
       } else if (strcmp(type, "display_ssd1306") == 0) {
+        cfg.display_rotate_180 = port["rotate_180"] | false;
         if (gpio.isNull()) {
           i2c_users.push_back({cfg.rows.size() - 1, name, &cfg.display_sda, &cfg.display_scl});
           return true;

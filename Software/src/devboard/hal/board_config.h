@@ -90,6 +90,7 @@ struct BoardConfig {
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;
   gpio_num_t display_scl = GPIO_NUM_NC;
+  bool display_rotate_180 = false;  // panel mounted upside down
 
   // Shared I2C bus, for the I2C devices that leave their own pins out
   gpio_num_t i2c_sda = GPIO_NUM_NC;

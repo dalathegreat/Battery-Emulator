@@ -61,7 +61,7 @@ which the firmware matches on, and an `enabled` flag.
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `i2c` | `sda`, `scl` | |
-| `display_ssd1306` | `sda`, `scl`, or none to sit on `i2c` | |
+| `display_ssd1306` | `sda`, `scl`, or none to sit on `i2c` | `rotate_180` |
 | `precharge_dac` | `sda`, `scl`, or none to sit on `i2c` | `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
 | `contactor_second_battery` | `pin` | `active_low` |
