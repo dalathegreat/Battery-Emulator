@@ -288,111 +288,103 @@ void drop_interface(BoardConfig& cfg, comm_interface iface) {
   }
 }
 
-// Settles which pins each SPI CAN controller runs on once every port has been
-// read. The two MCP2518FD interfaces share a bus when they name the same
-// spi_bus: one of them lists sck, sdi and sdo and the other only its own cs and
-// int, in whichever order the file has them. The sharing one is given the bus
-// lines here, exactly as main's HAL hands the second interface the first one's
-// pins, so it still comes up when it is the only one in use. Without them it
-// would open the bus on GPIO -1.
-//
-// The SPI driver keeps the lines of whichever controller opened a bus first and
-// ignores any others, so two ports on one bus that both list lines are refused
-// rather than one of them silently running on the other's. The MCP2515 cannot
-// share a bus at all: the CAN setup reserves its lines for it alone.
-void resolve_spi_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const size_t fd_rows[2],
-                       size_t mcp2515_row) {
-  static const comm_interface fd_iface[2] = {comm_interface::CanFdAddonMcp2518, comm_interface::CanFdAddonMcp2518_2};
-  auto reject = [&](McpPorts& m, size_t row, comm_interface iface, const std::string& text) {
-    issues.push_back({ConfigIssueLevel::Error, m.name, text});
-    cfg.rows[row].status = PortStatus::Invalid;
-    m = McpPorts();
-    drop_interface(cfg, iface);
-  };
-
-  McpPorts* fd = cfg.mcp2518fd;
-  if (fd[0].enabled && fd[1].enabled && fd[0].bus == fd[1].bus) {
-    bool lines0 = fd[0].sck != GPIO_NUM_NC;
-    bool lines1 = fd[1].sck != GPIO_NUM_NC;
-    if (lines0 && lines1) {
-      reject(fd[1], fd_rows[1], fd_iface[1],
-             std::string("shares spi_bus ") + spi_bus_name(fd[1].bus) + " with " + fd[0].name +
-                 ", which already lists sck, sdi and sdo; leave them out here");
-    } else if (lines0 != lines1) {
-      int from = lines0 ? 0 : 1;
-      int to = 1 - from;
-      fd[to].sck = fd[from].sck;
-      fd[to].sdi = fd[from].sdi;
-      fd[to].sdo = fd[from].sdo;
-      cfg.rows[fd_rows[to]].pins += " (sck, sdi and sdo shared with " + fd[from].name + ")";
-    }
-  }
-  for (int i = 0; i < 2; i++) {
-    if (fd[i].enabled && fd[i].sck == GPIO_NUM_NC) {
-      reject(fd[i], fd_rows[i], fd_iface[i],
-             std::string("sck, sdi and sdo are required, unless the other mcp2518fd interface on spi_bus ") +
-                 spi_bus_name(fd[i].bus) + " lists them");
-    }
-  }
-
-  McpPorts& mcp = cfg.mcp2515;
-  for (int i = 0; i < 2 && mcp.enabled; i++) {
-    if (fd[i].enabled && fd[i].bus == mcp.bus) {
-      reject(mcp, mcp2515_row, comm_interface::CanAddonMcp2515,
-             std::string("spi_bus ") + spi_bus_name(mcp.bus) + " is used by " + fd[i].name +
-                 "; an MCP2515 needs a bus of its own");
-    }
-  }
-}
-
-// The sdcard port, as read, until its bus is settled.
-struct SdPort {
-  size_t row = 0;
-  std::string name;
-  std::string bus;  // as the file gives it, "" to pick a free one
+// The SPI devices as read, until the buses they sit on are settled.
+struct SpiDevices {
+  size_t mcp2515_row = 0;
+  size_t fd_rows[2] = {0, 0};
+  size_t sd_row = 0;
+  std::string sd_bus;  // as the file gives it, "" to pick one
 };
 
-// Gives the SD card an SPI bus of its own once the CAN controllers have theirs.
-// The SD library and the CAN controllers' SPI driver both take a bus's
-// peripheral over entirely, so the card cannot share one with them. With no
-// spi_bus in the file, it gets whichever bus they leave free.
-void resolve_sd_bus(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const SdPort& sd) {
+int spi_index(uint8_t bus) {
+  return bus == FSPI ? 0 : 1;
+}
+
+// A device port still listing its bus lines, as files did before the spi port.
+bool lists_spi_lines(JsonObjectConst gpio, const char* clock, const char* out, const char* in) {
+  return pin_of(gpio, clock) >= 0 || pin_of(gpio, out) >= 0 || pin_of(gpio, in) >= 0;
+}
+
+// Gives every SPI device the sck, mosi and miso of the spi port for its bus once
+// every port has been read, so the spi port may come anywhere in the file. The
+// firmware reserves a bus's lines once, for all the devices on it.
+//
+// What may share a bus is up to the drivers. The CAN controllers' SPI driver
+// takes a bus's peripheral over entirely, so a bus with an MCP2515 or MCP2518FD
+// on it carries CAN controllers only - any of them, up to one MCP2515 and both
+// MCP2518FD interfaces. The SD card goes through the Arduino SPI class and so
+// needs a bus without CAN controllers; when the file names none, it gets the
+// first enabled spi port that has none.
+void resolve_spi_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const SpiDevices& dev) {
+  McpPorts* can[3] = {&cfg.mcp2515, &cfg.mcp2518fd[0], &cfg.mcp2518fd[1]};
+  const size_t can_rows[3] = {dev.mcp2515_row, dev.fd_rows[0], dev.fd_rows[1]};
+  static const comm_interface can_iface[3] = {comm_interface::CanAddonMcp2515, comm_interface::CanFdAddonMcp2518,
+                                              comm_interface::CanFdAddonMcp2518_2};
+  for (int i = 0; i < 3; i++) {
+    McpPorts& m = *can[i];
+    if (!m.enabled) {
+      continue;
+    }
+    const SpiBus& bus = cfg.spi_buses[spi_index(m.bus)];
+    if (!bus.enabled) {
+      issues.push_back(
+          {ConfigIssueLevel::Error, m.name,
+           std::string("spi_bus ") + spi_bus_name(m.bus) + " has no enabled spi port to give it sck, mosi and miso"});
+      cfg.rows[can_rows[i]].status = PortStatus::Invalid;
+      drop_interface(cfg, can_iface[i]);
+      m = McpPorts();
+      continue;
+    }
+    m.sck = bus.sck;
+    m.sdi = bus.mosi;
+    m.sdo = bus.miso;
+    cfg.rows[can_rows[i]].pins += ", on " + bus.name;
+  }
+
   if (cfg.sd_cs == GPIO_NUM_NC) {
     return;
   }
-  const McpPorts* controllers[] = {&cfg.mcp2515, &cfg.mcp2518fd[0], &cfg.mcp2518fd[1]};
-  auto user_of = [&](uint8_t bus) -> const McpPorts* {
-    for (const McpPorts* m : controllers) {
-      if (m->enabled && m->bus == bus) {
+  auto can_user = [&](int index) -> const McpPorts* {
+    for (const McpPorts* m : can) {
+      if (m->enabled && spi_index(m->bus) == index) {
         return m;
       }
     }
     return nullptr;
   };
-  auto reject = [&](const std::string& text) {
-    issues.push_back({ConfigIssueLevel::Error, sd.name, text});
-    cfg.rows[sd.row].status = PortStatus::Invalid;
-    cfg.sd_miso = cfg.sd_mosi = cfg.sd_sclk = cfg.sd_cs = GPIO_NUM_NC;
+  auto reject_sd = [&](const std::string& text) {
+    issues.push_back({ConfigIssueLevel::Error, cfg.rows[dev.sd_row].name, text});
+    cfg.rows[dev.sd_row].status = PortStatus::Invalid;
+    cfg.sd_cs = GPIO_NUM_NC;
   };
-
-  if (!sd.bus.empty()) {
-    uint8_t bus = sd.bus == "hspi" ? HSPI : FSPI;
-    if (const McpPorts* m = user_of(bus)) {
-      reject("spi_bus " + sd.bus + " is used by " + m->name + "; the SD card needs a bus of its own");
+  int index = -1;
+  if (!dev.sd_bus.empty()) {
+    index = dev.sd_bus == "hspi" ? 1 : 0;
+    if (!cfg.spi_buses[index].enabled) {
+      reject_sd("spi_bus " + dev.sd_bus + " has no enabled spi port to give it sck, mosi and miso");
       return;
     }
-    cfg.sd_bus = bus;
-    return;
-  }
-  for (uint8_t bus : {FSPI, HSPI}) {
-    if (user_of(bus) == nullptr) {
-      cfg.sd_bus = bus;
-      cfg.rows[sd.row].pins += std::string(" (on ") + spi_bus_name(bus) + ")";
+    if (const McpPorts* m = can_user(index)) {
+      reject_sd("spi_bus " + dev.sd_bus + " carries " + m->name + "; the SD card needs a bus without CAN controllers");
+      return;
+    }
+  } else {
+    for (int i = 0; i < 2 && index < 0; i++) {
+      if (cfg.spi_buses[i].enabled && can_user(i) == nullptr) {
+        index = i;
+      }
+    }
+    if (index < 0) {
+      reject_sd("no enabled spi port is free of CAN controllers, and the SD card cannot share a bus with them");
       return;
     }
   }
-  reject(std::string("no SPI bus is left for the SD card: fspi is used by ") + user_of(FSPI)->name + " and hspi by " +
-         user_of(HSPI)->name);
+  const SpiBus& bus = cfg.spi_buses[index];
+  cfg.sd_bus = index == 0 ? FSPI : HSPI;
+  cfg.sd_sclk = bus.sck;
+  cfg.sd_mosi = bus.mosi;
+  cfg.sd_miso = bus.miso;
+  cfg.rows[dev.sd_row].pins = "cs GPIO" + std::to_string(cfg.sd_cs) + ", on " + bus.name;
 }
 
 // An I2C device port that leaves its gpio out, to sit on the shared i2c port.
@@ -468,9 +460,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
   Validator v(issues, doc["strict"] | false);
   std::map<std::string, int> enabled_count;
-  size_t fd_rows[2] = {0, 0};
-  size_t mcp2515_row = 0;
-  SdPort sd;
+  SpiDevices spi_devices;
   std::vector<I2cUser> i2c_users;
   std::string i2c_name;
 
@@ -495,12 +485,17 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
     // Two enabled ports of the same type would both want the same HAL slot.
     std::string key = type;
+    std::string per;
     if (strcmp(type, "mcp2518fd") == 0) {
       key += std::to_string(port["interface"] | 1);
+      per = " for interface " + std::to_string(port["interface"] | 1);
+    } else if (strcmp(type, "spi") == 0) {
+      key += port["spi_bus"] | "";
+      per = std::string(" for spi_bus ") + (port["spi_bus"] | "");
     }
     if (++enabled_count[key] > 1) {
       issues.push_back({ConfigIssueLevel::Error, name,
-                        std::string("A second \"") + type + "\" port is already enabled; only one may be"});
+                        std::string("A second \"") + type + "\" port is already enabled" + per + "; only one may be"});
       cfg.rows.back().status = PortStatus::Invalid;
       continue;
     }
@@ -647,26 +642,50 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         read_active_low(cfg, port["active_low"], name, {{"se", se}}, issues);
         add_interface(comm_interface::CanNative, name, type);
 
+      } else if (strcmp(type, "spi") == 0) {
+        const char* bus_name = port["spi_bus"] | "";
+        if (strcmp(bus_name, "fspi") != 0 && strcmp(bus_name, "hspi") != 0) {
+          issues.push_back({ConfigIssueLevel::Error, name, "spi_bus must be \"fspi\" or \"hspi\""});
+          return false;
+        }
+        gpio_num_t sck = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
+        gpio_num_t mosi = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
+        gpio_num_t miso = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
+        if (!v.port_failed() && (sck == GPIO_NUM_NC || mosi == GPIO_NUM_NC || miso == GPIO_NUM_NC)) {
+          v.error(name, "sck, mosi and miso are required");
+        }
+        if (v.port_failed())
+          return false;
+        SpiBus& bus = cfg.spi_buses[strcmp(bus_name, "fspi") == 0 ? 0 : 1];
+        bus.enabled = true;
+        bus.name = name;
+        bus.sck = sck;
+        bus.mosi = mosi;
+        bus.miso = miso;
+
       } else if (strcmp(type, "mcp2515") == 0) {
         McpPorts m;
-        m.sck = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
-        m.sdi = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
-        m.sdo = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
+        m.bus = (strcmp(port["spi_bus"] | "hspi", "fspi") == 0) ? FSPI : HSPI;
+        if (lists_spi_lines(gpio, "sck", "mosi", "miso")) {
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            std::string("sck, mosi and miso go on the spi port for spi_bus ") + spi_bus_name(m.bus) +
+                                "; leave them out here"});
+          return false;
+        }
         m.cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
         m.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
         m.rst = v.take(name, "rst", pin_of(gpio, "rst"), PinRole::Output);
         if (v.port_failed())
           return false;
-        if (m.sck == GPIO_NUM_NC || m.sdi == GPIO_NUM_NC || m.sdo == GPIO_NUM_NC || m.cs == GPIO_NUM_NC) {
-          issues.push_back({ConfigIssueLevel::Error, name, "sck, mosi, miso and cs are required"});
+        if (m.cs == GPIO_NUM_NC || m.intr == GPIO_NUM_NC) {
+          issues.push_back({ConfigIssueLevel::Error, name, "cs and int are required"});
           return false;
         }
         m.enabled = true;
         m.name = name;
-        m.bus = (strcmp(port["spi_bus"] | "hspi", "fspi") == 0) ? FSPI : HSPI;
         m.freq = port["freq_hz"] | 0;
         cfg.mcp2515 = m;
-        mcp2515_row = cfg.rows.size() - 1;
+        spi_devices.mcp2515_row = cfg.rows.size() - 1;
         add_interface(comm_interface::CanAddonMcp2515, name, type);
 
       } else if (strcmp(type, "mcp2518fd") == 0) {
@@ -676,13 +695,13 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           return false;
         }
         McpPorts m;
-        int listed = (pin_of(gpio, "sck") >= 0) + (pin_of(gpio, "sdi") >= 0) + (pin_of(gpio, "sdo") >= 0);
-        if (listed != 0 && listed != 3) {
-          v.error(name, "sck, sdi and sdo go together; leave all three out to share the other interface's bus");
+        m.bus = (strcmp(port["spi_bus"] | "fspi", "hspi") == 0) ? HSPI : FSPI;
+        if (lists_spi_lines(gpio, "sck", "sdi", "sdo")) {
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            std::string("sck, sdi and sdo go on the spi port for spi_bus ") + spi_bus_name(m.bus) +
+                                ", as mosi and miso; leave them out here"});
+          return false;
         }
-        m.sck = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
-        m.sdi = v.take(name, "sdi", pin_of(gpio, "sdi"), PinRole::Bus);
-        m.sdo = v.take(name, "sdo", pin_of(gpio, "sdo"), PinRole::Input);
         m.cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
         m.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
         if (v.port_failed())
@@ -693,11 +712,10 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         }
         m.enabled = true;
         m.name = name;
-        m.bus = (strcmp(port["spi_bus"] | "fspi", "hspi") == 0) ? HSPI : FSPI;
         m.freq = port["freq_hz"] | 0;
         m.clkodiv = port["clkodiv"] | 0b11;
         cfg.mcp2518fd[index] = m;
-        fd_rows[index] = cfg.rows.size() - 1;
+        spi_devices.fd_rows[index] = cfg.rows.size() - 1;
         add_interface(index == 0 ? comm_interface::CanFdAddonMcp2518 : comm_interface::CanFdAddonMcp2518_2, name, type);
 
       } else if (strcmp(type, "rs485") == 0) {
@@ -771,23 +789,20 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.current_sensor_adc = pin;
 
       } else if (strcmp(type, "sdcard") == 0) {
-        gpio_num_t miso = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
-        gpio_num_t mosi = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
-        gpio_num_t sclk = v.take(name, "sclk", pin_of(gpio, "sclk"), PinRole::Bus);
+        if (lists_spi_lines(gpio, "sclk", "mosi", "miso")) {
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            "sclk, mosi and miso go on an spi port, as sck, mosi and miso; leave them out here"});
+          return false;
+        }
         gpio_num_t cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
-        if (!v.port_failed() &&
-            (miso == GPIO_NUM_NC || mosi == GPIO_NUM_NC || sclk == GPIO_NUM_NC || cs == GPIO_NUM_NC)) {
-          v.error(name, "miso, mosi, sclk and cs are required");
+        if (!v.port_failed() && cs == GPIO_NUM_NC) {
+          v.error(name, "cs is required");
         }
         if (v.port_failed())
           return false;
-        cfg.sd_miso = miso;
-        cfg.sd_mosi = mosi;
-        cfg.sd_sclk = sclk;
         cfg.sd_cs = cs;
-        sd.row = cfg.rows.size() - 1;
-        sd.name = name;
-        sd.bus = port["spi_bus"] | "";
+        spi_devices.sd_row = cfg.rows.size() - 1;
+        spi_devices.sd_bus = port["spi_bus"] | "";
 
       } else {
         issues.push_back({ConfigIssueLevel::Warning, name, std::string("Unknown port type \"") + type + "\", ignored"});
@@ -799,8 +814,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
     cfg.rows.back().status = applied ? PortStatus::Active : PortStatus::Invalid;
   }
 
-  resolve_spi_buses(cfg, issues, fd_rows, mcp2515_row);
-  resolve_sd_bus(cfg, issues, sd);
+  resolve_spi_buses(cfg, issues, spi_devices);
   resolve_i2c_bus(cfg, issues, i2c_users, i2c_name);
   cfg.gpio0_claimed = v.claimed(0);
 

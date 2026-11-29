@@ -56,6 +56,15 @@ struct ConfigIssue {
   std::string text;
 };
 
+// An SPI bus from an spi port: the lines every device on it shares.
+struct SpiBus {
+  bool enabled = false;
+  std::string name;
+  gpio_num_t sck = GPIO_NUM_NC;
+  gpio_num_t mosi = GPIO_NUM_NC;
+  gpio_num_t miso = GPIO_NUM_NC;
+};
+
 // One SPI CAN controller as described by the file.
 struct McpPorts {
   bool enabled = false;
@@ -63,9 +72,9 @@ struct McpPorts {
   uint8_t bus = 0;
   uint32_t freq = 0;  // 0 means unknown/autodetect
   int clkodiv = 0b11;
-  gpio_num_t sck = GPIO_NUM_NC;
-  gpio_num_t sdi = GPIO_NUM_NC;  // MOSI on the MCP2515
-  gpio_num_t sdo = GPIO_NUM_NC;  // MISO on the MCP2515
+  gpio_num_t sck = GPIO_NUM_NC;  // sck, sdi and sdo are the bus's lines, from its spi port
+  gpio_num_t sdi = GPIO_NUM_NC;  // MOSI
+  gpio_num_t sdo = GPIO_NUM_NC;  // MISO
   gpio_num_t cs = GPIO_NUM_NC;
   gpio_num_t intr = GPIO_NUM_NC;
   gpio_num_t rst = GPIO_NUM_NC;  // MCP2515 only
@@ -136,6 +145,9 @@ struct BoardConfig {
   gpio_num_t can_se = GPIO_NUM_NC;
 
   // SPI CAN controllers: one MCP2515 and two MCP2518FD interfaces
+  // SPI buses by host, [0] fspi and [1] hspi, and the CAN controllers on them.
+  // A controller's sck, sdi and sdo are its bus's lines.
+  SpiBus spi_buses[2];
   McpPorts mcp2515;
   McpPorts mcp2518fd[2];
 

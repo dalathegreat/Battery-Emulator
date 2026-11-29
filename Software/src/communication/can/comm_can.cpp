@@ -7,6 +7,7 @@
 #include "src/datalayer/datalayer.h"
 #include "src/devboard/hal/hal.h"
 #include "src/devboard/hal/pin_levels.h"
+#include "src/devboard/hal/spi_bus.h"
 #include "src/devboard/safety/safety.h"
 #include "src/devboard/sdcard/sdcard.h"
 #include "src/devboard/utils/events.h"
@@ -137,9 +138,17 @@ bool init_CAN() {
     auto mosi_pin = esp32hal->MCP2515_MOSI();
     auto rst_pin = esp32hal->MCP2515_RST();
 
+#ifdef HW_UNIFIED_S3
+    // The bus lines belong to the board config's spi port, which other
+    // controllers may share, so only this chip's own pins are reserved here.
+    if (!reserve_spi_bus(esp32hal->MCP2515_BUS()) || !esp32hal->alloc_pins("CAN", cs_pin, int_pin)) {
+      return false;
+    }
+#else
     if (!esp32hal->alloc_pins("CAN", cs_pin, int_pin, sck_pin, miso_pin, mosi_pin)) {
       return false;
     }
+#endif
 
     logging.println("Dual CAN Bus (ESP32+MCP2515) selected");
 
@@ -177,6 +186,7 @@ bool init_CAN() {
   auto fdAddonIt = can_receivers.find(CANFD_ADDON_MCP2518);
   auto fdAddonIt_2 = can_receivers.find(CANFD_ADDON_MCP2518_2);
 
+#ifndef HW_UNIFIED_S3  // there each interface reserves the bus it is on, below
   if (fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end() || fdAddonIt_2 != can_receivers.end()) {
     // (The driver sets up the SPI bus)
     auto sck_pin = esp32hal->MCP2517_SCK();
@@ -187,6 +197,7 @@ bool init_CAN() {
       return false;
     }
   }
+#endif
 
   // If the second CAN FD is in use, init and set its CS high now. Otherwise
   // a pin that defaults low (eg, pulled down) will let the second chip see
@@ -211,6 +222,11 @@ bool init_CAN() {
     auto cs_pin = esp32hal->MCP2517_CS();
     auto int_pin = esp32hal->MCP2517_INT();
 
+#ifdef HW_UNIFIED_S3
+    if (!reserve_spi_bus(esp32hal->MCP2517_BUS())) {
+      return false;
+    }
+#endif
     if (!esp32hal->alloc_pins("CANFD", cs_pin, int_pin)) {
       return false;
     }
@@ -241,12 +257,18 @@ bool init_CAN() {
     auto sdo_pin = esp32hal->MCP2517_SDO2();
     auto sdi_pin = esp32hal->MCP2517_SDI2();
 
+#ifdef HW_UNIFIED_S3
+    if (!reserve_spi_bus(esp32hal->MCP2517_BUS2())) {
+      return false;
+    }
+#else
     // Don't init the pins twice if both buses are sharing
     if (esp32hal->MCP2517_BUS() != esp32hal->MCP2517_BUS2()) {
       if (!esp32hal->alloc_pins("CANFD2", sck_pin, sdo_pin, sdi_pin)) {
         return false;
       }
     }
+#endif
 
     canfd_2 =
         new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin);

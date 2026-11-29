@@ -28,13 +28,21 @@
       "gpio": { "tx": 15, "rx": 16 }
     },
     {
+      "type": "spi",
+      "name": "SPI (add-on header)",
+      "enabled": false,
+      "notes": "Enable it with the CAN FD add-on.",
+      "spi_bus": "fspi",
+      "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
+    },
+    {
       "type": "mcp2518fd",
       "name": "CAN FD add-on",
       "enabled": false,
-      "notes": "Header only, no controller fitted from the factory. Enable after wiring an MCP2518FD breakout.",
+      "notes": "Header only, no controller fitted from the factory. Enable it and the SPI port after wiring an MCP2518FD breakout.",
       "interface": 1,
       "spi_bus": "fspi",
-      "gpio": { "sck": 10, "sdi": 11, "sdo": 12, "cs": 13, "int": 14 }
+      "gpio": { "cs": 13, "int": 14 }
     },
     {
       "type": "rs485",

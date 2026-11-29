@@ -30,13 +30,20 @@
       "gpio": { "tx": 15, "rx": 16 }
     },
     {
+      "type": "spi",
+      "name": "SPI (CAN_2)",
+      "enabled": true,
+      "spi_bus": "fspi",
+      "gpio": { "sck": 21, "mosi": 41, "miso": 42 }
+    },
+    {
       "type": "mcp2515",
       "name": "CAN_2",
       "enabled": true,
       "notes": "XL2515QF20 onboard CAN, 16 MHz crystal, no reset line.",
       "spi_bus": "fspi",
       "freq_hz": 16000000,
-      "gpio": { "sck": 21, "mosi": 41, "miso": 42, "cs": 17, "int": 18 }
+      "gpio": { "cs": 17, "int": 18 }
     },
     {
       "type": "rs485",

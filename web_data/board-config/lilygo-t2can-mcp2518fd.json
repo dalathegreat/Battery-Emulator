@@ -31,22 +31,37 @@
       "gpio": { "tx": 7, "rx": 6 }
     },
     {
+      "type": "spi",
+      "name": "SPI (onboard CAN FD)",
+      "enabled": true,
+      "spi_bus": "fspi",
+      "gpio": { "sck": 12, "mosi": 11, "miso": 13 }
+    },
+    {
       "type": "mcp2518fd",
       "name": "CAN FD A (MCP2518FD)",
       "enabled": true,
       "interface": 1,
       "spi_bus": "fspi",
       "freq_hz": 40000000,
-      "gpio": { "sck": 12, "sdi": 11, "sdo": 13, "cs": 10, "int": 8 }
+      "gpio": { "cs": 10, "int": 8 }
+    },
+    {
+      "type": "spi",
+      "name": "SPI (add-on header)",
+      "enabled": false,
+      "notes": "Bottom header. GPIO37 is free because PSRAM is left uninitialised. Enable it with the CAN FD add-on.",
+      "spi_bus": "hspi",
+      "gpio": { "sck": 38, "mosi": 42, "miso": 37 }
     },
     {
       "type": "mcp2518fd",
       "name": "CAN FD add-on",
       "enabled": false,
-      "notes": "Bottom header only, no controller fitted from the factory. GPIO37 is free because PSRAM is left uninitialised.",
+      "notes": "Bottom header only, no controller fitted from the factory. Sits on the add-on SPI port, so enable that as well.",
       "interface": 2,
       "spi_bus": "hspi",
-      "gpio": { "sck": 38, "sdi": 42, "sdo": 37, "cs": 41, "int": 39 }
+      "gpio": { "cs": 41, "int": 39 }
     },
     {
       "type": "rs485",

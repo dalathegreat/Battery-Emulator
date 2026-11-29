@@ -72,7 +72,7 @@
     },
 
     "spi_bus": {
-      "description": "Which SPI peripheral drives this device. The two mcp2518fd interfaces may share a bus when exactly one of them lists sck/sdi/sdo; an mcp2515 needs a bus of its own.",
+      "description": "Which of the two SPI buses: fspi or hspi. A device port names its bus, and the spi port with the same spi_bus gives it sck, mosi and miso.",
       "type": "string",
       "enum": ["fspi", "hspi"]
     },
@@ -105,6 +105,7 @@
         { "$ref": "#/definitions/port_precharge_control" },
         { "$ref": "#/definitions/port_sma_enable" },
         { "$ref": "#/definitions/port_nativecan" },
+        { "$ref": "#/definitions/port_spi" },
         { "$ref": "#/definitions/port_mcp2515" },
         { "$ref": "#/definitions/port_mcp2518fd" },
         { "$ref": "#/definitions/port_rs485" },
@@ -422,8 +423,34 @@
       }
     },
 
+    "port_spi": {
+      "title": "SPI bus",
+      "description": "The sck, mosi and miso lines of one of the two SPI buses, shared by every mcp2515, mcp2518fd or sdcard port that names the same spi_bus. At most one enabled spi port per bus.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "enabled", "spi_bus", "gpio"],
+      "properties": {
+        "type": { "const": "spi" },
+        "name": { "type": "string", "maxLength": 64 },
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "notes": { "$ref": "#/definitions/notes" },
+        "spi_bus": { "$ref": "#/definitions/spi_bus" },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sck", "mosi", "miso"],
+          "properties": {
+            "sck": { "$ref": "#/definitions/pin" },
+            "mosi": { "$ref": "#/definitions/pin" },
+            "miso": { "$ref": "#/definitions/pin" }
+          }
+        }
+      }
+    },
+
     "port_mcp2515": {
       "title": "MCP2515 SPI CAN controller",
+      "description": "Sits on the spi port for its spi_bus (default hspi), which it may share with the mcp2518fd interfaces.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],
@@ -441,11 +468,8 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["sck", "mosi", "miso", "cs", "int"],
+          "required": ["cs", "int"],
           "properties": {
-            "sck": { "$ref": "#/definitions/pin" },
-            "mosi": { "$ref": "#/definitions/pin" },
-            "miso": { "$ref": "#/definitions/pin" },
             "cs": { "$ref": "#/definitions/pin" },
             "int": { "$ref": "#/definitions/pin" },
             "rst": { "$ref": "#/definitions/pin" }
@@ -456,7 +480,7 @@
 
     "port_mcp2518fd": {
       "title": "MCP2517/2518FD SPI CAN FD controller",
-      "description": "Omit sck/sdi/sdo to share the bus with the other MCP2518FD interface; cs and int are then the only pins of its own.",
+      "description": "Sits on the spi port for its spi_bus (default fspi), which both interfaces and an mcp2515 may share.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "interface", "gpio"],
@@ -488,9 +512,6 @@
           "additionalProperties": false,
           "required": ["cs", "int"],
           "properties": {
-            "sck": { "$ref": "#/definitions/pin" },
-            "sdi": { "$ref": "#/definitions/pin" },
-            "sdo": { "$ref": "#/definitions/pin" },
             "cs": { "$ref": "#/definitions/pin" },
             "int": { "$ref": "#/definitions/pin" }
           }
@@ -673,7 +694,7 @@
 
     "port_sdcard": {
       "title": "SD card over SPI",
-      "description": "Needs an SPI bus that no mcp2515 or mcp2518fd uses. Without spi_bus, the firmware picks whichever bus they leave free.",
+      "description": "Sits on an spi port whose bus carries no mcp2515 or mcp2518fd, since those take the bus over entirely. Without spi_bus, it gets the first enabled spi port that has none.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],
@@ -686,11 +707,8 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["miso", "mosi", "sclk", "cs"],
+          "required": ["cs"],
           "properties": {
-            "miso": { "$ref": "#/definitions/pin" },
-            "mosi": { "$ref": "#/definitions/pin" },
-            "sclk": { "$ref": "#/definitions/pin" },
             "cs": { "$ref": "#/definitions/pin" }
           }
         }

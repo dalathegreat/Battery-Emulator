@@ -10,6 +10,7 @@
 #if defined(HW_UNIFIED_S3)
 #include "board_config.h"
 #include "hw_unified.h"
+#include "spi_bus.h"
 #elif defined(HW_LILYGO)
 #include "hw_lilygo.h"
 #elif defined(HW_LILYGO2CAN)
@@ -39,6 +40,7 @@ void init_hal() {
   // firmware comes up in minimal mode.
   init_board_config();
   esp32hal = new UnifiedHal();
+  park_spi_chip_selects();
 #elif defined(HW_LILYGO)
   esp32hal = new LilyGoHal();
 #elif defined(HW_LILYGO2CAN)
