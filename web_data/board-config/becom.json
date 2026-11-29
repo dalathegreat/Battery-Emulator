@@ -23,9 +23,9 @@
     },
     {
       "type": "spi",
+      "id": "spi_can",
       "name": "SPI (CAN FD)",
       "enabled": true,
-      "spi_bus": "fspi",
       "gpio": { "sck": 12, "mosi": 11, "miso": 13 }
     },
     {
@@ -33,7 +33,7 @@
       "name": "CAN FD Battery 1",
       "enabled": true,
       "interface": 1,
-      "spi_bus": "fspi",
+      "bus": "spi_can",
       "freq_hz": 40000000,
       "clkodiv": 0,
       "gpio": { "cs": 14, "int": 10 }
@@ -44,7 +44,7 @@
       "enabled": true,
       "notes": "Shares the SPI bus with CAN FD Battery 1.",
       "interface": 2,
-      "spi_bus": "fspi",
+      "bus": "spi_can",
       "freq_hz": 40000000,
       "gpio": { "cs": 21, "int": 9 }
     },

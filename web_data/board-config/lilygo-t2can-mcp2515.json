@@ -32,25 +32,25 @@
     },
     {
       "type": "spi",
+      "id": "spi_onboard",
       "name": "SPI (onboard CAN)",
       "enabled": true,
-      "spi_bus": "hspi",
       "gpio": { "sck": 12, "mosi": 11, "miso": 13 }
     },
     {
       "type": "mcp2515",
       "name": "CAN A (MCP2515)",
       "enabled": true,
-      "spi_bus": "hspi",
+      "bus": "spi_onboard",
       "freq_hz": 16000000,
       "gpio": { "cs": 10, "int": 8, "rst": 9 }
     },
     {
       "type": "spi",
+      "id": "spi_addon",
       "name": "SPI (add-on header)",
       "enabled": false,
       "notes": "Bottom header. GPIO37 is free because PSRAM is left uninitialised. Enable it with the CAN FD add-on.",
-      "spi_bus": "fspi",
       "gpio": { "sck": 38, "mosi": 42, "miso": 37 }
     },
     {
@@ -59,7 +59,7 @@
       "enabled": false,
       "notes": "Bottom header only, no controller fitted from the factory. Sits on the add-on SPI port, so enable that as well.",
       "interface": 1,
-      "spi_bus": "fspi",
+      "bus": "spi_addon",
       "gpio": { "cs": 41, "int": 39 }
     },
     {
@@ -128,6 +128,7 @@
     },
     {
       "type": "i2c",
+      "id": "i2c_top",
       "name": "I2C (top connector)",
       "enabled": false,
       "notes": "Shared by the display and the precharge DAC; enable it with them. Requires the bottom-header battery wake-up pins instead of the top-connector ones.",
@@ -137,12 +138,14 @@
       "type": "display_ssd1306",
       "name": "SSD1306-compatible I2C display",
       "enabled": false,
+      "bus": "i2c_top",
       "notes": "Sits on the I2C port, so enable that as well."
     },
     {
       "type": "precharge_dac",
       "name": "Precharge DAC (Chargebyte CCS)",
       "enabled": false,
+      "bus": "i2c_top",
       "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
       "address": 97
     },

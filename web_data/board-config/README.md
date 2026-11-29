@@ -60,9 +60,9 @@ which the firmware matches on, and an `enabled` flag.
 | Type | Pins | Extra fields |
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
-| `i2c` | `sda`, `scl` | |
-| `display_ssd1306` | `sda`, `scl`, or none to sit on `i2c` | `rotate_180` |
-| `precharge_dac` | `sda`, `scl`, or none to sit on `i2c` | `address` |
+| `i2c` | `sda`, `scl` | `id` |
+| `display_ssd1306` | none, its bus has them | `bus`, `rotate_180` |
+| `precharge_dac` | none, its bus has them | `bus`, `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
 | `contactor_second_battery` | `pin` | `active_low` |
 | `contactor_third_battery` | `pin` | `active_low` |
@@ -70,16 +70,16 @@ which the firmware matches on, and an `enabled` flag.
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
-| `spi` | `sck`, `mosi`, `miso` | `spi_bus` |
-| `mcp2515` | `cs`, `int`, `rst` | `spi_bus`, `freq_hz` |
-| `mcp2518fd` | `cs`, `int` | `interface`, `spi_bus`, `freq_hz`, `clkodiv` |
+| `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
+| `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
+| `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
 | `e_stop` | `pin` | `pull` |
 | `longpress_reset` | `pin` | `pull` |
 | `battery_wakeup` | `wup1`, `wup2` | |
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
 | `current_sensor_adc` | `pin` | |
-| `sdcard` | `cs` | `spi_bus` |
+| `sdcard` | `cs` | `bus` |
 
 `pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
 board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
@@ -99,8 +99,8 @@ separate from the NC contactor setting in the web UI, which describes the contac
 for an LED that shows red when all is well, and the usual LED modes then apply.
 
 `sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
-carries no CAN controller (see below). Without `spi_bus` it gets the first enabled
-`spi` port that has none. Without an `sdcard` port the SD settings stay hidden.
+carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
+stay hidden.
 
 ### Enabled and disabled ports
 
@@ -108,8 +108,9 @@ A disabled port is still parsed and validated, but its pins are not allocated. P
 conflicts are only checked between *enabled* ports, which is what lets one file carry
 several wiring options for the same pins.
 
-- At most one enabled port per type, or per `(type, interface)` pair for `mcp2518fd`,
-  or per `spi_bus` for `spi`.
+- At most one enabled port per type, or per `(type, interface)` pair for `mcp2518fd`.
+  Bus ports are the exception: there may be several, but each enabled one needs an
+  `id` of its own.
 - Two enabled ports of the same type is an error.
 - No enabled port of a type simply means the feature is absent on this board.
 
@@ -127,30 +128,37 @@ settings page, so a file naming its ports `CAN`, `CAN FD 1`, `CAN FD 2` and `RS4
 produces exactly those four entries. Only configured interfaces are listed and
 initialised; an interface with no port behind it never appears.
 
-### Sharing an SPI bus
+### Buses
 
-The ESP32-S3 has two SPI buses for devices, `fspi` and `hspi`. An `spi` port gives one
-of them its `sck`, `mosi` and `miso`, and every `mcp2515`, `mcp2518fd` and `sdcard` port
-naming the same `spi_bus` sits on it, listing only its own `cs`, `int` and `rst`. The
-firmware reserves the bus lines once, for all of them, and drives every chip select
-high at boot, so no chip takes another's traffic for its own. As with the `i2c` port,
-enable the `spi` port with the devices on it.
+SPI and I2C devices sit on a bus port. An `spi` port gives a bus its `sck`, `mosi` and
+`miso`, an `i2c` port its `sda` and `scl`, and each has an `id`: letters, digits, `_` and
+`-`. A device port names the bus it sits on by that id in `bus`, and lists only its own
+pins - `cs`, `int` and `rst` for the SPI devices, none for the I2C ones.
 
-What may share a bus is up to the drivers. The CAN controllers' driver takes its bus
-over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN controllers
-only - one MCP2515 and both MCP2518FD interfaces at most. The SD card goes through the
-Arduino SPI class and needs a bus without them. Devices can only share a bus they are
-wired to: an `spi` port's three pins are the bus, so a chip with its own SCK, MOSI and
-MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a
-bus of its own.
+```json
+{ "type": "spi", "id": "spi_can", "name": "SPI (CAN FD)", "enabled": true,
+  "gpio": { "sck": 12, "mosi": 11, "miso": 13 } },
+{ "type": "mcp2518fd", "name": "CAN FD Battery 1", "enabled": true, "interface": 1,
+  "bus": "spi_can", "gpio": { "cs": 14, "int": 10 } }
+```
 
-### Sharing an I2C bus
+An id is unique among enabled ports, but disabled alternatives may share one, so a
+file can describe two wirings of the same bus and the devices follow whichever is
+enabled. Enable a bus port together with the devices on it.
 
-An `i2c` port describes an I2C header that several devices share. A
-`display_ssd1306` or `precharge_dac` port that leaves its `gpio` out sits on that bus,
-so both can be enabled on the same two pins; enable the `i2c` port with them. A device
-port that lists `sda` and `scl` gets a bus of its own on those pins instead, as files
-written before the `i2c` port did.
+The ESP32-S3 has two SPI controllers and two I2C controllers, so two of each kind of
+bus port at most. An `spi` port may name its controller in `spi_bus`, `fspi` or `hspi`;
+without it, the firmware gives it whichever is free. The firmware reserves a bus's
+lines once for all the devices on it, and drives every SPI chip select high at boot,
+so no chip takes another's traffic for its own.
+
+What may share an SPI bus is up to the drivers. The CAN controllers' driver takes its
+bus over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN
+controllers only - one MCP2515 and both MCP2518FD interfaces at most. The SD card goes
+through the Arduino SPI class and needs a bus without them. Devices can only share a bus
+they are wired to: a bus port's pins are the bus, so a chip with its own SCK, MOSI and
+MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a bus
+port of its own.
 
 ## Validation
 

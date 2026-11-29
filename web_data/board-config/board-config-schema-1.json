@@ -72,9 +72,15 @@
     },
 
     "spi_bus": {
-      "description": "Which of the two SPI buses: fspi or hspi. A device port names its bus, and the spi port with the same spi_bus gives it sck, mosi and miso.",
+      "description": "Which of the ESP32-S3's two SPI controllers drives the bus. Leave it out and the firmware picks a free one.",
       "type": "string",
       "enum": ["fspi", "hspi"]
+    },
+
+    "bus_id": {
+      "description": "Names a bus: the id of an spi or i2c port, which device ports give in bus. Unique among enabled ports; disabled alternatives may share one.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
 
     "enabled": {
@@ -158,12 +164,13 @@
 
     "port_i2c": {
       "title": "Shared I2C bus",
-      "description": "An I2C header that several devices share. A display_ssd1306 or precharge_dac port that leaves its gpio out sits on this bus.",
+      "description": "The sda and scl lines of an I2C bus, shared by every display_ssd1306 or precharge_dac port that names its id in bus. The ESP32-S3 has two I2C controllers, so two enabled i2c ports at most.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled", "gpio"],
+      "required": ["type", "enabled", "id", "gpio"],
       "properties": {
         "type": { "const": "i2c" },
+        "id": { "$ref": "#/definitions/bus_id" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
@@ -181,58 +188,42 @@
 
     "port_display_ssd1306": {
       "title": "SSD1306 I2C display",
-      "description": "With gpio, the display has a bus of its own on those pins. Without, it sits on the enabled i2c port.",
+      "description": "Sits on the i2c port whose id it names in bus.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled"],
+      "required": ["type", "enabled", "bus"],
       "properties": {
         "type": { "const": "display_ssd1306" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "bus": { "$ref": "#/definitions/bus_id" },
         "rotate_180": {
           "description": "Turn the picture round, for a panel mounted upside down.",
           "type": "boolean",
           "default": false
-        },
-        "gpio": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["sda", "scl"],
-          "properties": {
-            "sda": { "$ref": "#/definitions/pin" },
-            "scl": { "$ref": "#/definitions/pin" }
-          }
         }
       }
     },
 
     "port_precharge_dac": {
       "title": "Precharge DAC for the Chargebyte CCS battery",
-      "description": "MCP4725 whose 0-3.3 V output sets the vehicle-side precharge voltage. With gpio, it has a bus of its own on those pins; without, it sits on the enabled i2c port, which the display may share. Without this port the Chargebyte CCS battery runs with the precharge voltage uncontrolled.",
+      "description": "MCP4725 whose 0-3.3 V output sets the vehicle-side precharge voltage. It sits on the i2c port whose id it names in bus, which the display may share. Without this port the Chargebyte CCS battery runs with the precharge voltage uncontrolled.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled"],
+      "required": ["type", "enabled", "bus"],
       "properties": {
         "type": { "const": "precharge_dac" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "bus": { "$ref": "#/definitions/bus_id" },
         "address": {
           "description": "7-bit I2C address of the DAC, set by its A0 pin.",
           "type": "integer",
           "minimum": 8,
           "maximum": 119,
           "default": 97
-        },
-        "gpio": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["sda", "scl"],
-          "properties": {
-            "sda": { "$ref": "#/definitions/pin" },
-            "scl": { "$ref": "#/definitions/pin" }
-          }
         }
       }
     },
@@ -425,12 +416,13 @@
 
     "port_spi": {
       "title": "SPI bus",
-      "description": "The sck, mosi and miso lines of one of the two SPI buses, shared by every mcp2515, mcp2518fd or sdcard port that names the same spi_bus. At most one enabled spi port per bus.",
+      "description": "The sck, mosi and miso lines of an SPI bus, shared by every mcp2515, mcp2518fd or sdcard port that names its id in bus. The ESP32-S3 has two SPI controllers, so two enabled spi ports at most.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled", "spi_bus", "gpio"],
+      "required": ["type", "enabled", "id", "gpio"],
       "properties": {
         "type": { "const": "spi" },
+        "id": { "$ref": "#/definitions/bus_id" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
@@ -450,16 +442,16 @@
 
     "port_mcp2515": {
       "title": "MCP2515 SPI CAN controller",
-      "description": "Sits on the spi port for its spi_bus (default hspi), which it may share with the mcp2518fd interfaces.",
+      "description": "Sits on the spi port whose id it names in bus, which the mcp2518fd interfaces may share.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled", "gpio"],
+      "required": ["type", "enabled", "bus", "gpio"],
       "properties": {
         "type": { "const": "mcp2515" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
-        "spi_bus": { "$ref": "#/definitions/spi_bus" },
+        "bus": { "$ref": "#/definitions/bus_id" },
         "freq_hz": {
           "description": "Crystal frequency. Omit to autodetect.",
           "type": "integer",
@@ -480,10 +472,10 @@
 
     "port_mcp2518fd": {
       "title": "MCP2517/2518FD SPI CAN FD controller",
-      "description": "Sits on the spi port for its spi_bus (default fspi), which both interfaces and an mcp2515 may share.",
+      "description": "Sits on the spi port whose id it names in bus, which the other interface and an mcp2515 may share.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled", "interface", "gpio"],
+      "required": ["type", "enabled", "interface", "bus", "gpio"],
       "properties": {
         "type": { "const": "mcp2518fd" },
         "name": { "type": "string", "maxLength": 64 },
@@ -494,7 +486,7 @@
           "type": "integer",
           "enum": [1, 2]
         },
-        "spi_bus": { "$ref": "#/definitions/spi_bus" },
+        "bus": { "$ref": "#/definitions/bus_id" },
         "freq_hz": {
           "description": "Crystal frequency. Omit to autodetect.",
           "type": "integer",
@@ -694,16 +686,16 @@
 
     "port_sdcard": {
       "title": "SD card over SPI",
-      "description": "Sits on an spi port whose bus carries no mcp2515 or mcp2518fd, since those take the bus over entirely. Without spi_bus, it gets the first enabled spi port that has none.",
+      "description": "Sits on the spi port whose id it names in bus. That bus may carry no mcp2515 or mcp2518fd, since those take it over entirely.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "enabled", "gpio"],
+      "required": ["type", "enabled", "bus", "gpio"],
       "properties": {
         "type": { "const": "sdcard" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
-        "spi_bus": { "$ref": "#/definitions/spi_bus" },
+        "bus": { "$ref": "#/definitions/bus_id" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,

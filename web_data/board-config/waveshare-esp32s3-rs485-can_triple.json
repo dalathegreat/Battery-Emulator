@@ -29,9 +29,9 @@
     },
     {
       "type": "spi",
+      "id": "spi_header",
       "name": "SPI (2.0 mm header)",
       "enabled": true,
-      "spi_bus": "fspi",
       "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
     },
     {
@@ -40,7 +40,7 @@
       "enabled": true,
       "notes": "On the 2.0 mm header. Oscillator left unset so the driver autodetects 20 or 40 MHz.",
       "interface": 1,
-      "spi_bus": "fspi",
+      "bus": "spi_header",
       "gpio": {
         "cs": 13,
         "int": 14
@@ -52,7 +52,7 @@
       "enabled": true,
       "notes": "Shares the SPI bus with CAN FD 1. GPIO1 and GPIO2 are the SH1.0 connector pins.",
       "interface": 2,
-      "spi_bus": "fspi",
+      "bus": "spi_header",
       "gpio": {
         "cs": 1,
         "int": 2

@@ -101,10 +101,6 @@ struct BoardConfig {
   gpio_num_t display_scl = GPIO_NUM_NC;
   bool display_rotate_180 = false;  // panel mounted upside down
 
-  // Shared I2C bus, for the I2C devices that leave their own pins out
-  gpio_num_t i2c_sda = GPIO_NUM_NC;
-  gpio_num_t i2c_scl = GPIO_NUM_NC;
-
   // SD card, on an SPI bus no CAN controller uses
   uint8_t sd_bus = 0;
   gpio_num_t sd_miso = GPIO_NUM_NC;
@@ -145,8 +141,8 @@ struct BoardConfig {
   gpio_num_t can_se = GPIO_NUM_NC;
 
   // SPI CAN controllers: one MCP2515 and two MCP2518FD interfaces
-  // SPI buses by host, [0] fspi and [1] hspi, and the CAN controllers on them.
-  // A controller's sck, sdi and sdo are its bus's lines.
+  // SPI buses by controller, [0] fspi and [1] hspi, and the CAN controllers on
+  // them. A controller's sck, sdi and sdo are its bus's lines.
   SpiBus spi_buses[2];
   McpPorts mcp2515;
   McpPorts mcp2518fd[2];

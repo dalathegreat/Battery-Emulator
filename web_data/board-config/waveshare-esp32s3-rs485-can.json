@@ -29,10 +29,10 @@
     },
     {
       "type": "spi",
+      "id": "spi_addon",
       "name": "SPI (add-on header)",
       "enabled": false,
       "notes": "Enable it with the CAN FD add-on.",
-      "spi_bus": "fspi",
       "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
     },
     {
@@ -41,7 +41,7 @@
       "enabled": false,
       "notes": "Header only, no controller fitted from the factory. Enable it and the SPI port after wiring an MCP2518FD breakout.",
       "interface": 1,
-      "spi_bus": "fspi",
+      "bus": "spi_addon",
       "gpio": { "cs": 13, "int": 14 }
     },
     {
@@ -102,6 +102,7 @@
     },
     {
       "type": "i2c",
+      "id": "i2c_gpio1_2",
       "name": "I2C (GPIO1/2)",
       "enabled": false,
       "notes": "Shared by the display and the precharge DAC; enable it with them. Alternative to statusled: SCL shares GPIO2, so enable one or the other, never both.",
@@ -111,12 +112,14 @@
       "type": "display_ssd1306",
       "name": "SSD1306-compatible I2C display",
       "enabled": false,
+      "bus": "i2c_gpio1_2",
       "notes": "Sits on the I2C port, so enable that as well."
     },
     {
       "type": "precharge_dac",
       "name": "Precharge DAC (Chargebyte CCS)",
       "enabled": false,
+      "bus": "i2c_gpio1_2",
       "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
       "address": 97
     },
