@@ -120,11 +120,6 @@ class VinFastBattery : public CanBattery, public BatteryHtmlRenderer {
   // ForceOpen: never close (hold the pack relays open). ForceClose: close for a bench test, ignoring the
   // inverter (still needs the BMS talking and a real pack voltage).
   enum class HvMode : uint8_t { AutoSafe = 0, ForceOpen = 1, ForceClose = 2 };
-  void set_hv_mode(uint8_t m) {
-    hv_mode_req = (m <= 2) ? (HvMode)m : HvMode::AutoSafe;
-    hv_mode_save_req = true;
-    hv_manual_ = HvManual::None;  // picking a mode hands control back to it
-  }
   uint8_t hv_mode() const { return (uint8_t)hv_mode_; }
   // Manual HV request (web page buttons). On: send the "close relays" request to the BMS (0x0AA / 0x199
   // per family) right away, with no inverter, fault, pack-voltage or retry condition, because
@@ -228,13 +223,9 @@ class VinFastBattery : public CanBattery, public BatteryHtmlRenderer {
   VinFastUds uds_;
   static void uds_send(void* ctx, const CAN_frame& f);
 
-  // HV relay control mode, kept in flash (Preferences "vinfast" key "hvMode")
+  // HV relay control mode, always forced to AutoSafe for now
   HvMode hv_mode_ = HvMode::AutoSafe;
-  volatile HvMode hv_mode_req = HvMode::AutoSafe;
-  volatile bool hv_mode_save_req = false;
   volatile HvManual hv_manual_ = HvManual::None;
-  void apply_hv_mode();
-  void save_hv_mode();
 
   unsigned long last_tx_ms[MAX_TX] = {0};
   uint8_t tx_counter[MAX_TX] = {0};

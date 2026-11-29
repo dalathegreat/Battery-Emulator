@@ -2,15 +2,11 @@
 #include <Arduino.h>
 #include <cstring>
 #include <memory>
-#include <new>
 #include "../communication/can/comm_can.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 #include "VINFAST-TX-TABLES.h"
-#ifndef UNIT_TEST
-#include <Preferences.h>
-#endif
 
 static_assert(sizeof(TX_LIMO) / sizeof(TX_LIMO[0]) == sizeof(TX_LIMO_OFF) / sizeof(TX_LIMO_OFF[0]),
               "TX_LIMO_OFF must list the TX_LIMO frames in the same order");
@@ -500,26 +496,6 @@ bool VinFastBattery::hv_on_requested() const {
   }
 }
 
-void VinFastBattery::save_hv_mode() {
-#ifndef UNIT_TEST
-  Preferences prefs;
-  if (prefs.begin("vinfast", false)) {
-    prefs.putUChar("hvMode", (uint8_t)hv_mode_);
-    prefs.end();
-  }
-#endif
-}
-
-void VinFastBattery::apply_hv_mode() {
-  if (hv_mode_save_req) {
-    hv_mode_save_req = false;
-    if (hv_mode_req != hv_mode_) {
-      hv_mode_ = hv_mode_req;
-      save_hv_mode();
-    }
-  }
-}
-
 void VinFastBattery::set_hv_state(HvState s, unsigned long now) {
   hv_state_ = s;
   hv_state_ms = now;
@@ -536,7 +512,6 @@ void VinFastBattery::set_hv_state(HvState s, unsigned long now) {
    The emulator requests HV when the system allows it, waits for main+ and total- to report closed,
    retries a failed precharge after a pause, and before opening waits for the current to fall. */
 void VinFastBattery::run_hv_sequence(unsigned long now) {
-  apply_hv_mode();
   if (!tx_started) {
     tx_started = true;
     tx_start_ms = now;
@@ -782,14 +757,6 @@ void VinFastBattery::setup(void) {
   uds_.set_sender(&VinFastBattery::uds_send, this);
   if (datalayer_battery == &datalayer.battery) {
     active = this;
-#ifndef UNIT_TEST
-    Preferences prefs;
-    if (prefs.begin("vinfast", true)) {
-      hv_mode_ = (HvMode)prefs.getUChar("hvMode", (uint8_t)HvMode::AutoSafe);
-      hv_mode_req = hv_mode_;
-      prefs.end();
-    }
-#endif
   }
   switch (selected_model) {  // a model picked by the user skips the detection
     case Model::Limo:
