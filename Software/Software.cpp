@@ -787,8 +787,10 @@ void setup() {
   }
 #endif
 
+#ifndef HW_UNIFIED_S3
   // BOOT button at runtime is used as an input for various things
   pinMode(0, INPUT_PULLUP);
+#endif
 
   check_reset_reason();
 

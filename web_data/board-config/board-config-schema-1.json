@@ -473,7 +473,7 @@
 
     "port_longpress_reset": {
       "title": "Momentary button with tiered long-press actions",
-      "description": "Usually the BOOT button. If no board config is loaded, the firmware falls back to GPIO0 so the access point can still be started.",
+      "description": "Usually the BOOT button. Without this port, or with no board config loaded at all, the firmware falls back to GPIO0 so the access point can still be started - unless another enabled port uses GPIO0.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],

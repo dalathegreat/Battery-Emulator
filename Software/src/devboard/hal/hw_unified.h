@@ -114,9 +114,14 @@ class UnifiedHal : public Esp32Hal {
 
   // Falls back to GPIO0 so that a board with no configuration can still be put
   // into AP mode by holding the BOOT button. GPIO0 is the boot strapping pin on
-  // every ESP32-S3 module, so it is the one pin that is safe to assume.
+  // every ESP32-S3 module, so it is the one pin that is safe to assume - unless
+  // the config gives it to another port, which setting it up as a button input
+  // would break.
   virtual gpio_num_t AP_BUTTON_PIN() {
-    return board_config.ap_button != GPIO_NUM_NC ? board_config.ap_button : GPIO_NUM_0;
+    if (board_config.ap_button != GPIO_NUM_NC) {
+      return board_config.ap_button;
+    }
+    return board_config.gpio0_claimed ? GPIO_NUM_NC : GPIO_NUM_0;
   }
 
   virtual std::vector<comm_interface> available_interfaces() { return board_config.interfaces; }

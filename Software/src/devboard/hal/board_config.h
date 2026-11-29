@@ -130,6 +130,7 @@ struct BoardConfig {
   // Discrete I/O
   gpio_num_t equipment_stop = GPIO_NUM_NC;
   gpio_num_t ap_button = GPIO_NUM_NC;
+  bool gpio0_claimed = false;  // an enabled port uses GPIO0, so it is not free for the AP button fallback
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 

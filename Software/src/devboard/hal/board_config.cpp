@@ -159,6 +159,7 @@ class Validator {
 
   const std::string& type() const { return type_; }
   bool port_failed() const { return port_failed_; }
+  bool claimed(int pin) const { return claims_.count(pin) != 0; }
 
  private:
   std::vector<ConfigIssue>& issues_;
@@ -603,6 +604,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   }
 
   resolve_spi_buses(cfg, issues, fd_rows, mcp2515_row);
+  cfg.gpio0_claimed = v.claimed(0);
 
   cfg.valid = true;
   return true;

@@ -141,7 +141,7 @@ driven.
 | 19, 20 | USB Serial/JTAG, in use because USB CDC is enabled | error |
 | Any pin used twice by enabled ports | Conflict | error |
 | 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
-| 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine | none |
+| 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine, and then a file without `longpress_reset` has no AP button, rather than one that fights the LED | none |
 | `reset_hold` on a pin outside 0-21 | Not RTC-capable, so the latch is dropped and the port stays | warning |
 | `chademo.ct` or `current_sensor_adc.pin` outside 1-10 | ADC2 is unusable while Wi-Fi is up | error |
 | 45, 46 driven as an output | Strapping: VDD_SPI voltage and boot mode | warning |
