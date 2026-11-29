@@ -150,7 +150,13 @@ void logging_loop(void*) {
   bool sd_initialized = false;
 
   init_logging_buffers();
+#ifdef HW_UNIFIED_S3
+  // Without an sdcard port in the board config there is no card to set up,
+  // which is no fault, so the SD init failure event stays down.
+  sd_initialized = esp32hal->SD_CS_PIN() != GPIO_NUM_NC && init_sdcard();
+#else
   sd_initialized = init_sdcard();
+#endif
 
   // If the SD failed to init (delete the buffers and disable SD logging)
   if (!sd_initialized) {

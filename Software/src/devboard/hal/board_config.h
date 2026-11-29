@@ -95,6 +95,13 @@ struct BoardConfig {
   gpio_num_t i2c_sda = GPIO_NUM_NC;
   gpio_num_t i2c_scl = GPIO_NUM_NC;
 
+  // SD card, on an SPI bus no CAN controller uses
+  uint8_t sd_bus = 0;
+  gpio_num_t sd_miso = GPIO_NUM_NC;
+  gpio_num_t sd_mosi = GPIO_NUM_NC;
+  gpio_num_t sd_sclk = GPIO_NUM_NC;
+  gpio_num_t sd_cs = GPIO_NUM_NC;
+
   // MCP4725 that sets the Chargebyte CCS precharge voltage
   gpio_num_t precharge_dac_sda = GPIO_NUM_NC;
   gpio_num_t precharge_dac_scl = GPIO_NUM_NC;

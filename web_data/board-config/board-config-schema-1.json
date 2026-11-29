@@ -668,6 +668,7 @@
 
     "port_sdcard": {
       "title": "SD card over SPI",
+      "description": "Needs an SPI bus that no mcp2515 or mcp2518fd uses. Without spi_bus, the firmware picks whichever bus they leave free.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],

@@ -74,6 +74,15 @@ class UnifiedHal : public Esp32Hal {
   virtual gpio_num_t SHUNT_ADC_PIN() { return board_config.current_sensor_adc; }
 #endif  // SMALL_FLASH_DEVICE
 
+#ifdef SDCARD
+  // SD card. Its bus is one that no CAN controller uses, which the parser sees to.
+  virtual uint8_t SD_SPI_BUS() { return board_config.sd_bus; }
+  virtual gpio_num_t SD_MISO_PIN() { return board_config.sd_miso; }
+  virtual gpio_num_t SD_MOSI_PIN() { return board_config.sd_mosi; }
+  virtual gpio_num_t SD_SCLK_PIN() { return board_config.sd_sclk; }
+  virtual gpio_num_t SD_CS_PIN() { return board_config.sd_cs; }
+#endif  // SDCARD
+
   // Contactors
   virtual gpio_num_t POSITIVE_CONTACTOR_PIN() { return board_config.positive; }
   virtual gpio_num_t NEGATIVE_CONTACTOR_PIN() { return board_config.negative; }

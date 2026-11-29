@@ -345,6 +345,56 @@ void resolve_spi_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const
   }
 }
 
+// The sdcard port, as read, until its bus is settled.
+struct SdPort {
+  size_t row = 0;
+  std::string name;
+  std::string bus;  // as the file gives it, "" to pick a free one
+};
+
+// Gives the SD card an SPI bus of its own once the CAN controllers have theirs.
+// The SD library and the CAN controllers' SPI driver both take a bus's
+// peripheral over entirely, so the card cannot share one with them. With no
+// spi_bus in the file, it gets whichever bus they leave free.
+void resolve_sd_bus(BoardConfig& cfg, std::vector<ConfigIssue>& issues, const SdPort& sd) {
+  if (cfg.sd_cs == GPIO_NUM_NC) {
+    return;
+  }
+  const McpPorts* controllers[] = {&cfg.mcp2515, &cfg.mcp2518fd[0], &cfg.mcp2518fd[1]};
+  auto user_of = [&](uint8_t bus) -> const McpPorts* {
+    for (const McpPorts* m : controllers) {
+      if (m->enabled && m->bus == bus) {
+        return m;
+      }
+    }
+    return nullptr;
+  };
+  auto reject = [&](const std::string& text) {
+    issues.push_back({ConfigIssueLevel::Error, sd.name, text});
+    cfg.rows[sd.row].status = PortStatus::Invalid;
+    cfg.sd_miso = cfg.sd_mosi = cfg.sd_sclk = cfg.sd_cs = GPIO_NUM_NC;
+  };
+
+  if (!sd.bus.empty()) {
+    uint8_t bus = sd.bus == "hspi" ? HSPI : FSPI;
+    if (const McpPorts* m = user_of(bus)) {
+      reject("spi_bus " + sd.bus + " is used by " + m->name + "; the SD card needs a bus of its own");
+      return;
+    }
+    cfg.sd_bus = bus;
+    return;
+  }
+  for (uint8_t bus : {FSPI, HSPI}) {
+    if (user_of(bus) == nullptr) {
+      cfg.sd_bus = bus;
+      cfg.rows[sd.row].pins += std::string(" (on ") + spi_bus_name(bus) + ")";
+      return;
+    }
+  }
+  reject(std::string("no SPI bus is left for the SD card: fspi is used by ") + user_of(FSPI)->name + " and hspi by " +
+         user_of(HSPI)->name);
+}
+
 // An I2C device port that leaves its gpio out, to sit on the shared i2c port.
 struct I2cUser {
   size_t row;
@@ -420,6 +470,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   std::map<std::string, int> enabled_count;
   size_t fd_rows[2] = {0, 0};
   size_t mcp2515_row = 0;
+  SdPort sd;
   std::vector<I2cUser> i2c_users;
   std::string i2c_name;
 
@@ -719,10 +770,23 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.current_sensor_adc = pin;
 
       } else if (strcmp(type, "sdcard") == 0) {
-        // Accepted by the schema for the ESP32 family, but this image is built
-        // without SD support, so say so rather than silently dropping it.
-        issues.push_back({ConfigIssueLevel::Warning, name, "SD card support is not built into this image"});
-        return false;
+        gpio_num_t miso = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
+        gpio_num_t mosi = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
+        gpio_num_t sclk = v.take(name, "sclk", pin_of(gpio, "sclk"), PinRole::Bus);
+        gpio_num_t cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
+        if (!v.port_failed() &&
+            (miso == GPIO_NUM_NC || mosi == GPIO_NUM_NC || sclk == GPIO_NUM_NC || cs == GPIO_NUM_NC)) {
+          v.error(name, "miso, mosi, sclk and cs are required");
+        }
+        if (v.port_failed())
+          return false;
+        cfg.sd_miso = miso;
+        cfg.sd_mosi = mosi;
+        cfg.sd_sclk = sclk;
+        cfg.sd_cs = cs;
+        sd.row = cfg.rows.size() - 1;
+        sd.name = name;
+        sd.bus = port["spi_bus"] | "";
 
       } else {
         issues.push_back({ConfigIssueLevel::Warning, name, std::string("Unknown port type \"") + type + "\", ignored"});
@@ -735,6 +799,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   }
 
   resolve_spi_buses(cfg, issues, fd_rows, mcp2515_row);
+  resolve_sd_bus(cfg, issues, sd);
   resolve_i2c_bus(cfg, issues, i2c_users, i2c_name);
   cfg.gpio0_claimed = v.claimed(0);
 

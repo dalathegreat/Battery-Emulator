@@ -97,9 +97,11 @@ separate from the NC contactor setting in the web UI, which describes the contac
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.
 
-`sdcard` is accepted by the schema so the same schema version can cover the ESP32
-family later, but this image is built without SD support: an enabled `sdcard` port
-warns and reads as invalid.
+`sdcard` adds an SD card for the SD logging options. The SD library and the CAN
+controllers' SPI driver each take a bus's peripheral over entirely, so the card needs
+an SPI bus of its own: without `spi_bus` it gets whichever bus the CAN controllers
+leave free, and with both taken - two MCP2518FD on separate buses, say - it is
+refused. Without an `sdcard` port the SD settings stay hidden.
 
 ### Enabled and disabled ports
 
