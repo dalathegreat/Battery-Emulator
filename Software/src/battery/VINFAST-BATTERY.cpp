@@ -63,50 +63,6 @@ void VinFastBattery::uds_send(void* ctx, const CAN_frame& f) {
   static_cast<VinFastBattery*>(ctx)->transmit_can_frame(&f);
 }
 
-void VinFastBattery::save_energy() {
-#ifndef UNIT_TEST
-  Preferences prefs;
-  if (prefs.begin("vinfast", false)) {
-    prefs.putUInt("chgWh", (uint32_t)charged_Wh);
-    prefs.putUInt("dchgWh", (uint32_t)discharged_Wh);
-    prefs.end();
-  }
-#endif
-  saved_charged_Wh = charged_Wh;
-  saved_discharged_Wh = discharged_Wh;
-}
-
-void VinFastBattery::update_energy(unsigned long now) {
-  if (energy_reset_req) {
-    energy_reset_req = false;
-    charged_Wh = discharged_Wh = 0;
-    save_energy();
-  }
-  const bool fresh = rx_176_count != energy_176_seen;  // the BMS sent voltage since the last call
-  energy_176_seen = rx_176_count;
-  if (!energy_timer_started) {
-    energy_timer_started = true;
-    last_energy_ms = now;
-    return;
-  }
-  const unsigned long dt = now - last_energy_ms;
-  last_energy_ms = now;
-  if (!fresh || dt > 5000 || pack_voltage_dV == 0) {
-    return;
-  }
-  // dV * dA / 100 = W; W * ms / 3 600 000 = Wh. Positive current = charging.
-  const double wh = (double)pack_voltage_dV * (double)pack_current_dA / 100.0 * (double)dt / 3600000.0;
-  if (wh > 0) {
-    charged_Wh += wh;
-  } else {
-    discharged_Wh -= wh;
-  }
-  if (charged_Wh - saved_charged_Wh >= ENERGY_SAVE_STEP_WH ||
-      discharged_Wh - saved_discharged_Wh >= ENERGY_SAVE_STEP_WH) {
-    save_energy();
-  }
-}
-
 const char* VinFastBattery::name_for(Model m) {
   switch (m) {
     case Model::Limo:
@@ -389,9 +345,6 @@ void VinFastBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 }
 
 void VinFastBattery::update_values() {
-  if (this == active) {
-    update_energy(millis());
-  }
   datalayer_battery->status.voltage_dV = pack_voltage_dV;
   datalayer_battery->status.current_dA = pack_current_dA;
 
@@ -595,12 +548,7 @@ void VinFastBattery::run_hv_sequence(unsigned long now) {
   const bool bms_talking = rx_176_count > 0 && (now - last_176_ms) < HV_BMS_STALE_MS;
   const bool pack_ok = pack_voltage_dV > 0 && bms_err_lev < 3;
   const bool warm = (now - tx_start_ms) >= HV_WARMUP_MS;
-#if VINFAST_FORCE_HV_TEST
-  const bool want = !datalayer.system.info.equipment_stop_active && bms_talking && warm;  // bench test build
-  (void)pack_ok;
-#else
   const bool want = hv_on_requested() && bms_talking && pack_ok && warm;
-#endif
   const bool closed = relay_main_pos == 2 && relay_total_neg == 2;
 
   // A relay the BMS reports stuck closed while we asked for off
@@ -611,11 +559,8 @@ void VinFastBattery::run_hv_sequence(unsigned long now) {
 
   // Only the system side (pause button, inverter, fault) resets the attempts, so a BMS that faults on
   // every precharge does not get its precharge resistor cycled forever
-#if VINFAST_FORCE_HV_TEST
-  const bool system_wants = !datalayer.system.info.equipment_stop_active;
-#else
   const bool system_wants = hv_on_requested();
-#endif
+
   if (!system_wants && hv_want_prev) {
     hv_attempts_ = 0;
   }
@@ -840,15 +785,11 @@ void VinFastBattery::setup(void) {
 #ifndef UNIT_TEST
     Preferences prefs;
     if (prefs.begin("vinfast", true)) {
-      charged_Wh = prefs.getUInt("chgWh", 0);
-      discharged_Wh = prefs.getUInt("dchgWh", 0);
       hv_mode_ = (HvMode)prefs.getUChar("hvMode", (uint8_t)HvMode::AutoSafe);
       hv_mode_req = hv_mode_;
       prefs.end();
     }
 #endif
-    saved_charged_Wh = charged_Wh;
-    saved_discharged_Wh = discharged_Wh;
   }
   switch (selected_model) {  // a model picked by the user skips the detection
     case Model::Limo:
@@ -895,9 +836,6 @@ String VinFastBattery::get_status_html() {
   char* html = buf.get();
   snprintf(
       html, HTML_LEN,
-#if VINFAST_FORCE_HV_TEST
-      "<h4 style='color:red'>BENCH TEST BUILD: HV request forced (pause/resume toggles it)</h4>"
-#endif
       "<h4>Platform: %s%s (selected: %s)</h4>"
       "<h4>HV sequence: %s, attempt %u</h4>"
       "<h4>HV request sent (%s): %s</h4>"
@@ -914,7 +852,6 @@ String VinFastBattery::get_status_html() {
       "<h4>Discharge current allowed (%s): %u.%u / peak %u.%u A</h4>"
       "<h4>CRC errors: %lu</h4>"
       "<h4>Gen2 challenge frames seen: 0x398 %u, 0x399 %u</h4>"
-      "<h4>Energy counted by the emulator: charged %lu.%02lu kWh, discharged %lu.%02lu kWh</h4>"
       "<h4><a href='/vinfastuds'>UDS: read DTC / scan DID / RID / IO</a></h4>",
       names[(uint8_t)detected_family], detected_family == Family::Gen2 ? gen2_names[1 + (uint8_t)gen2_model_] : "",
       name_for(selected_model), seq_names[(uint8_t)hv_state_], hv_attempts_,
@@ -929,9 +866,7 @@ String VinFastBattery::get_status_html() {
       temp_min_no, nominal_energy_hWh / 10, nominal_energy_hWh % 10, raw_limit_a[0] / 10, raw_limit_a[0] % 10,
       raw_limit_a[1] / 10, raw_limit_a[1] % 10, detected_family == Family::Limo ? "0x128" : "0x125",
       raw_limit_b[0] / 10, raw_limit_b[0] % 10, raw_limit_b[1] / 10, raw_limit_b[1] % 10,
-      (unsigned long)crc_error_count, auth_398_seen, auth_399_seen, (unsigned long)(charged_Wh / 1000),
-      (unsigned long)((uint32_t)(charged_Wh / 10) % 100), (unsigned long)(discharged_Wh / 1000),
-      (unsigned long)((uint32_t)(discharged_Wh / 10) % 100));
+      (unsigned long)crc_error_count, auth_398_seen, auth_399_seen);
   CheckedHtml content;
   content += html;
   return content.take();

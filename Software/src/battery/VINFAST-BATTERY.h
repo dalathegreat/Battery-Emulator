@@ -25,12 +25,6 @@
    like a challenge/response exchange (0x399 then 0x398, three 7-byte segments each) between the VCU
    waking up and the BMS precharging. If that is an anti-theft check the BMS will refuse to close.
    Build with -D VINFAST_GEN2_HV_EXPERIMENTAL=1 to try it. */
-/* BENCH TEST ONLY: -D VINFAST_FORCE_HV_TEST=1 sends the HV request whenever the BMS is talking and the
-   emulator is not paused, ignoring pack voltage, BMS_ERR_LEV, the inverter and system faults. The BMS
-   still decides whether to close. Pause/resume toggles the request. Never use it with a load connected. */
-#ifndef VINFAST_FORCE_HV_TEST
-#define VINFAST_FORCE_HV_TEST 0
-#endif
 #ifndef VINFAST_GEN2_HV_EXPERIMENTAL
 #define VINFAST_GEN2_HV_EXPERIMENTAL 0
 #endif
@@ -119,10 +113,6 @@ class VinFastBattery : public CanBattery, public BatteryHtmlRenderer {
   // UDS client (web page /vinfastuds) and the charge / discharge energy counters of the main battery
   static VinFastBattery* active;
   VinFastUds& uds() { return uds_; }
-  double energy_charged_Wh() const { return charged_Wh; }
-  double energy_discharged_Wh() const { return discharged_Wh; }
-  void request_energy_reset() { energy_reset_req = true; }      // done in the next update_values()
-  static const uint16_t ENERGY_SAVE_STEP_WH = 100;              // write to flash every 0.1 kWh
   static const uint32_t VF67_DEFAULT_CAPACITY_WH = 59600;       // VF6 LFP, used while 0x332 is absent
   static const uint32_t DATALAYER_DEFAULT_CAPACITY_WH = 30000;  // datalayer.h start value (no setting saved)
 
@@ -237,15 +227,6 @@ class VinFastBattery : public CanBattery, public BatteryHtmlRenderer {
 
   VinFastUds uds_;
   static void uds_send(void* ctx, const CAN_frame& f);
-  // Energy counters: integral of 0x176 voltage x 0x174 current, kept in flash (Preferences "vinfast")
-  void update_energy(unsigned long now);
-  void save_energy();
-  double charged_Wh = 0, discharged_Wh = 0;
-  double saved_charged_Wh = 0, saved_discharged_Wh = 0;
-  unsigned long last_energy_ms = 0;
-  bool energy_timer_started = false;
-  uint32_t energy_176_seen = 0;
-  volatile bool energy_reset_req = false;
 
   // HV relay control mode, kept in flash (Preferences "vinfast" key "hvMode")
   HvMode hv_mode_ = HvMode::AutoSafe;
