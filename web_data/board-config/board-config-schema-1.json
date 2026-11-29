@@ -297,6 +297,17 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input, for boards without one of their own.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "none"
+        },
+        "active_low": {
+          "description": "True when the inverter allows the contactors to close by pulling the input LOW, as through an optocoupler that inverts.",
+          "type": "boolean",
+          "default": false
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -468,6 +479,12 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. \"none\" suits boards that fit their own, as main's boards do for the equipment stop.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "none"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -488,6 +505,12 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. The button pulls the pin low, so this is normally \"up\"; \"none\" for a board that fits its own resistor.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "up"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,

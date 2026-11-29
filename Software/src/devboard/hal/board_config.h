@@ -3,6 +3,7 @@
 
 #ifdef HW_UNIFIED_S3
 
+#include <Arduino.h>
 #include <soc/gpio_num.h>
 #include <cstdint>
 #include <string>
@@ -109,6 +110,8 @@ struct BoardConfig {
   // SMA inverter contactor enable
   gpio_num_t sma_enable = GPIO_NUM_NC;
   gpio_num_t sma_led = GPIO_NUM_NC;
+  uint8_t sma_enable_pull = INPUT;  // pinMode() for the input
+  bool sma_enable_active_low = false;
 
   // Native CAN
   gpio_num_t can_tx = GPIO_NUM_NC;
@@ -130,8 +133,10 @@ struct BoardConfig {
 
   // Discrete I/O
   gpio_num_t equipment_stop = GPIO_NUM_NC;
+  uint8_t equipment_stop_pull = INPUT;  // pinMode(); the other boards fit an external pull-up
   gpio_num_t ap_button = GPIO_NUM_NC;
-  bool gpio0_claimed = false;  // an enabled port uses GPIO0, so it is not free for the AP button fallback
+  uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
+  bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 

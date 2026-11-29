@@ -222,6 +222,21 @@ std::string describe_gpio(JsonObjectConst gpio) {
   return s;
 }
 
+// Reads an input port's "pull" key into the pinMode() that applies it, so the
+// pin can rely on the chip's own resistor on a board that has none fitted.
+uint8_t pull_mode(JsonObjectConst port, const char* fallback, const char* name, std::vector<ConfigIssue>& issues) {
+  const char* pull = port["pull"] | fallback;
+  if (strcmp(pull, "up") != 0 && strcmp(pull, "down") != 0 && strcmp(pull, "none") != 0) {
+    issues.push_back({ConfigIssueLevel::Warning, name,
+                      std::string("pull \"") + pull + "\" is not up, down or none, using " + fallback});
+    pull = fallback;
+  }
+  if (strcmp(pull, "up") == 0) {
+    return INPUT_PULLUP;
+  }
+  return strcmp(pull, "down") == 0 ? INPUT_PULLDOWN : INPUT;
+}
+
 const char* spi_bus_name(uint8_t bus) {
   return bus == FSPI ? "fspi" : "hspi";
 }
@@ -463,6 +478,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           return false;
         cfg.sma_enable = pin;
         cfg.sma_led = led;
+        cfg.sma_enable_pull = pull_mode(port, "none", name, issues);
+        cfg.sma_enable_active_low = port["active_low"] | false;
 
       } else if (strcmp(type, "nativecan") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);
@@ -551,12 +568,14 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         if (v.port_failed())
           return false;
         cfg.equipment_stop = pin;
+        cfg.equipment_stop_pull = pull_mode(port, "none", name, issues);
 
       } else if (strcmp(type, "longpress_reset") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
         if (v.port_failed())
           return false;
         cfg.ap_button = pin;
+        cfg.ap_button_pull = pull_mode(port, "up", name, issues);
 
       } else if (strcmp(type, "battery_wakeup") == 0) {
         gpio_num_t w1 = v.take(name, "wup1", pin_of(gpio, "wup1"), PinRole::Output);

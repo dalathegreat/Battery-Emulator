@@ -195,8 +195,9 @@ static void check_ap_button() {
     // Configure lazily, after boot, so we never disturb GPIO0 strapping at reset.
 #ifdef HW_UNIFIED_S3
     // GPIO34-39 have no pull-up only on the ESP32. Every ESP32-S3 pin has one,
-    // and a board config may put the button on any of them.
-    pinMode(pin, INPUT_PULLUP);
+    // and a board config may put the button on any of them, pulled up unless the
+    // config says the board fits its own resistor.
+    pinMode(pin, board_config.ap_button_pull);
 #else
     pinMode(pin, (pin < GPIO_NUM_34) ? INPUT_PULLUP : INPUT);
 #endif
