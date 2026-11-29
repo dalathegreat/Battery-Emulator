@@ -4,6 +4,7 @@
 #include "../hal/hal.h"                 // esp32hal / AP_BUTTON_PIN()
 #include "../network/hostname.h"        // active_hostname()
 #include "../network/network_status.h"  // network_bring_services_up()
+#include "../network/ntp.h"
 #include "../safety/safety.h"
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
@@ -173,6 +174,8 @@ void init_WiFi() {
       logging.println("Static IP settings are invalid, falling back to DHCP");
     }
   }
+
+  ntp_init();  // Before connecting, so DHCP can hand over its NTP server with the lease
 
   // Start Wi-Fi connection
   //DEBUG_PRINTF("start Wifi\n");
@@ -393,10 +396,12 @@ void onWifiGotIP(WiFiEvent_t event, WiFiEventInfo_t info) {
   }
 
   network_bring_services_up(WiFi.localIP());  // log IP + syslog_start() + init_mDNS()
+  ntp_start();
 }
 
 // Event handler for Wi-Fi disconnection
 void onWifiDisconnect(WiFiEvent_t event, WiFiEventInfo_t info) {
+  ntp_stop();  // Syncing needs the station: with only the Access Point up there is no NTP server to reach
 
   if (connected_once) {
     set_event(EVENT_WIFI_DISCONNECT, 0);  // also printing a log entry

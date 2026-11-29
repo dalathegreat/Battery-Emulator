@@ -334,12 +334,13 @@ void BydModbusInverter::handle_inverter_control_data() {
   }
 
   // UTC (403-406), a big-endian uint64 holding Unix epoch seconds. The inverter writes its clock here
-  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between.
+  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between, unless NTP
+  // has set it in the 2 hours before (see system_clock.h).
   const uint64_t inverter_utc =
       ((uint64_t)mbPV[403] << 48) | ((uint64_t)mbPV[404] << 32) | ((uint64_t)mbPV[405] << 16) | (uint64_t)mbPV[406];
   if (inverter_utc > 0 && inverter_utc != last_inverter_utc_s) {
     last_inverter_utc_s = inverter_utc;
-    const bool first = !clock_valid;
+    const bool first = !clock_valid || clock_from_ntp;  // Also when it takes over from NTP
     if (clock_set_utc(inverter_utc) && first) {
       logging.println("Clock set from the inverter's time");
     }

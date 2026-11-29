@@ -11,6 +11,7 @@
 #include "../../datalayer/datalayer.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
+#include "../network/ntp.h"       // ntp_dhcp_server()
 #include "html_escape.h"
 #include "index_html.h"
 #include "src/battery/BATTERIES.h"
@@ -823,6 +824,15 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   if (var == "DNSPH") {
     IPAddress dns = WiFi.dnsIP();
     return (WiFi.isConnected() && dns != IPAddress(0, 0, 0, 0)) ? dns.toString() : String();
+  }
+
+  if (var == "NTPSERVER") {
+    return settings.getString("NTPSERVER");
+  }
+
+  // The server in use when the field is left empty
+  if (var == "NTPSERVERPH") {
+    return ntp_dhcp_server();
   }
 
   // Emitted once per use so the regex is stored in flash a single time, not once per input field.
@@ -2089,6 +2099,10 @@ String qnhck_zero_text(uint16_t zero_mV) {
           });
         });
         </script>
+
+        <label>NTP server: </label>
+        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
+        placeholder="%NTPSERVERPH%" />
 
         <label>Broadcast Wi-Fi Access Point: </label>
         <input type='checkbox' name='WIFIAPENABLED' value='on' %WIFIAPENABLED% />
