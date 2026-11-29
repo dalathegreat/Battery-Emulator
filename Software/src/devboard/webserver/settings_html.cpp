@@ -639,6 +639,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return default_hostname();
   }
 
+  if (var == "BATTERYNUM") {
+    if (battery2 || battery3) {
+      return " 1";
+    }
+  }
+
   if (var == "BATTERYINTF") {
     if (battery) {
       return board_named(battery->interface_name());
@@ -680,6 +686,18 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   if (var == "BATTERY2INTF") {
     if (battery2) {
       return board_named(battery2->interface_name());
+    }
+  }
+
+  if (var == "BATTERY3CLASS") {
+    if (!battery3) {
+      return "hidden";
+    }
+  }
+
+  if (var == "BATTERY3INTF") {
+    if (battery3) {
+      return battery3->interface_name();
     }
   }
 
@@ -2739,9 +2757,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     <div style='background-color: #333; padding: 10px; margin-bottom: 10px; border-radius: 50px' class="needs-hw">
 
-      <h4>Battery interface: <span id='Battery'>%BATTERYINTF%</span></h4>
+      <h4>Battery%BATTERYNUM% interface: <span id='Battery'>%BATTERYINTF%</span></h4>
 
-      <h4 class="%BATTERY2CLASS%">Battery interface: <span id='Battery2'>%BATTERY2INTF%</span></h4>
+      <h4 class="%BATTERY2CLASS%">Battery 2 interface: <span id='Battery2'>%BATTERY2INTF%</span></h4>
+
+      <h4 class="%BATTERY3CLASS%">Battery 3 interface: <span id='Battery3'>%BATTERY3INTF%</span></h4>
 
       <h4 class="%INVCLASS%">Inverter interface: <span id='Inverter'>%INVINTF%</span></h4>
 
