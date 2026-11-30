@@ -1537,6 +1537,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <label>NTP server: </label>
         <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
         placeholder="%NTPSERVERPH%" />
+
+        <script> //Like the addresses, ticking static IP adopts the NTP server DHCP hands out, as there is no DHCP then
+        document.querySelector('input[name="STATICIP"]').addEventListener('change', function() {
+          const field = document.querySelector('input[name="NTPSERVER"]');
+          if (this.checked && !field.value) {
+            field.value = field.placeholder;
+          } else if (!this.checked && field.value == field.placeholder) {
+            field.value = '';  // Unticked before saving: it keeps following DHCP
+          }
+        });
+        </script>
   )rawliteral"
 #else
 #define NTP_SETTING_HTML ""

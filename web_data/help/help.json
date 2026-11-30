@@ -8,7 +8,7 @@
     "GATEWAY": "IPv4 address of your router.",
     "SUBNET": "Subnet mask of your network.",
     "DNS": "IPv4 address of the DNS resolver. Leave blank to use the gateway, which is correct on most home networks.",
-    "NTPSERVER": "NTP server the clock (UTC) is synced from, on joining Wi-Fi and then once an hour. Filled in from DHCP, shown greyed, when your router hands one out. Type any other server to use that instead: it is saved in the emulator's settings. Best is an NTP pool server physically close to you, such as your country's zone, e.g. de.pool.ntp.org. Hostname or IP address: letters, numbers, '.' and '-'. Left empty with none from DHCP, the clock is not synced. Wins over the time an inverter sends. Takes effect after a restart. See [Clock](setup/software/webserver_guide/#clock).",
+    "NTPSERVER": "NTP server the clock (UTC) is synced from, on joining Wi-Fi and then once an hour. Filled in from DHCP, shown greyed, when your router hands one out. Type any other server to use that instead: it is saved in the emulator's settings. Ticking 'Use static IP address' fills in the one from DHCP, as a static address gets none. Best is an NTP pool server physically close to you, such as your country's zone, e.g. de.pool.ntp.org. Hostname or IP address: letters, numbers, '.' and '-'. Left empty with none from DHCP, the clock is not synced. Wins over the time an inverter sends. Takes effect after a restart. See [Clock](setup/software/webserver_guide/#clock).",
     "WIFICHANNEL": "Force a specific channel. Set to 0 for autodetect.",
     "APPASSWORD": "Password must be 8-63 characters long, printable ASCII only.",
 
