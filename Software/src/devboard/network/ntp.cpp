@@ -11,7 +11,9 @@ std::string ntp_server;
 
 /* lwIP's SNTP client calls this, in the TCP/IP task, with each time it receives. It replaces
    ESP-IDF's own, a weak function meant to be replaced, so that system_clock alone sets the clock:
-   it checks the time, keeps it through restarts and lets NTP win over the inverter. */
+   it checks the time, keeps it through restarts and lets NTP win over the inverter. The time is UTC
+   and goes in as it is. Arduino's configTime() is left out on purpose, as it sets a timezone:
+   timezone and DST are for the UI to handle. */
 extern "C" void sntp_sync_time(struct timeval* tv) {
   const bool first = !clock_from_ntp;
   if (clock_set_ntp_us((uint64_t)tv->tv_sec * 1000000 + tv->tv_usec) && first) {

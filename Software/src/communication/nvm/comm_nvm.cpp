@@ -344,6 +344,7 @@ void init_stored_settings() {
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
 #ifndef SMALL_FLASH_DEVICE
+  // The clock NTP sets stays UTC, so no timezone or DST setting goes next to it: that is for the UI
   ntp_server = settings.getString("NTPSERVER").c_str();
 #endif  // SMALL_FLASH_DEVICE
 

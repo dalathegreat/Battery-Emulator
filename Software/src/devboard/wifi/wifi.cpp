@@ -176,7 +176,8 @@ void init_WiFi() {
   }
 
 #ifndef SMALL_FLASH_DEVICE
-  // Before connecting, so DHCP can hand over its NTP server with the lease
+  // Before connecting, so DHCP can hand over its NTP server with the lease. The clock NTP sets stays
+  // UTC: any timezone or DST handling has to be done in the UI
   ntp_init();
 #endif  // SMALL_FLASH_DEVICE
 

@@ -1530,7 +1530,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
-// NTP server, left out on small flash devices together with the time sync
+// NTP server, left out on small flash devices together with the time sync. There is no timezone or
+// DST setting on purpose: the clock stays UTC, and any local time is for the UI to work out
 #define NTP_SETTING_HTML \
   R"rawliteral(
         <label>NTP server: </label>

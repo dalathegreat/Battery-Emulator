@@ -14,7 +14,8 @@
 /* General log lines are stamped with the uptime, and once the clock is valid with the time in UTC,
    without the year: 11.29 21:20:00.123. Syslog lines get it in full as their RFC 5424 TIMESTAMP,
    2026-11-29T21:20:00.123Z. Small flash devices stick to the uptime, and leave syslog's time to the
-   syslog server. */
+   syslog server. The stamps are always UTC, with no timezone or DST: showing local time is up to
+   the UI, or to the syslog server. */
 #ifndef SMALL_FLASH_DEVICE
 static constexpr bool UTC_STAMPS = true;
 #else

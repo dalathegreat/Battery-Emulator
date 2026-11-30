@@ -52,7 +52,8 @@ String format_ms_string(uint64_t ms) {
 }
 
 // The date is worked out like Howard Hinnant's civil_from_days(), in a fraction of the flash that
-// newlib's gmtime_r() takes
+// newlib's gmtime_r() takes. There is no local time to work out: Battery Emulator keeps UTC, and the
+// UI handles any timezone or DST
 int format_utc_timestamp(char* out, size_t size, uint64_t utc_ms, bool log_line) {
   const unsigned long days = utc_ms / 86400000 + 719468;  // Since 0000-03-01, so a leap day ends the year
   const unsigned long era = days / 146097;                // 400 years

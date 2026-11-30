@@ -83,6 +83,8 @@ static uint64_t rtc_ticks_to_us(uint64_t ticks) {
   return period ? rtc_time_slowclk_to_us(ticks, period) : UINT64_MAX;
 }
 
+/* The system time is set in UTC, and no TZ is ever set (no setenv("TZ"), tzset() or Arduino's
+   configTime()), so time() and gettimeofday() read UTC. Timezone and DST are for the UI to handle. */
 static bool write_clock(uint64_t utc_us) {
   struct timeval now = {};
   now.tv_sec = (time_t)(utc_us / US_PER_S);

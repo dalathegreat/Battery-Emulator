@@ -11,7 +11,11 @@
 
    A restart of the firmware, such as a reboot, a crash or the inverter's reboot command, keeps the
    clock if it was set in the 2 hours before: the RTC counter runs on through the restart. A power
-   cycle starts that counter again, so then the clock waits for NTP or the inverter. */
+   cycle starts that counter again, so then the clock waits for NTP or the inverter.
+
+   Time in Battery Emulator is always UTC: the clock is set in UTC, every time it keeps, logs or
+   sends is UTC, and no timezone is ever configured. Any timezone or DST handling has to be done in
+   the UI. */
 extern bool clock_valid;
 
 #ifndef SMALL_FLASH_DEVICE
