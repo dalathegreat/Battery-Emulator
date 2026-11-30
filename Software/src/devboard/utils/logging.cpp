@@ -11,15 +11,16 @@
 
 #define MAX_LINE_LENGTH_PRINTF 128
 
-/* Log lines are stamped with the uptime, and once the clock is valid with the time in UTC,
-   2026-11-29T21:20:00.123Z, which syslog also gets as their RFC 5424 TIMESTAMP. Small flash devices
-   stick to the uptime, and leave syslog's time to the syslog server. */
+/* General log lines are stamped with the uptime, and once the clock is valid with the time in UTC,
+   without the year: 11.29 21:20:00.123. Syslog lines get it in full as their RFC 5424 TIMESTAMP,
+   2026-11-29T21:20:00.123Z. Small flash devices stick to the uptime, and leave syslog's time to the
+   syslog server. */
 #ifndef SMALL_FLASH_DEVICE
 static constexpr bool UTC_STAMPS = true;
 #else
 static constexpr bool UTC_STAMPS = false;
 #endif  // SMALL_FLASH_DEVICE
-#define MAX_LENGTH_TIME_STR (UTC_STAMPS ? 26 : 14)
+#define MAX_LENGTH_TIME_STR (UTC_STAMPS ? 20 : 14)
 
 // The clock a log line is stamped with: UTC ms, 0 while it is not valid
 static uint64_t log_clock_ms() {
@@ -304,7 +305,7 @@ void Logging::add_timestamp(size_t size) {
   const uint64_t utc_ms = log_clock_ms();
   int length;
   if (utc_ms != 0) {
-    length = format_utc_timestamp(timestr, MAX_LENGTH_TIME_STR, utc_ms, " ");
+    length = format_utc_timestamp(timestr, MAX_LENGTH_TIME_STR, utc_ms, true);  // "11.29 21:20:00.123 "
   } else {
     length = snprintf(timestr, MAX_LENGTH_TIME_STR, "%8lu.%03lu ", currentTime / 1000, currentTime % 1000);
   }
