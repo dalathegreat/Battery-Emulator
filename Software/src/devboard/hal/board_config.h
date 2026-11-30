@@ -99,6 +99,7 @@ struct BoardConfig {
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;
   gpio_num_t display_scl = GPIO_NUM_NC;
+  uint8_t display_address = 0;      // 0 to look at 0x3C, then 0x3D
   bool display_rotate_180 = false;  // panel mounted upside down
 
   // SD card, on an SPI bus no CAN controller uses

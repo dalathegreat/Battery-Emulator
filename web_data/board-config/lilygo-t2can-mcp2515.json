@@ -147,7 +147,7 @@
       "enabled": false,
       "bus": "i2c_top",
       "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
-      "address": 97
+      "address": "0x61"
     },
     {
       "type": "chademo",

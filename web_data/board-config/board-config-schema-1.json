@@ -83,6 +83,14 @@
       "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
 
+    "i2c_address": {
+      "description": "7-bit I2C address, 0x08-0x77: a number, or a string such as \"0x3C\", since JSON has no hex numbers.",
+      "oneOf": [
+        { "type": "integer", "minimum": 8, "maximum": 119 },
+        { "type": "string", "pattern": "^0[xX][0-7][0-9A-Fa-f]$" }
+      ]
+    },
+
     "enabled": {
       "description": "Whether this port is claimed at boot. Disabled ports are still parsed and validated, but their pins are not allocated, so they may overlap enabled ports freely.",
       "type": "boolean"
@@ -188,7 +196,7 @@
 
     "port_display_ssd1306": {
       "title": "SSD1306 I2C display",
-      "description": "Sits on the i2c port whose id it names in bus.",
+      "description": "Sits on the i2c port whose id it names in bus. Without address, the firmware looks for it at 0x3C, then 0x3D.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "bus"],
@@ -198,6 +206,7 @@
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
         "bus": { "$ref": "#/definitions/bus_id" },
+        "address": { "$ref": "#/definitions/i2c_address" },
         "rotate_180": {
           "description": "Turn the picture round, for a panel mounted upside down.",
           "type": "boolean",
@@ -208,7 +217,7 @@
 
     "port_precharge_dac": {
       "title": "Precharge DAC for the Chargebyte CCS battery",
-      "description": "MCP4725 whose 0-3.3 V output sets the vehicle-side precharge voltage. It sits on the i2c port whose id it names in bus, which the display may share. Without this port the Chargebyte CCS battery runs with the precharge voltage uncontrolled.",
+      "description": "MCP4725 whose 0-3.3 V output sets the vehicle-side precharge voltage. It sits on the i2c port whose id it names in bus, which the display may share, at address 0x61 unless its A0 pin moves it and address says so. Without this port the Chargebyte CCS battery runs with the precharge voltage uncontrolled.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "bus"],
@@ -218,13 +227,7 @@
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
         "bus": { "$ref": "#/definitions/bus_id" },
-        "address": {
-          "description": "7-bit I2C address of the DAC, set by its A0 pin.",
-          "type": "integer",
-          "minimum": 8,
-          "maximum": 119,
-          "default": 97
-        }
+        "address": { "$ref": "#/definitions/i2c_address" }
       }
     },
 

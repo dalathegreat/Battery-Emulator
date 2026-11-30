@@ -324,6 +324,33 @@ bool valid_bus_id(const char* id) {
   return true;
 }
 
+// Reads an I2C device port's "address": a number, or a string such as "0x3C"
+// to match the datasheets, since JSON has no hex numbers. Returns fallback when
+// the port gives none, and -1, having said why, when it is no 7-bit address.
+int read_i2c_address(JsonObjectConst port, int fallback, const char* name, std::vector<ConfigIssue>& issues) {
+  JsonVariantConst value = port["address"];
+  if (value.isNull()) {
+    return fallback;
+  }
+  long address = -1;
+  if (value.is<int>()) {
+    address = value.as<int>();
+  } else if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    char* end = nullptr;
+    address = strtol(text, &end, 0);
+    if (end == text || *end != '\0') {
+      address = -1;
+    }
+  }
+  if (address < 0x08 || address > 0x77) {
+    issues.push_back({ConfigIssueLevel::Error, name,
+                      "address must be a 7-bit I2C address, 0x08-0x77, as a number or a string such as \"0x3C\""});
+    return -1;
+  }
+  return address;
+}
+
 // A device port still written the way files were before bus ports had ids.
 bool lists_spi_lines(JsonObjectConst gpio, const char* clock, const char* out, const char* in) {
   return pin_of(gpio, clock) >= 0 || pin_of(gpio, out) >= 0 || pin_of(gpio, in) >= 0;
@@ -593,14 +620,16 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           return false;
         }
         bool display = type[0] == 'd';
+        // Without an address the display is looked for where the other boards
+        // look, 0x3C and then 0x3D, and the DAC is taken to be at its usual 0x61.
+        int address = read_i2c_address(port, display ? 0 : 0x61, name, issues);
+        if (address < 0) {
+          return false;
+        }
         if (display) {
+          cfg.display_address = address;
           cfg.display_rotate_180 = port["rotate_180"] | false;
         } else {
-          int address = port["address"] | 0x61;
-          if (address < 0x08 || address > 0x77) {
-            issues.push_back({ConfigIssueLevel::Error, name, "address must be a 7-bit I2C address, 8-119 (0x08-0x77)"});
-            return false;
-          }
           cfg.precharge_dac_address = address;
         }
         BusUser user{BusUser::Kind::I2c, cfg.rows.size() - 1, name, port["bus"] | ""};

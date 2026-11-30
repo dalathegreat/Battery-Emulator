@@ -61,7 +61,7 @@ which the firmware matches on, and an `enabled` flag.
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `i2c` | `sda`, `scl` | `id` |
-| `display_ssd1306` | none, its bus has them | `bus`, `rotate_180` |
+| `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
 | `precharge_dac` | none, its bus has them | `bus`, `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
 | `contactor_second_battery` | `pin` | `active_low` |
@@ -102,6 +102,12 @@ for an LED that shows red when all is well, and the usual LED modes then apply.
 carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
 stay hidden.
 
+`precharge_dac` is the MCP4725 that sets the vehicle-side precharge voltage for the
+Chargebyte CCS battery. Main puts it on GPIO13 and GPIO19, the Stark CMR's pins; on the
+ESP32-S3 GPIO19 is the USB port, so the unified image only drives the DAC on the I2C
+bus this port names, and without one the battery runs with the precharge voltage
+uncontrolled.
+
 ### Enabled and disabled ports
 
 A disabled port is still parsed and validated, but its pins are not allocated. Pin
@@ -141,6 +147,10 @@ pins - `cs`, `int` and `rst` for the SPI devices, none for the I2C ones.
 { "type": "mcp2518fd", "name": "CAN FD Battery 1", "enabled": true, "interface": 1,
   "bus": "spi_can", "gpio": { "cs": 14, "int": 10 } }
 ```
+
+An I2C device's `address` takes a number or a string such as `"0x3C"`, since JSON has
+no hex numbers. Without it the display is looked for at 0x3C, then 0x3D, as on the
+other boards, and the precharge DAC is taken to be at 0x61, unless its A0 pin moves it.
 
 An id is unique among enabled ports, but disabled alternatives may share one, so a
 file can describe two wirings of the same bus and the devices follow whichever is
