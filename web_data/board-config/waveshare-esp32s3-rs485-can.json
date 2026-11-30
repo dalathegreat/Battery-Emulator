@@ -106,6 +106,7 @@
       "name": "I2C (GPIO1/2)",
       "enabled": false,
       "notes": "Shared by the display and the precharge DAC; enable it with them. Alternative to statusled: SCL shares GPIO2, so enable one or the other, never both.",
+      "freq_hz": 400000,
       "gpio": { "sda": 1, "scl": 2 }
     },
     {

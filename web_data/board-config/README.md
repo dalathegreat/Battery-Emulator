@@ -60,7 +60,7 @@ which the firmware matches on, and an `enabled` flag.
 | Type | Pins | Extra fields |
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
-| `i2c` | `sda`, `scl` | `id` |
+| `i2c` | `sda`, `scl` | `id`, `freq_hz` |
 | `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
 | `precharge_dac` | none, its bus has them | `bus`, `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
@@ -151,6 +151,13 @@ pins - `cs`, `int` and `rst` for the SPI devices, none for the I2C ones.
 An I2C device's `address` takes a number or a string such as `"0x3C"`, since JSON has
 no hex numbers. Without it the display is looked for at 0x3C, then 0x3D, as on the
 other boards, and the precharge DAC is taken to be at 0x61, unless its A0 pin moves it.
+
+An `i2c` port's `freq_hz` sets the clock for every device on the bus: 400 kHz unless
+it says otherwise, and 800 kHz at most. Lower it for long wires, or for a bus that
+relies on the chip's internal pull-ups, which are weak at about 45 kΩ; above 400 kHz
+the parser warns, since that is as fast as the SSD1306, and the MCP4725 outside its
+high-speed mode, are specified to go. On the CAN controller ports `freq_hz` is
+something else: the controller's crystal.
 
 An id is unique among enabled ports, but disabled alternatives may share one, so a
 file can describe two wirings of the same bus and the devices follow whichever is

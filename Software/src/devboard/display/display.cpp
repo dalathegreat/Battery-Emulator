@@ -236,7 +236,11 @@ void init_display() {
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
       .device_address = addr,
+#ifdef HW_UNIFIED_S3
+      .scl_speed_hz = board_config.display_i2c_hz,
+#else
       .scl_speed_hz = I2C_MASTER_FREQ_HZ,
+#endif
       .scl_wait_us = 0,
       .flags = {},
   };

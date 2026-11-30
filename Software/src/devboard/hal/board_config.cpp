@@ -293,6 +293,7 @@ struct BusPort {
   bool spi = false;
   int controller = -1;  // spi only: 0 fspi, 1 hspi, or -1 for whichever is free
   gpio_num_t pins[3] = {GPIO_NUM_NC, GPIO_NUM_NC, GPIO_NUM_NC};  // sck, mosi, miso - or sda, scl
+  uint32_t hz = 0;                                               // i2c only: SCL clock for every device on the bus
   bool usable = true;
 };
 
@@ -307,6 +308,7 @@ struct BusUser {
   comm_interface iface = comm_interface::Modbus;  // Kind::Can
   gpio_num_t* sda = nullptr;                      // Kind::I2c
   gpio_num_t* scl = nullptr;
+  uint32_t* hz = nullptr;
 };
 
 // Bus ids are names for device ports to point at, not text for the web UI, so
@@ -477,6 +479,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
     } else {
       *user.sda = b->pins[0];
       *user.scl = b->pins[1];
+      *user.hz = b->hz;
       cfg.rows[user.row].pins = "on " + b->name;
     }
   }
@@ -611,6 +614,20 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         }
         if (v.port_failed())
           return false;
+        // The ESP32-S3 runs I2C at up to 800 kHz; the default is the fast-mode
+        // 400 kHz the display and the DAC are specified for.
+        JsonVariantConst freq = port["freq_hz"];
+        long hz = freq.isNull() ? 400000 : freq.is<long>() ? freq.as<long>() : -1;
+        if (hz < 1000 || hz > 800000) {
+          issues.push_back({ConfigIssueLevel::Error, name, "freq_hz must be 1000-800000, in Hz"});
+          return false;
+        }
+        if (hz > 400000) {
+          issues.push_back({ConfigIssueLevel::Warning, name,
+                            "freq_hz is above 400 kHz, as fast as the SSD1306, and the MCP4725 outside its "
+                            "high-speed mode, are specified to go"});
+        }
+        bus.hz = hz;
         buses.push_back(bus);
 
       } else if (strcmp(type, "display_ssd1306") == 0 || strcmp(type, "precharge_dac") == 0) {
@@ -635,6 +652,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         BusUser user{BusUser::Kind::I2c, cfg.rows.size() - 1, name, port["bus"] | ""};
         user.sda = display ? &cfg.display_sda : &cfg.precharge_dac_sda;
         user.scl = display ? &cfg.display_scl : &cfg.precharge_dac_scl;
+        user.hz = display ? &cfg.display_i2c_hz : &cfg.precharge_dac_i2c_hz;
         bus_users.push_back(user);
 
       } else if (strcmp(type, "contactor_control") == 0) {

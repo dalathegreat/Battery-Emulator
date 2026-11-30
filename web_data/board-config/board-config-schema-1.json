@@ -179,6 +179,13 @@
       "properties": {
         "type": { "const": "i2c" },
         "id": { "$ref": "#/definitions/bus_id" },
+        "freq_hz": {
+          "description": "SCL clock for every device on the bus, in Hz. Lower it for long wires or a bus that relies on the chip's weak internal pull-ups; above 400 kHz is faster than the display and the DAC are specified for.",
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 800000,
+          "default": 400000
+        },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },

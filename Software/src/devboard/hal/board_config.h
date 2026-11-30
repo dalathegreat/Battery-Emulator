@@ -99,8 +99,9 @@ struct BoardConfig {
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;
   gpio_num_t display_scl = GPIO_NUM_NC;
-  uint8_t display_address = 0;      // 0 to look at 0x3C, then 0x3D
-  bool display_rotate_180 = false;  // panel mounted upside down
+  uint8_t display_address = 0;       // 0 to look at 0x3C, then 0x3D
+  uint32_t display_i2c_hz = 400000;  // its bus's SCL clock
+  bool display_rotate_180 = false;   // panel mounted upside down
 
   // SD card, on an SPI bus no CAN controller uses
   uint8_t sd_bus = 0;
@@ -113,6 +114,7 @@ struct BoardConfig {
   gpio_num_t precharge_dac_sda = GPIO_NUM_NC;
   gpio_num_t precharge_dac_scl = GPIO_NUM_NC;
   uint8_t precharge_dac_address = 0x61;
+  uint32_t precharge_dac_i2c_hz = 400000;  // its bus's SCL clock
 
   // Contactors
   gpio_num_t positive = GPIO_NUM_NC;

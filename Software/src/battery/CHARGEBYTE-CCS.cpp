@@ -275,10 +275,11 @@ void ChargebyteCCSBattery::setup() {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
 #ifdef HW_UNIFIED_S3
       .device_address = board_config.precharge_dac_address,
+      .scl_speed_hz = board_config.precharge_dac_i2c_hz,
 #else
       .device_address = PRECHARGE_DAC_ADDRESS,
-#endif
       .scl_speed_hz = 400000,
+#endif
       .scl_wait_us = 0,
       .flags = {},
   };
