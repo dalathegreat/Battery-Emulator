@@ -29,6 +29,10 @@ enum class InverterProtocolType {
   PylonLV485 = 23,
   SmaSBSByd = 24,
   FoxessEp = 25,
+#ifndef SMALL_FLASH_DEVICE
+  //As of 2027, all new protocols are feature gated from the small flash devices
+  DeyeBOS = 26,
+#endif
   Highest
 };
 
