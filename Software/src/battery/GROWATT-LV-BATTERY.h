@@ -12,8 +12,8 @@
 //  - This implementation behaves as the PCS (inverter) side of the link.
 //  - It sends the PCS->BMS keepalive (0x301) at 1 Hz; the real hardware
 //    enables charge/discharge within 2-4s of seeing this frame.
-//  - It parses BMS->PCS frames (0x311-0x314, 0x315-0x318, 0x319) and
-//    populates the datalayer.
+//  - It parses BMS->PCS frames (0x311-0x314, 0x315-0x318, 0x319, 0x322)
+//    and populates the datalayer.
 //
 // Byte layout and bit positions below were confirmed against a real
 // GBLI6532 (2-pack system) paired with a genuine Growatt SPH6000 inverter,
@@ -149,6 +149,13 @@ class GrowattLvBattery : public CanBattery {
   // per-cell frame (0x315-0x318) has populated a cell - see update_values().
   uint16_t max_cell_mV_319 = 0;
   uint16_t min_cell_mV_319 = 0;
+
+  // 0x322 bytes 0-3: the highest and lowest cell temperatures (0.1 degC)
+  int16_t temp_max_dC_322 = 0;
+  int16_t temp_min_dC_322 = 0;
+  bool have_322 = false;
+  // uint32_t for the same reason as last_311_millis.
+  uint32_t last_322_millis = 0;
 };
 
 #endif
