@@ -1,5 +1,12 @@
 #include "INVERTERS.h"
 
+//As of 2027, all new protocols are feature gated from the small flash devices
+//Add new integrations here
+#ifndef SMALL_FLASH_DEVICE
+#include "DEYE-BOS-CAN.h"
+#endif
+
+//Do not add new integrations below
 #include "AFORE-CAN.h"
 #include "BYD-CAN.h"
 #include "FERROAMP-CAN.h"
@@ -81,6 +88,13 @@ extern const char* name_for_inverter_type(InverterProtocolType type) {
   switch (type) {
     case InverterProtocolType::None:
       return "None";
+
+      //As of 2027, all new protocols are feature gated from the small flash devices
+#ifndef SMALL_FLASH_DEVICE
+    //Add new integrations here:
+    case InverterProtocolType::DeyeBOS:
+      return DeyeBOSInverter::Name;
+#endif
 
     case InverterProtocolType::AforeCan:
       return AforeCanInverter::Name;
@@ -179,6 +193,15 @@ bool setup_inverter() {
   }
 
   switch (user_selected_inverter_protocol) {
+
+    //As of 2027, all new protocols are feature gated from the small flash devices
+#ifndef SMALL_FLASH_DEVICE
+    //Add new integrations here:
+    case InverterProtocolType::DeyeBOS:
+      inverter = new DeyeBOSInverter();
+      break;
+#endif
+
     case InverterProtocolType::AforeCan:
       inverter = new AforeCanInverter();
       break;
