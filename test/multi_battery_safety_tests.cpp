@@ -55,7 +55,7 @@ class MultiBatterySafetyTest : public ::testing::Test {
     datalayer.aggregate.real_soc = 5000;
     datalayer.aggregate.reported_soc = 5000;
 
-    // The charge latches are statics inside safety.cpp: one healthy pass releases any that an
+    // The cell latches are statics inside safety.cpp: one healthy pass releases any that an
     // earlier test left set, so these tests do not depend on the order they run in
     run_cycle();
     reset_all_events();
@@ -467,8 +467,7 @@ TEST_F(MultiBatterySafetyTest, BmsReportedEmptyRaisesBatteryEmpty) {
 }
 
 /* The cell warnings used to stay active until a restart or "Clear events", long after the cell
-   had come back. The over-voltage warning follows the charge block and its hysteresis; the
-   under-voltage warning follows the limit, like the pack voltage checks. */
+   had come back. Each warning follows its block and the block's hysteresis. */
 TEST_F(MultiBatterySafetyTest, CellOvervoltageClearsWithTheChargeBlock) {
   const uint16_t ceiling_mV = datalayer.battery.info.max_cell_voltage_mV;
 
@@ -491,7 +490,7 @@ TEST_F(MultiBatterySafetyTest, CellOvervoltageClearsWithTheChargeBlock) {
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
 }
 
-TEST_F(MultiBatterySafetyTest, CellUndervoltageClearsOnceAboveTheLimit) {
+TEST_F(MultiBatterySafetyTest, CellUndervoltageClearsWithTheDischargeBlock) {
   const uint16_t floor_mV = datalayer.battery.info.min_cell_voltage_mV;
 
   datalayer.battery.status.cell_min_voltage_mV = floor_mV;
@@ -499,11 +498,37 @@ TEST_F(MultiBatterySafetyTest, CellUndervoltageClearsOnceAboveTheLimit) {
   EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE), EVENT_STATE_ACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
 
-  datalayer.battery.status.cell_min_voltage_mV = floor_mV + 1;
+  // Inside the hysteresis band: still blocked, still reported
+  datalayer.battery.status.cell_min_voltage_mV = floor_mV + 20;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+  EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 0u);
+
+  // Above it: the block releases and the warning goes with it
+  datalayer.battery.status.cell_min_voltage_mV = floor_mV + 21;
   run_cycle();
   EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE), EVENT_STATE_INACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 5000u);
   EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 5000u);
+}
+
+// Each pack has its own discharge latch: one pack rising back above its floor must not release
+// the block another pack still needs
+TEST_F(MultiBatterySafetyTest, OnePackReleasingItsDischargeBlockDoesNotReleaseAnother) {
+  datalayer.battery2.status.cell_min_voltage_mV = datalayer.battery2.info.min_cell_voltage_mV;
+  datalayer.battery3.status.cell_min_voltage_mV = datalayer.battery3.info.min_cell_voltage_mV;
+  run_cycle();
+
+  datalayer.battery3.status.cell_min_voltage_mV = 3750;
+  datalayer.battery2.status.cell_min_voltage_mV = datalayer.battery2.info.min_cell_voltage_mV + 10;
+  run_cycle();
+
+  EXPECT_EQ(datalayer.battery3.status.max_discharge_power_W, 5000u);
+  EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE_BAT3), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(datalayer.battery2.status.max_discharge_power_W, 0u);
+  EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE_BAT2), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 0u);
 }
 
 // Each pack clears only its own warning: packs 2 and 3 being healthy in the same pass must not
