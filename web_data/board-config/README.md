@@ -233,6 +233,14 @@ not leave download mode cannot be recovered through the web UI.
 | `lilygo-t2can-mcp2515.json` | LilyGo T-2CAN with an MCP2515 |
 | `lilygo-t2can-mcp2518fd.json` | LilyGo T-2CAN with an MCP2518FD |
 
+A file with the pin layout `Default` describes its board as the board-specific firmware
+does with its GPIO option left at the default: the same pins, CAN controllers and
+interfaces. A board moving over from that firmware by OTA works as before once its Default
+file is uploaded, with the settings it already had. Where the board-specific firmware let
+two functions share a pin, as long as only one was used, the file enables one of them and
+keeps the other as a disabled port; the notes in the file say which. The Waveshare
+ESP32-S3-CAN-2CH has no board-specific firmware to match.
+
 The two T-2CAN files are different hardware, not a user choice. Pick the one that
 matches the controller fitted to the board. With the wrong one the CAN driver fails to
 start, and the Events page reports a CAN-MCP addon or CAN-FD initialization failure.

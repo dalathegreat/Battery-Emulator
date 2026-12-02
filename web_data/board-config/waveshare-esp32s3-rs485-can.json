@@ -90,7 +90,7 @@
     {
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
-      "enabled": false,
+      "enabled": true,
       "notes": "Shares GPIO9 with battery_wakeup wup2; only one of the two can be enabled.",
       "gpio": { "pin": 9 }
     },

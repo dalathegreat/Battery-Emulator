@@ -88,7 +88,7 @@
     {
       "type": "e_stop",
       "name": "Equipment stop",
-      "enabled": false,
+      "enabled": true,
       "notes": "Tied low internally on hardware v1. GPIO46 is a boot-mode strapping pin, but reading it is harmless.",
       "gpio": { "pin": 46 }
     },
@@ -102,14 +102,14 @@
     {
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
-      "enabled": false,
+      "enabled": true,
       "notes": "Input from the inverter on GPIO3, the JTAG source select strapping pin. Harmless unless EFUSE_STRAP_JTAG_SEL has been burned.",
       "gpio": { "pin": 3 }
     },
     {
       "type": "battery_wakeup",
       "name": "Battery wake-up pins",
-      "enabled": false,
+      "enabled": true,
       "gpio": { "wup1": 2, "wup2": 41 }
     },
     {

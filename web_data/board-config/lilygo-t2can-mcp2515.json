@@ -50,15 +50,15 @@
       "type": "spi",
       "id": "spi_addon",
       "name": "SPI (add-on header)",
-      "enabled": false,
-      "notes": "Bottom header. GPIO37 is free because PSRAM is left uninitialised. Enable it with the CAN FD add-on.",
+      "enabled": true,
+      "notes": "Bottom header, for the CAN FD add-on. GPIO37 is free because PSRAM is left uninitialised.",
       "gpio": { "sck": 38, "mosi": 42, "miso": 37 }
     },
     {
       "type": "mcp2518fd",
       "name": "CAN FD add-on",
-      "enabled": false,
-      "notes": "Bottom header only, no controller fitted from the factory. Sits on the add-on SPI port, so enable that as well.",
+      "enabled": true,
+      "notes": "Bottom header only, no controller fitted from the factory. Sits on the add-on SPI port. Offered as on the board-specific firmware; with no controller fitted, leave the interface unselected.",
       "interface": 1,
       "bus": "spi_addon",
       "gpio": { "cs": 41, "int": 39 }
@@ -66,7 +66,7 @@
     {
       "type": "rs485",
       "name": "RS485 add-on",
-      "enabled": false,
+      "enabled": true,
       "de_active_high": true,
       "notes": "GPIO43/44 are the UART0 pins, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
       "gpio": { "tx": 43, "rx": 44 }
@@ -86,7 +86,7 @@
     {
       "type": "contactor_third_battery",
       "name": "Third battery contactors",
-      "enabled": false,
+      "enabled": true,
       "gpio": { "pin": 4 }
     },
     {
@@ -102,28 +102,28 @@
     {
       "type": "e_stop",
       "name": "Equipment stop",
-      "enabled": false,
+      "enabled": true,
       "notes": "36 - bottom header; 1 - top connector",
       "gpio": { "pin": 36 }
     },
     {
       "type": "battery_wakeup",
       "name": "Battery wake-up",
-      "enabled": false,
+      "enabled": true,
       "notes": "1 and 2 - top connector; 18 and 14 - bottom header",
       "gpio": { "wup1": 1, "wup2": 2 }
     },
     {
       "type": "precharge_control",
       "name": "HIA4V1 precharge control",
-      "enabled": false,
+      "enabled": true,
       "notes": "Collides with the wiring option B/C battery_wakeup pins; enable at most one of the two.",
       "gpio": { "hia4v1": 18, "inverter_disconnect": 14 }
     },
     {
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
-      "enabled": false,
+      "enabled": true,
       "notes": "Input from the inverter on GPIO46, a boot-mode strapping pin with an internal pull-down. An inverter holding it high while the emulator resets changes the boot mode, and high here with the BOOT button held is an invalid combination.",
       "gpio": { "pin": 46 }
     },
@@ -161,8 +161,8 @@
     {
       "type": "current_sensor_adc",
       "name": "Current sensor input",
-      "enabled": true,
-      "notes": "On IO01 of the configurable QWIIC port (ADC1 channel 0). Shared with the port's other functions (battery wake-up wup1, display SDA), so only one of them can be enabled.",
+      "enabled": false,
+      "notes": "On IO01 of the configurable QWIIC port (ADC1 channel 0). Shared with battery wake-up wup1, equipment stop and display SDA, so only one can be enabled. Off by default: battery wake-up holds GPIO1, as on the board-specific firmware.",
       "gpio": { "pin": 1 }
     }
   ]
