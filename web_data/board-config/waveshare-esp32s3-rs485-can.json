@@ -31,14 +31,14 @@
       "type": "spi",
       "id": "spi_addon",
       "name": "SPI (add-on header)",
-      "enabled": false,
+      "enabled": true,
       "notes": "Enable it with the CAN FD add-on.",
       "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
     },
     {
       "type": "mcp2518fd",
       "name": "CAN FD add-on",
-      "enabled": false,
+      "enabled": true,
       "notes": "Header only, no controller fitted from the factory. Enable it and the SPI port after wiring an MCP2518FD breakout.",
       "interface": 1,
       "bus": "spi_addon",
@@ -61,7 +61,7 @@
     {
       "type": "contactor_second_battery",
       "name": "Second battery contactors",
-      "enabled": false,
+      "enabled": true,
       "gpio": { "pin": 8 }
     },
     {
