@@ -528,6 +528,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
   BoardConfig& cfg = (out != nullptr) ? *out : scratch;
   cfg = BoardConfig();
   cfg.name = doc["board"]["name"] | "Unnamed board";
+  cfg.pin_layout = doc["board"]["pin_layout"] | "";
   cfg.revision = doc["board"]["revision"] | "";
   cfg.notes = doc["board"]["notes"] | "";
 
@@ -1085,7 +1086,7 @@ void init_board_config() {
     return;
   }
 
-  logging.printf("Board config: loaded \"%s\"\n", board_config.name.c_str());
+  logging.printf("Board config: loaded \"%s\"\n", board_config.title().c_str());
   for (const auto& issue : board_config.issues) {
     logging.printf("  %s: %s %s\n", issue.level == ConfigIssueLevel::Error ? "ERROR" : "warning", issue.port.c_str(),
                    issue.text.c_str());

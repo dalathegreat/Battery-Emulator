@@ -3,6 +3,7 @@
   "config_version": 1,
   "board": {
     "name": "LilyGo T-2CAN",
+    "pin_layout": "Default",
     "mcu": "esp32s3",
     "revision": "MCP2515",
     "notes": "For the T-2CAN fitted with an MCP2515. If reading the onboard controller's CANSTAT register returns anything other than 0x80, use the MCP2518FD file instead."

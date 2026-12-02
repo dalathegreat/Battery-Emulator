@@ -44,6 +44,12 @@
           "minLength": 1,
           "maxLength": 48
         },
+        "pin_layout": {
+          "description": "Which wiring of the board the file describes, e.g. \"Default\" or \"Triple battery\". Shown after the name, as in \"Waveshare ESP32-S3-RS485-CAN - Triple battery\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
         "mcu": {
           "description": "Target the file is written for. A file is rejected if it does not match the running chip.",
           "type": "string",

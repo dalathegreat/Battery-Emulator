@@ -96,7 +96,7 @@ String hardware_processor(const String& var) {
   // port type can never be missing from this table.
   content += "<div class='card'>";
   if (cfg.valid) {
-    content += "<h3 style='margin-bottom:2px'>" + html_escape(cfg.name.c_str()) + "</h3>";
+    content += "<h3 style='margin-bottom:2px'>" + html_escape(cfg.title().c_str()) + "</h3>";
     if (!cfg.revision.empty()) {
       content += "<small>" + html_escape(cfg.revision.c_str()) + "</small><br>";
     }

@@ -37,7 +37,10 @@ and clearing settings alone would leave the board configured.
 
 ## The hardware page
 
-`/hardware` lists every port the file describes, in file order, with the pins each one
+`/hardware` is headed by the board's `name`, followed by its `pin_layout` when the file
+gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describing
+different wirings of the same board share the name and differ in the pin layout. Below
+that the page lists every port the file describes, in file order, with the pins each one
 claims and what became of it:
 
 - **active** - enabled and applied;
@@ -224,7 +227,7 @@ not leave download mode cannot be recovered through the web UI.
 | File | Board |
 |---|---|
 | `waveshare-esp32s3-rs485-can.json` | Waveshare ESP32-S3-RS485-CAN |
-| `waveshare-esp32s3-rs485-can_triple.json` | The same board wired for three packs and two CAN FD interfaces |
+| `waveshare-esp32s3-rs485-can_triple.json` | The same board wired for three packs and two CAN FD interfaces, pin layout `Triple battery` |
 | `waveshare-esp32s3-can-2ch.json` | Waveshare ESP32-S3-CAN-2CH |
 | `becom.json` | BECom |
 | `lilygo-t2can-mcp2515.json` | LilyGo T-2CAN with an MCP2515 |

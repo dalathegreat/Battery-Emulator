@@ -87,8 +87,13 @@ struct McpPorts {
 struct BoardConfig {
   bool valid = false;
   std::string name;
+  std::string pin_layout;  // which wiring of the board the file describes, optional
   std::string revision;
   std::string notes;
+
+  // The name as the hardware page and the boot log show it, with the pin layout
+  // after it, so two files for the same board can be told apart.
+  std::string title() const { return pin_layout.empty() ? name : name + " - " + pin_layout; }
 
   // Status LED
   gpio_num_t led = GPIO_NUM_NC;
