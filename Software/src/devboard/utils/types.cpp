@@ -1,17 +1,5 @@
 #include "types.h"
 
-// Nano printf has no %f/%g support. IDF's newlib_init.c still references these two
-// hooks, and the link recipe in this toolchain doesn't supply them.
-// Workaround needed after updating ESP-IDF from v5-v6
-extern "C" {
-int _printf_float(void*, void*, void*, void*, void*) {
-  return 0;
-}
-int _scanf_float(void*, void*, void*, void*) {
-  return 0;
-}
-}
-
 // Function to get string representation of system_status_enum
 std::string getBMSStatus(system_status_enum status) {
   switch (status) {

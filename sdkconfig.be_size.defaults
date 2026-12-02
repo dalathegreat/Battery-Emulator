@@ -69,7 +69,12 @@ CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="Software/src/lib/dummy.pem"
 # this firmware (it uses the Arduino eModbus library, not espressif/esp-modbus).
 CONFIG_FMB_MASTER_TIMEOUT_MS_RESPOND=5000
 CONFIG_FMB_MASTER_MAX_API_BLOCKING_TIME_MS=6000
-#   Nano printf drops %f support
+
+# Nano printf/scanf: no 64-bit integer formats (%llu, PRIu64); %f still works.
+# On ESP32/ESP32-S3 the ROM copies aren't used (ROM newlib has a 32-bit time_t),
+# so the nano code comes from the toolchain's libc_nano. tools/libc_nano_specs.py
+# adds --specs=nano.specs to the Arduino link; without it the full newlib printf
+# gets linked and this option saves nothing.
 CONFIG_LIBC_NEWLIB_NANO_FORMAT=y
 
 # -----------------------------------------------------------------------------
@@ -91,8 +96,12 @@ CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
 # Remove assertion checks outright (not just the message strings). Larger flash
 # win than SILENT. Trade-off: a bug that would have cleanly asserted becomes
 # undefined behaviour instead. Switch back to _SILENT if you want the aborts.
-# CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y
+# CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE is not set
 # CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT is not set
+# ESP-IDF v6 no longer evaluates the expression inside assert() under NDEBUG
+# (v5 did). Keep the v5 behaviour so a call made inside an assert still runs.
+CONFIG_COMPILER_ASSERT_NDEBUG_EVALUATE=y
 
 # -----------------------------------------------------------------------------
 # TIER 3 - measure carefully, board-by-board. May interact with AsyncTCP / mDNS.
