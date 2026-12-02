@@ -3,7 +3,7 @@
   "config_version": 1,
   "board": {
     "name": "Waveshare ESP32-S3-RS485-CAN",
-    "pin_layout": "Default (I2C Display SSD1306 (GPIO1=SDA, GPIO2=SCL))",
+    "pin_layout": "Default (I2C Display)",
     "mcu": "esp32s3",
     "notes": "ESP32-S3R8 module, 16 MB flash. Its octal PSRAM sits inside the chip on GPIO33-37, so those pins are not available even though this firmware does not use the PSRAM."
   },
