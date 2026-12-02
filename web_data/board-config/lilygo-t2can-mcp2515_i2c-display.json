@@ -3,7 +3,7 @@
   "config_version": 1,
   "board": {
     "name": "LilyGo T-2CAN",
-    "pin_layout": "Default (I2C Display (SSD1306))",
+    "pin_layout": "Default (I2C Display)",
     "mcu": "esp32s3",
     "revision": "MCP2515",
     "notes": "For the T-2CAN fitted with an MCP2515. If reading the onboard controller's CANSTAT register returns anything other than 0x80, use the T-2CAN FD file with the same pin layout instead."
