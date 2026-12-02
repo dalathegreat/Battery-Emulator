@@ -3,7 +3,7 @@
   "config_version": 1,
   "board": {
     "name": "Waveshare ESP32-S3-RS485-CAN",
-    "pin_layout": "Default",
+    "pin_layout": "Default (Status LED (GPIO2))",
     "mcu": "esp32s3",
     "notes": "ESP32-S3R8 module, 16 MB flash. Its octal PSRAM sits inside the chip on GPIO33-37, so those pins are not available even though this firmware does not use the PSRAM."
   },
@@ -33,14 +33,14 @@
       "id": "spi_addon",
       "name": "SPI (add-on header)",
       "enabled": true,
-      "notes": "Enable it with the CAN FD add-on.",
+      "notes": "For the CAN FD add-on.",
       "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
     },
     {
       "type": "mcp2518fd",
       "name": "CAN FD add-on",
       "enabled": true,
-      "notes": "Header only, no controller fitted from the factory. Enable it and the SPI port after wiring an MCP2518FD breakout.",
+      "notes": "Header only, no controller fitted from the factory. Offered as on the board-specific firmware; with no controller fitted, leave the interface unselected.",
       "interface": 1,
       "bus": "spi_addon",
       "gpio": { "cs": 13, "int": 14 }

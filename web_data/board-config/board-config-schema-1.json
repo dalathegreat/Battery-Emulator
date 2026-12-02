@@ -45,10 +45,10 @@
           "maxLength": 48
         },
         "pin_layout": {
-          "description": "Which wiring of the board the file describes, e.g. \"Default\" or \"Triple battery\". Shown after the name, as in \"Waveshare ESP32-S3-RS485-CAN - Triple battery\".",
+          "description": "Which wiring of the board the file describes, e.g. \"Triple battery\". Files matching a board-specific firmware read \"Default\", followed by the name of its GPIO option in brackets where it has one, e.g. \"Default (WUP1 / WUP2)\". Shown after the name, as in \"Waveshare ESP32-S3-RS485-CAN - Triple battery\".",
           "type": "string",
           "minLength": 1,
-          "maxLength": 48
+          "maxLength": 64
         },
         "mcu": {
           "description": "Target the file is written for. A file is rejected if it does not match the running chip.",
