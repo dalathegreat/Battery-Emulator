@@ -124,8 +124,21 @@ void GrowattLvBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       datalayer.battery.status.cell_voltages_mV[15] = read_u16_be(rx_frame, 6);
       break;
 
+    case 0x322: {  // Cell extrema, added to the protocol after V1.04 (it is in V1.08)
+      // Bytes 0-1 the highest cell temperature, bytes 2-3 the lowest (0.1 degC, signed)
+      const int16_t highest_dC = read_s16_be(rx_frame, 0);
+      const int16_t lowest_dC = read_s16_be(rx_frame, 2);
+      have_322 = rx_frame.DLC >= 4 && lowest_dC <= highest_dC;
+      if (have_322) {
+        temp_max_dC_322 = highest_dC;
+        temp_min_dC_322 = lowest_dC;
+        last_322_millis = millis();
+      }
+      break;
+    }
+
     // 0x320 (manufacturer/version/date), 0x321 (update status) and the
-    // undocumented IDs some GBLI6532 packs also emit (0x322-0x330) are
+    // later IDs some GBLI6532 packs also emit (0x323-0x330) are
     // currently ignored - none are needed to drive an inverter safely.
     default:
       break;
@@ -199,8 +212,11 @@ void GrowattLvBattery::update_values() {
     datalayer.battery.info.max_design_voltage_dV = cvl;
   }
 
-  datalayer.battery.status.temperature_min_dC = temp_dC;
-  datalayer.battery.status.temperature_max_dC = temp_dC;
+  // 0x313 carries one temperature: the highest cell in protocol V1.04, the average in V1.08. A
+  // fresh 0x322 (the same rule as the limits) gives both extremes; without one, 0x313 serves as both.
+  const bool extremes_fresh = have_322 && ((millis() - last_322_millis) <= LIMITS_STALE_MS) && !limits_stale;
+  datalayer.battery.status.temperature_min_dC = extremes_fresh ? temp_min_dC_322 : temp_dC;
+  datalayer.battery.status.temperature_max_dC = extremes_fresh ? temp_max_dC_322 : temp_dC;
 
   uint16_t cell_max = 0;
   uint16_t cell_min = 0xFFFF;
