@@ -53,9 +53,10 @@ class Fiat500eBattery : public UdsCanBattery {
     STATE_CLEAR_DEFAULT,       // 10 01, back to the default session
   };
 
-  static const uint16_t CLEAR_DTC_TIMEOUT_TICKS = 25;
+  static constexpr uint16_t CLEAR_DTC_TIMEOUT_TICKS = 25;
 
   void set_variant(uint8_t cells, uint32_t capacity_Wh);  // from DID A029
+  void balancing_html(String& content);                   // per-cell SOC + balancing preconditions
 
   // Track whether we've already tried request_enable_contactors()
   bool enable_write_attempted = false;
@@ -67,33 +68,37 @@ class Fiat500eBattery : public UdsCanBattery {
   //   60.0 Ah  -> 108s1p (23.8 kWh)      120.0 Ah -> 96s2p (42 kWh)
   // Until we've identified the pack, use widest possible voltage limits.
 
-  static const int MAX_CELLS = 108;
-  static const int MAX_CELL_VOLTAGE_MV = 4250;  // BPCM cell limits (DID A026)
-  static const int MIN_CELL_VOLTAGE_MV = 2800;
-  static const int MAX_PACK_VOLTAGE_WIDE_DV = 4590;  // 108 x 4.25 V
-  static const int MIN_PACK_VOLTAGE_WIDE_DV = 2688;  // 96 x 2.80 V
-  static const int MAX_CELL_DEVIATION_MV = 150;
+  static constexpr int MAX_CELLS = 108;
+  static constexpr int MAX_CELL_VOLTAGE_MV = 4250;  // BPCM cell limits (DID A026)
+  static constexpr int MIN_CELL_VOLTAGE_MV = 2800;
+  static constexpr int MAX_PACK_VOLTAGE_WIDE_DV = 4590;  // 108 x 4.25 V
+  static constexpr int MIN_PACK_VOLTAGE_WIDE_DV = 2688;  // 96 x 2.80 V
+  static constexpr int MAX_CELL_DEVIATION_MV = 150;
   // Prevent discharge below a certain voltage (avoids issues due to SoC drift)
-  static const uint16_t LOW_CELL_GUARD_MV = 3200;
-  static const uint16_t LOW_CELL_RELEASE_MV = 3300;
-  static const uint8_t LOW_CELL_GUARD_UPDATES = 10;  // 10 seconds
+  static constexpr uint16_t LOW_CELL_GUARD_MV = 3200;
+  static constexpr uint16_t LOW_CELL_RELEASE_MV = 3300;
+  static constexpr uint8_t LOW_CELL_GUARD_UPDATES = 10;  // 10 seconds
 
-  static const uint16_t DID_CONTACTOR_ENABLE = 0xA004;  // 0xFF = enabled, 0x00 = disabled (spare pack)
-  static const uint16_t DID_BALANCING = 0xA070;         // 29 bytes; [26] = number of cells with a balance request
-  static const uint16_t DID_NOMINAL_CAPACITY = 0xA029;  // [3..4] and [5..6] = calibrated nominal capacity,
-                                                        // u16 0.1 Ah (600 = 108s1p, 1200 = 96s2p)
-  static const uint16_t DID_SOH = 0xA330;               // 27 x u16 0.1 %: SOH estimate history, oldest first,
-                                                        // unused slots 0; the last non-zero entry is current
-  static const uint16_t DID_ISOLATION = 0xA016;         // 6 x u16 kOhm: [0..5] contactors closed, [6..11] open;
-                                                        // each HV+ side, HV- side, total; 4194 = not measured
-  static const uint16_t ISOLATION_NOT_MEASURED = 4194;
-  static const uint16_t DID_CELLS_FIRST = 0xA100;  // A100..A108: 12 x u16 cell mV each (9 AFEs)
-  static const uint16_t DID_CELLS_LAST = 0xA108;
+  static constexpr uint16_t DID_CONTACTOR_ENABLE = 0xA004;  // 0xFF = enabled, 0x00 = disabled (spare pack)
+  static constexpr uint16_t DID_BALANCING = 0xA070;         // 29 bytes; [26] = number of cells with a balance request
+  static constexpr uint16_t DID_NOMINAL_CAPACITY = 0xA029;  // [3..4] and [5..6] = calibrated nominal capacity,
+                                                            // u16 0.1 Ah (600 = 108s1p, 1200 = 96s2p)
+  static constexpr uint16_t DID_SOH = 0xA330;               // 27 x u16 0.1 %: SOH estimate history, oldest first,
+                                                            // unused slots 0; the last non-zero entry is current
+  static constexpr uint16_t DID_ISOLATION = 0xA016;         // 6 x u16 kOhm: [0..5] contactors closed, [6..11] open;
+                                                            // each HV+ side, HV- side, total; 4194 = not measured
+  static constexpr uint16_t ISOLATION_NOT_MEASURED = 4194;
+  static constexpr uint16_t DID_CELLS_FIRST = 0xA100;  // A100..A108: 12 x u16 cell mV each (9 AFEs)
+  static constexpr uint16_t DID_CELLS_LAST = 0xA108;
+  static constexpr uint16_t DID_CELL_SOC_FIRST = 0xB004;  // B004..B00C: 12 x u8 per-cell SOC each, 100/255 %
+  static constexpr uint16_t DID_CELL_SOC_LAST = 0xB00C;
 
   uint8_t contactor_enable = 0x01;  // DID A004, 0x01 = not read yet
   bool contactor_enable_read = false;
 
-  uint8_t balancing_cells = 0;  // DID A070 [26]
+  uint8_t balancing_cells = 0;       // DID A070 [26]
+  uint8_t cell_soc[MAX_CELLS] = {};  // DIDs B004..B00C, the BPCM's per-cell SOC that balancing works on
+  uint16_t cell_soc_read = 0;        // bit n = DID B004 + n received
   // DID A016, kOhm. Index 0 = HV+ side, 1 = HV- side, 2 = total. Index [0] = contactors closed,
   // [1] = contactors open.
   uint16_t iso_kohm[2][3] = {};

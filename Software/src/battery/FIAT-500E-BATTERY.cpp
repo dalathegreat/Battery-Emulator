@@ -151,6 +151,20 @@ void Fiat500eBattery::update_values() {
   }
 }
 
+// BPCM balancing thresholds
+static const float BAL_SOC_THR[8] = {0, 40, 60, 100, 2.5f, 2.0f, 2.0f, 2.5f};  // % above the lowest cell SOC
+static const float BAL_MV_THR[8] = {0, 25, 45, 100, 25, 5, 5, 30};             // mV above the lowest cell
+
+static float bal_threshold(const float* t, float soc) {
+  if (soc <= t[0])
+    return t[4];
+  for (int i = 1; i < 4; i++) {
+    if (soc <= t[i])
+      return t[i + 3] + (t[i + 4] - t[i + 3]) * (soc - t[i - 1]) / (t[i] - t[i - 1]);
+  }
+  return t[7];
+}
+
 template <typename T>
 inline String& operator<<(String& str, const T& value) {
   str += value;
@@ -218,6 +232,7 @@ String Fiat500eBattery::get_uds_info_html() {
   if (balancing_cells_read) content << balancing_cells;
   else                      content << "not read yet";
   content << "</h4>";
+  balancing_html(content);
   // Isolation (DID A016): the current value is the triple for the present contactor state (0x150)
   int now = (bc_contactor_state_read && bc_contactor_state == 2) ? 0 : 1;
   content << "<h4>Isolation now (contactors " << (now == 0 ? "closed" : "open") << "): ";
@@ -232,6 +247,49 @@ String Fiat500eBattery::get_uds_info_html() {
   content << "</h4>";
   // clang-format on
   return content;
+}
+
+// Balancing preconditions and per-cell SOC (DIDs B004..B00C). The BPCM requests balancing for a cell
+// whose SOC is >= 2-2.5 % above the lowest cell's AND whose voltage is >= 5-30 mV above the lowest
+// cell's (thresholds by that cell's SOC), for > 225 s of a 300 s window; it also needs its internal
+// permission (no AFE faults etc.), which isn't visible from outside.
+void Fiat500eBattery::balancing_html(String& content) {
+  const int n = number_of_cells;
+  const uint16_t all = (1 << ((n + 11) / 12)) - 1;
+  content << "<h4>Balancing preconditions</h4>";
+  if (n == 0 || (cell_soc_read & all) != all) {
+    content << "<p>Per-cell SOC not read yet</p>";
+    return;
+  }
+  const uint16_t* mV = datalayer_battery->status.cell_voltages_mV;
+  uint8_t smin = 255, smax = 0;
+  uint16_t vmin = 0xFFFF, vmax = 0;
+  for (int i = 0; i < n; i++) {
+    smin = min(smin, cell_soc[i]);
+    smax = max(smax, cell_soc[i]);
+    vmin = min(vmin, mV[i]);
+    vmax = max(vmax, mV[i]);
+  }
+  int nsoc = 0, nv = 0, nboth = 0;
+  String grid;
+  for (int i = 0; i < n; i++) {
+    float soc = cell_soc[i] * (100 / 255.0f);
+    bool s = (cell_soc[i] - smin) * (100 / 255.0f) >= bal_threshold(BAL_SOC_THR, soc);
+    bool v = mV[i] - vmin >= bal_threshold(BAL_MV_THR, soc);
+    nsoc += s;
+    nv += v;
+    nboth += s && v;
+    int t = cell_soc[i] * 1000 / 255;  // 0.1 %
+    grid << (i % 12 ? " " : "<br>") << (s && v ? "<b>" : "") << t / 10 << '.' << t % 10 << (s && v ? "</b>" : "");
+  }
+  static const char* const mark[] = {"&#10008; ", "&#10004; "};
+  float top = smax * (100 / 255.0f);
+  content << "<p>" << mark[nsoc > 0] << "Cell SOC &ge; " << bal_threshold(BAL_SOC_THR, top)
+          << " % above lowest (spread " << (smax - smin) * (100 / 255.0f) << " %): " << nsoc << " cells<br>"
+          << mark[nv > 0] << "Cell voltage &ge; " << bal_threshold(BAL_MV_THR, top) << " mV above lowest (spread "
+          << vmax - vmin << " mV): " << nv << " cells<br>" << mark[nboth > 0] << "Cells meeting both: " << nboth
+          << "</p>"
+          << "<p>Per-cell SOC, % (bold = meets both):<span style=word-spacing:1em>" << grid << "</span></p>";
 }
 
 void Fiat500eBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
@@ -357,7 +415,11 @@ uint16_t Fiat500eBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t
       }
       break;
     default:
-      if (pid >= DID_CELLS_FIRST && pid <= DID_CELLS_LAST && length >= 24) {
+      // Cell SOC DIDs
+      if (pid >= DID_CELL_SOC_FIRST && pid <= DID_CELL_SOC_LAST && length >= 12) {
+        memcpy(cell_soc + (pid - DID_CELL_SOC_FIRST) * 12, data, 12);
+        cell_soc_read |= 1 << (pid - DID_CELL_SOC_FIRST);
+      } else if (pid >= DID_CELLS_FIRST && pid <= DID_CELLS_LAST && length >= 24) {
         int base = (pid - DID_CELLS_FIRST) * 12;
         for (int i = 0; i < 12 && base + i < number_of_cells; i++) {
           datalayer_battery->status.cell_voltages_mV[base + i] = (data[2 * i] << 8) | data[2 * i + 1];
@@ -529,6 +591,16 @@ void Fiat500eBattery::setup(void) {
       0xA106,
       0xA107,
       0xA108,
+      // Cell SOC DIDs
+      0xB004,
+      0xB005,
+      0xB006,
+      0xB007,
+      0xB008,
+      0xB009,
+      0xB00A,
+      0xB00B,
+      0xB00C,
   };
   set_pid_scan_list(pid_scan_list, sizeof(pid_scan_list) / sizeof(pid_scan_list[0]));
 }
