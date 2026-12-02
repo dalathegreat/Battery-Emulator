@@ -226,22 +226,22 @@ not leave download mode cannot be recovered through the web UI.
 
 | File | Board | Pin layout |
 |---|---|---|
-| `waveshare-esp32s3-rs485-can.json` | Waveshare ESP32-S3-RS485-CAN | `Default (Status LED (GPIO2))` |
-| `waveshare-esp32s3-rs485-can_i2c-display.json` | Waveshare ESP32-S3-RS485-CAN | `Default (I2C Display SSD1306 (GPIO1=SDA, GPIO2=SCL))` |
+| `waveshare-esp32s3-rs485-can.json` | Waveshare ESP32-S3-RS485-CAN | `Default (Status LED)` |
+| `waveshare-esp32s3-rs485-can_i2c-display.json` | Waveshare ESP32-S3-RS485-CAN | `Default (I2C Display)` |
 | `waveshare-esp32s3-rs485-can_triple.json` | The same board wired for three packs and two CAN FD interfaces | `Triple battery` |
 | `waveshare-esp32s3-can-2ch.json` | Waveshare ESP32-S3-CAN-2CH | `Default` |
 | `becom.json` | BECom | `Default` |
 | `lilygo-t2can-mcp2515.json` | LilyGo T-2CAN with an MCP2515 | `Default (WUP1 / WUP2)` |
-| `lilygo-t2can-mcp2515_i2c-display.json` | LilyGo T-2CAN with an MCP2515 | `Default (I2C Display (SSD1306))` |
+| `lilygo-t2can-mcp2515_i2c-display.json` | LilyGo T-2CAN with an MCP2515 | `Default (I2C Display)` |
 | `lilygo-t2can-mcp2515_estop-bms-power.json` | LilyGo T-2CAN with an MCP2515 | `Default (E-Stop / BMS Power)` |
 | `lilygo-t2can-mcp2518fd.json` | LilyGo T-2CAN with an MCP2518FD | `Default (WUP1 / WUP2)` |
-| `lilygo-t2can-mcp2518fd_i2c-display.json` | LilyGo T-2CAN with an MCP2518FD | `Default (I2C Display (SSD1306))` |
+| `lilygo-t2can-mcp2518fd_i2c-display.json` | LilyGo T-2CAN with an MCP2518FD | `Default (I2C Display)` |
 | `lilygo-t2can-mcp2518fd_estop-bms-power.json` | LilyGo T-2CAN with an MCP2518FD | `Default (E-Stop / BMS Power)` |
 
 A file whose pin layout starts with `Default` describes its board as the board-specific
 firmware does: the same pins, CAN controllers and interfaces. Where that firmware has a
 GPIO option setting - *Configurable port* on the T-2CAN, *GPIO 1/2 function* on the
-Waveshare ESP32-S3-RS485-CAN - there is a file for each choice, with the choice's name in
+Waveshare ESP32-S3-RS485-CAN - there is a file for each choice, named after it in
 brackets. A board moving over from that firmware by OTA works as before once the file
 matching its setting is uploaded, with the settings it already had. Where the
 board-specific firmware let two functions share a pin, as long as only one was used, the
