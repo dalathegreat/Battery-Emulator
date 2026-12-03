@@ -642,7 +642,7 @@ void init_webserver() {
       "PYLONOFFSET",  "PYLONORDER",    "DEYEBYD",    "NCCONTACTOR",  "TRIBTR",        "CNTCTRLTRI",     "ESPNOWENABLED",
       "PRIMOGEN24",   "LOWPASSFILTER", "WEBAUTH",    "SLOWCANINV",   "CHGTAPERSOC",   "MEASURECPUTEMP", "SYSLOGEN",
       "PERBMSDEFSOC", "PERBMSSKIPBAL", "INVOFFGRID", "CHGESTIMATED", "MQTTHEAP",      "HADISCFWU",      "INVACCREB",
-      "LEAFAUTOOFS",  "PARHEADROOM",
+      "LEAFAUTOOFS",  "PARHEADROOM",   "FRONIUSISO",
 #ifndef SMALL_FLASH_DEVICE
       "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
@@ -753,6 +753,14 @@ void init_webserver() {
           auto p = request->getParam(i);
           if (p->name() == "inverter") {
             auto type = static_cast<InverterProtocolType>(atoi(p->value().c_str()));
+            // The form offers both versions of Fronius' storage protocol as one inverter, under the
+            // value of version 1, and the Storage protocol dropdown picks the version
+            if (type == InverterProtocolType::BydModbus) {
+              auto version = request->getParam("FRONIUSVER", true);
+              if (version && version->value() == "2") {
+                type = InverterProtocolType::FroniusGenericStorage;
+              }
+            }
             settings.saveUInt("INVTYPE", (int)type);
           } else if (p->name() == "INVCOMM") {
             auto type = static_cast<comm_interface>(atoi(p->value().c_str()));
