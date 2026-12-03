@@ -2,6 +2,7 @@
 #define BYD_CAN_H
 
 #include "../datalayer/datalayer.h"
+#include "../devboard/utils/system_clock.h"
 #include "CanInverterProtocol.h"
 
 class BydCanInverter : public CanInverterProtocol {
@@ -19,7 +20,7 @@ class BydCanInverter : public CanInverterProtocol {
   unsigned long previousMillis2s = 0;   // will store last time a 2s CAN Message was send
   unsigned long previousMillis10s = 0;  // will store last time a 10s CAN Message was send
   unsigned long previousMillis60s = 0;  // will store last time a 60s CAN Message was send
-  unsigned long inverter_timestamp = 0;
+  HourlyClockSync clock_sync;           // The inverter's time (0x111) sets the ESP32's clock
   uint16_t remaining_capacity_ah = 0;
   uint16_t fully_charged_capacity_ah = 0;
   uint16_t inverter_voltage = 0;
