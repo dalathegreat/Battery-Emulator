@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 #include "../../Software/src/battery/KIA-64FD-BATTERY.h"
 #include "../../Software/src/datalayer/datalayer.h"
@@ -83,10 +84,10 @@ TEST(Kia64FDTemperatureTest, DecodesSignedValuesAndKeepsManagementMode) {
   battery.handle_pid(0x0106, 0, data, sizeof(data));
 
   const String details = battery.get_uds_info_html();
-  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: -31 &deg;C"), -1);
-  EXPECT_NE(details.indexOf("Contactor temperature: 22 &deg;C"), -1);
-  EXPECT_NE(details.indexOf("Batterymanagement mode: 42"), -1);
-  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: 22 &deg;C"), -1);
+  EXPECT_NE(details.str().find("Temperature, water cooler inlet: -31 &deg;C"), std::string::npos);
+  EXPECT_NE(details.str().find("Contactor temperature: 22 &deg;C"), std::string::npos);
+  EXPECT_NE(details.str().find("Batterymanagement mode: 42"), std::string::npos);
+  EXPECT_NE(battery.get_main_status_extra_html().str().find("Contactor temperature: 22 &deg;C"), std::string::npos);
 }
 
 TEST(Kia64FDTemperatureTest, HandlesPositiveAndNegativeContactorValues) {
@@ -98,15 +99,15 @@ TEST(Kia64FDTemperatureTest, HandlesPositiveAndNegativeContactorValues) {
   battery.handle_pid(0x0106, 0, data, sizeof(data));
 
   String details = battery.get_uds_info_html();
-  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: 21 &deg;C"), -1);
-  EXPECT_NE(details.indexOf("Contactor temperature: 30 &deg;C"), -1);
-  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: 30 &deg;C"), -1);
+  EXPECT_NE(details.str().find("Temperature, water cooler inlet: 21 &deg;C"), std::string::npos);
+  EXPECT_NE(details.str().find("Contactor temperature: 30 &deg;C"), std::string::npos);
+  EXPECT_NE(battery.get_main_status_extra_html().str().find("Contactor temperature: 30 &deg;C"), std::string::npos);
 
   data[20] = 0xf6;
   battery.handle_pid(0x0106, 0, data, sizeof(data));
   details = battery.get_uds_info_html();
-  EXPECT_NE(details.indexOf("Contactor temperature: -20 &deg;C"), -1);
-  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: -20 &deg;C"), -1);
+  EXPECT_NE(details.str().find("Contactor temperature: -20 &deg;C"), std::string::npos);
+  EXPECT_NE(battery.get_main_status_extra_html().str().find("Contactor temperature: -20 &deg;C"), std::string::npos);
 }
 
 TEST(Kia64FDTemperatureTest, ShortPayloadDoesNotOverwritePriorValues) {
@@ -122,9 +123,9 @@ TEST(Kia64FDTemperatureTest, ShortPayloadDoesNotOverwritePriorValues) {
   battery.handle_pid(0x0106, 0, short_data, sizeof(short_data));
 
   const String details = battery.get_uds_info_html();
-  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: 5 &deg;C"), -1);
-  EXPECT_NE(details.indexOf("Contactor temperature: 20 &deg;C"), -1);
-  EXPECT_NE(details.indexOf("Batterymanagement mode: 52"), -1);
+  EXPECT_NE(details.str().find("Temperature, water cooler inlet: 5 &deg;C"), std::string::npos);
+  EXPECT_NE(details.str().find("Contactor temperature: 20 &deg;C"), std::string::npos);
+  EXPECT_NE(details.str().find("Batterymanagement mode: 52"), std::string::npos);
 }
 
 TEST(Kia64FDDoubleBatteryTest, SecondBatteryCellVoltagesLandInItsOwnDatalayer) {
