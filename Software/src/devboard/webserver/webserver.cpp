@@ -32,6 +32,7 @@
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
 #include "../utils/millis64.h"
+#include "../utils/system_clock.h"
 #include "../utils/time_format.h"
 #include "../utils/timer.h"
 #include "../utils/version.h"
@@ -264,6 +265,55 @@ void canReplayTask(void* param) {
 
   isReplayRunning = false;  // Mark replay as stopped
   vTaskDelete(NULL);
+}
+
+/* A percentage typed into the settings page, such as "80.5", in integer-percent x 100 and rounded
+   to the 0.1 % steps the page shows and the settings are saved in. False for an empty or
+   non-numeric value, or one outside lowest..highest. String::toFloat() took either for 0 %, and
+   truncating toFloat() * 100 stored 80.2 as 80.19 %, which the save then cut to 80.1 %. */
+static bool parse_soc_percentage(const String& text, int32_t lowest, int32_t highest, int32_t& percentage) {
+  const char* begin = text.c_str();
+  char* end = nullptr;
+  const double percent = strtod(begin, &end);
+  if (end == begin) {
+    return false;
+  }
+  while (*end == ' ') {
+    end++;
+  }
+  // NaN fails both comparisons. The ends are whole 0.1 % steps, so rounding stays within them
+  if (*end != '\0' || !(percent * 100.0 >= lowest && percent * 100.0 <= highest)) {
+    return false;
+  }
+  const double tenths = percent * 10.0;
+  percentage = (int32_t)(tenths < 0 ? tenths - 0.5 : tenths + 0.5) * 10;  // Half away from zero
+  return true;
+}
+
+/* An edit of one end of the SOC window from the settings page. Refused unless it parses and
+   leaves a usable window with the other end, both the one in use and the saved one, which differ
+   while MQTT SET_SCALESOC has moved the window. Applied to both only with apply set, so that the
+   same check serves as the route's validator. */
+static bool edit_soc_window_end(const String& text, bool max_end, bool apply) {
+  DATALAYER_BATTERY_SETTINGS_TYPE& battery_settings = datalayer.battery_settings;
+  int32_t percentage = 0;
+  if (!parse_soc_percentage(text, max_end ? SOC_MAX_PERCENTAGE_LOWEST : SOC_MIN_PERCENTAGE_LOWEST,
+                            max_end ? SOC_MAX_PERCENTAGE_HIGHEST : SOC_MIN_PERCENTAGE_HIGHEST, percentage)) {
+    return false;
+  }
+  const int32_t min_in_use = max_end ? battery_settings.min_percentage : percentage;
+  const int32_t max_in_use = max_end ? percentage : battery_settings.max_percentage;
+  const int32_t min_saved = max_end ? battery_settings.user_set_min_percentage : percentage;
+  const int32_t max_saved = max_end ? percentage : battery_settings.user_set_max_percentage;
+  if (!soc_window_valid(min_in_use, max_in_use) || !soc_window_valid(min_saved, max_saved)) {
+    return false;
+  }
+  if (apply && max_end) {
+    battery_settings.max_percentage = battery_settings.user_set_max_percentage = (uint16_t)percentage;
+  } else if (apply) {
+    battery_settings.min_percentage = battery_settings.user_set_min_percentage = (int16_t)percentage;
+  }
+  return true;
 }
 
 void def_route_with_auth(const char* uri, AsyncWebServer& serv, WebRequestMethodComposite method,
@@ -611,7 +661,7 @@ void init_webserver() {
       "DALYPWR0C",     "GPIOOPT5",      "GPIOOPT6",   "INVICNT",    "FOXESSTYPE",   "FOXESSSUBTYPE", "FOXESSMODULES",
       "CHGTAPERSTART", "CHGTAPERFLOOR", "SYSLOGPORT", "SYSLOGFAC",  "PERBMSRESETH",
 #ifndef SMALL_FLASH_DEVICE
-      "CTVNOM",        "CTANOM",        "QNHIPN",     "QNHVO",      "BMWI3SOCHAVR",
+      "CTVNOM",        "CTANOM",        "QNHIPN",     "QNHVO",      "BMWI3SOCHAVR", "BMWI3ENDCHGW",  "BMWI3RAMPMV",
 #endif  // SMALL_FLASH_DEVICE
   };
 
@@ -927,17 +977,20 @@ void init_webserver() {
   // Route for editing Wh
   update_int_setting("/updateBatterySize", [](int value) { datalayer.battery.info.total_capacity_Wh = value; });
 
-  // Route for editing USE_SCALED_SOC
-  update_int_setting("/updateUseScaledSOC", [](int value) { datalayer.battery_settings.soc_scaling_active = value; });
+  // Route for editing USE_SCALED_SOC. Only "0" or "1": toInt() read an empty value as 0, so OK on
+  // an empty prompt used to switch the rescaling off
+  update_string_setting(
+      "/updateUseScaledSOC", [](String value) { datalayer.battery_settings.soc_scaling_active = (value == "1"); },
+      [](String value) { return value == "0" || value == "1"; });
 
   // Route for enabling recovery mode charging
   update_int_setting("/enableRecoveryMode",
                      [](int value) { datalayer.battery_settings.user_requests_forced_charging_recovery_mode = value; });
 
-  // Route for editing SOCMax
-  update_string_setting("/updateSocMax", [](String value) {
-    datalayer.battery_settings.max_percentage = static_cast<uint16_t>(value.toFloat() * 100);
-  });
+  // Route for editing SOCMax. Refused unless it leaves a usable window with the minimum
+  update_string_setting(
+      "/updateSocMax", [](String value) { edit_soc_window_end(value, true, true); },
+      [](String value) { return edit_soc_window_end(value, true, false); });
 
   // Route for pause/resume Battery emulator
   update_string("/pause", [](String value) { setBatteryPause(value == "true" || value == "1", false); });
@@ -1105,10 +1158,11 @@ void init_webserver() {
     request->send(200, "text/plain", "OK");
   });
 
-  // Route for editing SOCMin
-  update_string_setting("/updateSocMin", [](String value) {
-    datalayer.battery_settings.min_percentage = static_cast<uint16_t>(value.toFloat() * 100);
-  });
+  // Route for editing SOCMin. Refused unless it leaves a usable window with the maximum. A negative
+  // minimum used to go through a cast to uint16_t, which is undefined for a negative float
+  update_string_setting(
+      "/updateSocMin", [](String value) { edit_soc_window_end(value, false, true); },
+      [](String value) { return edit_soc_window_end(value, false, false); });
 
   // Route for editing MaxChargeA
   update_string_setting("/updateMaxChargeA", [](String value) {
@@ -2002,6 +2056,15 @@ static bool render_live(CheckedHtml& content) {
       }
     }
 
+    if (clock_valid) {
+      // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
+      // between polls. Formatting it here would pull strftime and the newlib time tables into the image.
+      char clock[64];
+      snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%llu'></span></h4>",
+               (unsigned long long)clock_utc_s());
+      content += clock;
+    }
+
     // Close the block
     content += "</div>";
 
@@ -2108,6 +2171,9 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
      briefly as acknowledgement. Not when it lands on a link, a button or a help text of its own,
      or ends a text selection, and not within 1 s of the last request, so tapping away cannot
      hammer the emulator. A tap that fails is reported at once, without waiting for a second.
+   - The emulator's clock, once valid, comes in the live part as Unix seconds (data-t of #utc). It
+     is shown as "2026-11-18 08:08:21 UTC", and ticks on by the browser's clock until the next poll
+     brings it anew.
    Plain ES5, so a browser too old for fetch() still parses it and falls back to reloading. The
    page does without COMMON_JAVASCRIPT: its reboot() would navigate away after a fixed delay. */
 static const char main_page_end[] =
@@ -2119,8 +2185,9 @@ function send(u,f){var x=new XMLHttpRequest();x.onload=function(){if(f)f();tick(
 function PauseBattery(p){send('/pause?value='+p)}
 function estop(s){send('/equipmentStop?value='+s)}
 function askReboot(){if(confirm('Are you sure you want to reboot the emulator? NOTE: If emulator is handling contactors, they will open during reboot!'))send('/reboot',function(){R=1})}
-var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0;
-function state(){var s=g('S');if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
+var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0,O=0;
+function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOString().replace('T',' ').slice(0,19)+' UTC'}
+function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
@@ -2137,7 +2204,7 @@ else L.style.opacity='';return 5000}).then(end,end)}
 L.onclick=N.onclick=function(e){var t=e.target;if(t.closest&&t.closest('a,button,[onclick],.hb')||String(getSelection())||new Date-M<1000)return;
 F=F||1;X=0;L.style.opacity=.7;tick()};
 document.addEventListener('visibilitychange',tick);
-B=state();later(B?15000:5000);
+B=state();later(B?15000:5000);setInterval(clk,1000);
 </script>)html" MAIN_PAGE_UPDATE_CHECK INDEX_HTML_FOOTER;
 
 // Shown in place of the live part when there is not enough memory to render it. The page retries
