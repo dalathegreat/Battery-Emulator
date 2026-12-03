@@ -15,19 +15,26 @@
       "enabled": false,
       "led_count": 1,
       "max_brightness": 40,
-      "gpio": { "pin": 2 }
+      "gpio": {
+        "pin": 2
+      }
     },
     {
       "type": "longpress_reset",
       "name": "Start AP/Wipe Net/Reset button",
       "enabled": true,
-      "gpio": { "pin": 0 }
+      "gpio": {
+        "pin": 0
+      }
     },
     {
       "type": "nativecan",
       "name": "CAN",
       "enabled": true,
-      "gpio": { "tx": 15, "rx": 16 }
+      "gpio": {
+        "tx": 15,
+        "rx": 16
+      }
     },
     {
       "type": "spi",
@@ -35,7 +42,11 @@
       "name": "SPI (add-on header)",
       "enabled": true,
       "notes": "For the CAN FD add-on.",
-      "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
+      "gpio": {
+        "sck": 10,
+        "mosi": 11,
+        "miso": 12
+      }
     },
     {
       "type": "mcp2518fd",
@@ -44,7 +55,10 @@
       "notes": "Header only, no controller fitted from the factory. Offered as on the board-specific firmware; with no controller fitted, leave the interface unselected.",
       "interface": 1,
       "bus": "spi_addon",
-      "gpio": { "cs": 13, "int": 14 }
+      "gpio": {
+        "cs": 13,
+        "int": 14
+      }
     },
     {
       "type": "rs485",
@@ -52,19 +66,29 @@
       "enabled": true,
       "de_active_high": true,
       "notes": "SP3485 with DE and /RE tied together on GPIO21.",
-      "gpio": { "tx": 17, "rx": 18, "de_re": 21 }
+      "gpio": {
+        "tx": 17,
+        "rx": 18,
+        "de_re": 21
+      }
     },
     {
       "type": "contactor_control",
       "name": "Primary battery contactors",
       "enabled": true,
-      "gpio": { "positive": 3, "negative": 4, "precharge": 5 }
+      "gpio": {
+        "positive": 3,
+        "negative": 4,
+        "precharge": 5
+      }
     },
     {
       "type": "contactor_second_battery",
       "name": "Second battery contactors",
       "enabled": true,
-      "gpio": { "pin": 8 }
+      "gpio": {
+        "pin": 8
+      }
     },
     {
       "type": "bms_power",
@@ -73,34 +97,46 @@
       "active_low": false,
       "always_on": false,
       "reset_hold": true,
-      "gpio": { "pin": 6 }
+      "gpio": {
+        "pin": 6
+      }
     },
     {
       "type": "e_stop",
       "name": "Equipment stop",
       "enabled": true,
-      "gpio": { "pin": 7 }
+      "gpio": {
+        "pin": 7
+      }
     },
     {
       "type": "precharge_control",
       "name": "HIA4V1 precharge control",
       "enabled": false,
       "notes": "Reuses the primary contactor pins, so it replaces contactor_control rather than running alongside it.",
-      "gpio": { "hia4v1": 5, "inverter_disconnect": 3 }
+      "gpio": {
+        "hia4v1": 5,
+        "inverter_disconnect": 3
+      }
     },
     {
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
       "enabled": true,
       "notes": "Shares GPIO9 with battery_wakeup wup2; only one of the two can be enabled.",
-      "gpio": { "pin": 9 }
+      "gpio": {
+        "pin": 9
+      }
     },
     {
       "type": "battery_wakeup",
       "name": "Battery wake-up",
       "enabled": false,
       "notes": "wup1 collides with the second battery contactor output and wup2 with the SMA enable input. Enable only for a battery that needs wake-up, and disable the two ports it displaces.",
-      "gpio": { "wup1": 8, "wup2": 9 }
+      "gpio": {
+        "wup1": 8,
+        "wup2": 9
+      }
     },
     {
       "type": "i2c",
@@ -109,7 +145,10 @@
       "enabled": true,
       "notes": "Shared by the display and the precharge DAC; enable it with them. Alternative to statusled: SCL shares GPIO2, so enable one or the other, never both.",
       "freq_hz": 400000,
-      "gpio": { "sda": 1, "scl": 2 }
+      "gpio": {
+        "sda": 1,
+        "scl": 2
+      }
     },
     {
       "type": "display_ssd1306",
@@ -131,7 +170,9 @@
       "name": "Current sensor input",
       "enabled": false,
       "notes": "On the 4-pin SH1.0 connector (ADC1 channel 0). Shares GPIO1 with the display's SDA, so the two cannot be enabled together.",
-      "gpio": { "pin": 1 }
+      "gpio": {
+        "pin": 1
+      }
     }
   ]
 }

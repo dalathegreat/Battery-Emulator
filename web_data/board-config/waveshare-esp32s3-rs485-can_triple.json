@@ -15,26 +15,37 @@
       "enabled": false,
       "led_count": 1,
       "max_brightness": 40,
-      "gpio": { "pin": 2 }
+      "gpio": {
+        "pin": 2
+      }
     },
     {
       "type": "longpress_reset",
       "name": "Start AP/Wipe Net/Reset button",
       "enabled": true,
-      "gpio": { "pin": 0 }
+      "gpio": {
+        "pin": 0
+      }
     },
     {
       "type": "nativecan",
       "name": "CAN",
       "enabled": true,
-      "gpio": { "tx": 15, "rx": 16 }
+      "gpio": {
+        "tx": 15,
+        "rx": 16
+      }
     },
     {
       "type": "spi",
       "id": "spi_header",
       "name": "SPI (2.0 mm header)",
       "enabled": true,
-      "gpio": { "sck": 10, "mosi": 11, "miso": 12 }
+      "gpio": {
+        "sck": 10,
+        "mosi": 11,
+        "miso": 12
+      }
     },
     {
       "type": "mcp2518fd",
@@ -66,19 +77,29 @@
       "enabled": true,
       "de_active_high": true,
       "notes": "SP3485 with DE and /RE tied together on GPIO21.",
-      "gpio": { "tx": 17, "rx": 18, "de_re": 21 }
+      "gpio": {
+        "tx": 17,
+        "rx": 18,
+        "de_re": 21
+      }
     },
     {
       "type": "contactor_control",
       "name": "Primary battery contactors",
       "enabled": true,
-      "gpio": { "positive": 3, "negative": 4, "precharge": 5 }
+      "gpio": {
+        "positive": 3,
+        "negative": 4,
+        "precharge": 5
+      }
     },
     {
       "type": "contactor_second_battery",
       "name": "Second battery contactors",
       "enabled": true,
-      "gpio": { "pin": 8 }
+      "gpio": {
+        "pin": 8
+      }
     },
     {
       "type": "contactor_third_battery",
@@ -95,20 +116,26 @@
       "active_low": false,
       "always_on": false,
       "reset_hold": true,
-      "gpio": { "pin": 6 }
+      "gpio": {
+        "pin": 6
+      }
     },
     {
       "type": "e_stop",
       "name": "Equipment stop",
       "enabled": true,
-      "gpio": { "pin": 7 }
+      "gpio": {
+        "pin": 7
+      }
     },
     {
       "type": "current_sensor_adc",
       "name": "Current sensor input",
       "enabled": false,
       "notes": "On the 4-pin SH1.0 connector (ADC1 channel 0). GPIO1 is the second CAN FD interface's chip select in this wiring, so this stays off.",
-      "gpio": { "pin": 1 }
+      "gpio": {
+        "pin": 1
+      }
     }
   ]
 }
