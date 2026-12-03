@@ -369,16 +369,9 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
     // the emulator cannot reach until a board config names its pins. Hiding them
     // in CSS keeps one copy of the form rather than a second cut-down template.
     if (!board_config.valid) {
-      return ".needs-hw, .needs-sd { display: none; }";
+      return ".needs-hw { display: none; }";
     }
-    String css = unavailable_settings_css();
-#ifdef SDCARD
-    // The SD logging switches only mean something on a board with a card slot.
-    if (board_config.sd_cs == GPIO_NUM_NC) {
-      css += ".needs-sd { display: none; }";
-    }
-#endif
-    return css;
+    return unavailable_settings_css();
 #else
     return "";
 #endif
@@ -1509,16 +1502,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #define GPIOOPT6_SETTING ""
 #endif
 
-#if defined(SDCARD) && defined(HW_UNIFIED_S3)
-#define SD_SETTING_HTML \
-  R"rawliteral(
-        <label class='needs-sd'>General logging to SD card: </label>
-        <input class='needs-sd' type='checkbox' name='SDLOGENABLED' value='on' %SDLOGENABLED% />
-
-        <label class='needs-sd'>CAN message logging to SD card: </label>
-        <input class='needs-sd' type='checkbox' name='CANLOGSD' value='on' %CANLOGSD% />
-  )rawliteral"
-#elif defined(SDCARD)
+#ifdef SDCARD
 #define SD_SETTING_HTML \
   R"rawliteral(
         <label>General logging to SD card: </label>

@@ -224,6 +224,7 @@ struct BoardConfig {
   bool has_equipment_stop() const { return equipment_stop != GPIO_NUM_NC; }
   bool has_battery_wakeup() const { return wup1 != GPIO_NUM_NC; }
   bool has_chademo() const { return chademo_2 != GPIO_NUM_NC; }
+  bool has_sd_card() const { return sd_cs != GPIO_NUM_NC; }
 
   bool has_errors() const;
 };

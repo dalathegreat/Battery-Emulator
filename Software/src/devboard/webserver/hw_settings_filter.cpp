@@ -4,13 +4,14 @@
 
 #include "../hal/board_config.h"
 
-// A field and the label just before it, the pair the settings grid lays out as a row.
+// A settings row: the label and the field after it. Once help.js has run, the
+// field sits in a wrapper (.hw) beside its help button, followed by its help text
+// (.hb) while that is open, and those go with the row.
 static void hide_field(String& css, const char* name) {
-  css += "label:has(+[name=";
-  css += name;
-  css += "]),[name=";
-  css += name;
-  css += "]{display:none!important}";
+  const String field = String("[name=") + name + "]";
+  const String wrapper = String(".hw:has(>") + field + ")";
+  css += String("label:has(+") + field + ",+.hw>" + field + ")," + field + "," + wrapper + "," + wrapper +
+         "+.hb{display:none!important}";
 }
 
 // Fields that open beneath a switch, which a saved value could otherwise still open.
@@ -67,6 +68,12 @@ String unavailable_settings_css() {
   if (!cfg.has_status_led()) {
     hide_field(css, "LEDMODE");
   }
+#ifdef SDCARD
+  if (!cfg.has_sd_card()) {
+    hide_field(css, "SDLOGENABLED");
+    hide_field(css, "CANLOGSD");
+  }
+#endif
   return css;
 }
 
