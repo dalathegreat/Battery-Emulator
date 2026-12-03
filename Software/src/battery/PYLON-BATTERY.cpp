@@ -254,17 +254,26 @@ void PylonBattery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis1000 >= INTERVAL_1_S) {
     previousMillis1000 = currentMillis;
 
-    PYLON_8200.data.u8[0] = 0xAA;  //AA = Quit sleep, 55 = Goto sleep
-
-    PYLON_8210.data.u8[0] = 0xAA;  //TODO: how should we control this?
-    /*Charge Command: When the battery is in under-voltage protection, the contactors are open. When
-    we are about to charge the battery, send this command, then the battery will close contactors. 
-    If the battery is in sleep status, wake up first then use this command.*/
-
-    PYLON_8210.data.u8[1] = 0x00;  //TODO: how should we control this?
-    /*Discharge Command: When the battery is in over-voltage protection, the contactors are open. When
-    we are about to discharge the battery, send this command, then the battery will close contactors. 
-    If the battery is in sleep status, wake up first then use this command.*/
+    // Contactor control via the standard PCS commands (Pylon/Asgoft protocol V1.17, chapter 2):
+    //   0x8200 byte0: 0x55 = goto sleep (battery opens its own main contactor), 0xAA = stay awake
+    //   0x8210 byte0 = 0xAA charge enable, byte1 = 0xAA discharge enable. Either one makes the
+    //   battery (re)close the main contactor if it was opened by under-/over-voltage protection.
+    // "Open Contactors" / the equipment-stop button sets equipment_stop_active; honor it by sleeping
+    // the pack. Otherwise stay awake and only request closing once the inverter side is ready
+    // (boot-gate + precharge), which gives a clean, BMS-sequenced connect.
+    if (datalayer.system.info.equipment_stop_active) {
+      PYLON_8200.data.u8[0] = 0x55;  // Goto sleep -> battery opens main contactor
+      PYLON_8210.data.u8[0] = 0x00;  // no charge
+      PYLON_8210.data.u8[1] = 0x00;  // no discharge
+    } else {
+      PYLON_8200.data.u8[0] = 0xAA;  // Quit sleep / stay awake
+      // Mirror the contactor-close gate used by the other CAN batteries (e.g. BYD Atto 3):
+      // only request closing when the inverter allows it AND the emulator is not in a FAULT state.
+      const bool connect =
+          datalayer.system.status.inverter_allows_contactor_closing && datalayer.system.status.system_status != FAULT;
+      PYLON_8210.data.u8[0] = connect ? 0xAA : 0x00;  // charge command / enable
+      PYLON_8210.data.u8[1] = connect ? 0xAA : 0x00;  // discharge command / enable
+    }
 
     transmit_can_frame(&PYLON_3010);  // Heartbeat
     transmit_can_frame(&PYLON_4200);  // Ensemble OR System equipment info, depends on frame0
