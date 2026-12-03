@@ -39,7 +39,6 @@ class SmaBydHvsInverter : public SmaInverterBase {
   unsigned short listLength = 0;
   Frame framesToSend[20];
 
-  uint32_t inverter_time = 0;
   uint16_t inverter_voltage = 0;
   int16_t inverter_current = 0;
   uint8_t pairing_events = 0;

@@ -4,10 +4,14 @@
 
 #include "../Software/src/devboard/utils/system_clock.h"
 #include "../Software/src/inverter/BYD-CAN.h"
+#include "../Software/src/inverter/SMA-BYD-H-CAN.h"
+#include "../Software/src/inverter/SMA-BYD-HVS-CAN.h"
+#include "../Software/src/inverter/SMA-SBS-BYD-CAN.h"
 #include "../Software/src/inverter/SUNGROW-CAN.h"
 
-/* Inverters that send their clock over CAN send it every few seconds. The first time received sets
-   the ESP32's clock, and after that one an hour does, like the time a Fronius sends hourly. */
+/* Inverters that send their clock over CAN send it far more often than hourly. The first time
+   received sets the ESP32's clock, and after that one an hour does, like the time a Fronius sends
+   hourly. */
 namespace {
 
 constexpr uint64_t START_MS = 10000;
@@ -174,4 +178,39 @@ TEST_F(InverterClockSyncTest, SungrowSetsTheClockFrom0x101) {
   run_for(13000);
   inverter.map_can_frame_to_variable(little_endian_time(0x101, T0 + 13 + 30));
   EXPECT_EQ(clock_utc_s(), T0 + 13);
+}
+
+// BYD HVS over SMA CAN, BYD HVS over SMA-SBS CAN and BYD H over SMA CAN: the inverter sends its clock
+// in 0x420 every 100 ms, as Unix seconds, big-endian, in bytes 0-3. In a capture from a Sunny Boy
+// Storage 2.5 with a BYD Battery-Box H: 65 CC AD F6 00 00 00 00 = 0x65CCADF6 = 2024-02-14 12:11:34 UTC,
+// counting up once a second
+template <typename Inverter>
+class SmaClockSyncTest : public InverterClockSyncTest {};
+
+using SmaInverters = ::testing::Types<SmaBydHvsInverter, SmaSBSBydHvsInverter, SmaBydHInverter>;
+TYPED_TEST_SUITE(SmaClockSyncTest, SmaInverters);
+
+TYPED_TEST(SmaClockSyncTest, SetsTheClockFrom0x420) {
+  TypeParam inverter;
+  inverter.map_can_frame_to_variable(big_endian_time(0x420, T0));
+  EXPECT_TRUE(clock_valid);
+  EXPECT_EQ(clock_utc_s(), T0);
+
+  // 100 ms later the next one comes, off by a while. Within the hour it does not move the clock
+  this->run_for(100);
+  inverter.map_can_frame_to_variable(big_endian_time(0x420, T0 + 30));
+  EXPECT_EQ(clock_utc_s(), T0);
+
+  this->run_for(HOUR_MS - 100);
+  inverter.map_can_frame_to_variable(big_endian_time(0x420, T0 + 3600 + 30));
+  EXPECT_EQ(clock_utc_s(), T0 + 3600 + 30);
+}
+
+TYPED_TEST(SmaClockSyncTest, IgnoresA0x420TooShortToHoldTheTime) {
+  TypeParam inverter;
+  CAN_frame frame = big_endian_time(0x420, T0);
+  frame.DLC = 2;
+  inverter.map_can_frame_to_variable(frame);
+
+  EXPECT_FALSE(clock_valid);
 }

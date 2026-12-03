@@ -4,9 +4,10 @@
 #include <stdint.h>
 
 /* The ESP32's system clock, in UTC. Battery Emulator has no network time, so only the inverter sets
-   it, from the clock the inverter sends: a Fronius once an hour (BYD HVS/HVM over Modbus), a Sungrow
-   every 10 s (BYD HVS/HVM over CAN) or while it starts talking to the battery (Sungrow SBRXXX over
-   CAN). Those that send it more often than hourly set the clock through HourlyClockSync.
+   it, from the clock the inverter sends: a Fronius once an hour (BYD HVS/HVM over Modbus), an SMA
+   every 100 ms (the BYD over SMA CAN protocols), a Sungrow every 10 s (BYD HVS/HVM over CAN) or while
+   it starts talking to the battery (Sungrow SBRXXX over CAN). Those that send it more often than
+   hourly set the clock through HourlyClockSync.
    Until the first time arrives the clock holds no real time, and clock_valid is false.
 
    A restart of the firmware, such as a reboot, a crash or the inverter's reboot command, keeps the
