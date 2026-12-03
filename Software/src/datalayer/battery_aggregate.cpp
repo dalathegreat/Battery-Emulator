@@ -57,13 +57,14 @@ int32_t pack_power_W(const DATALAYER_BATTERY_STATUS_TYPE& status) {
 #endif  // SMALL_FLASH_DEVICE
 
 /* Scale one set of figures - a pack's or the installation's - into the SOC window. One copy for
-   scale_pack_values() and apply_soc_window(), so the two cannot drift apart again: the pack's
-   own copy multiplied in 32 bits, which overflowed once its scaled capacity passed about 215 kWh
-   and wrapped above about 430 kWh, and it fell back to the unscaled capacity whenever the real
-   SOC read 0, although nothing here divides by the SOC. The energy is worked out in 64 bits. */
-static void scale_into_soc_window(uint16_t real_soc, uint32_t total_capacity_Wh, uint32_t remaining_capacity_Wh,
-                                  uint16_t& reported_soc, uint32_t& reported_total_capacity_Wh,
-                                  uint32_t& reported_remaining_capacity_Wh) {
+   scale_pack_values(), apply_soc_window() and the settings page, so they cannot drift apart
+   again: the pack's own copy multiplied in 32 bits, which overflowed once its scaled capacity
+   passed about 215 kWh and wrapped above about 430 kWh, and it fell back to the unscaled capacity
+   whenever the real SOC read 0, although nothing here divides by the SOC. The energy is worked
+   out in 64 bits. */
+void scale_into_soc_window(uint16_t real_soc, uint32_t total_capacity_Wh, uint32_t remaining_capacity_Wh,
+                           uint16_t& reported_soc, uint32_t& reported_total_capacity_Wh,
+                           uint32_t& reported_remaining_capacity_Wh) {
   const int32_t bottom = datalayer.battery_settings.min_percentage;
   const int32_t top = soc_window_top();
   if (top <= bottom) {  // No window to scale into. The settings refuse one, but never divide by it
