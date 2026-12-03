@@ -5,6 +5,7 @@
     "name": "BECom",
     "pin_layout": "Default",
     "mcu": "esp32s3",
+    "flash_mb": 16,
     "notes": "Two MCP2518FD CAN FD channels sharing one SPI bus, plus native CAN and RS485."
   },
   "ports": [

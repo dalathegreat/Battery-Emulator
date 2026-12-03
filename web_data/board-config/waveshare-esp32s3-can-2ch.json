@@ -5,6 +5,7 @@
     "name": "Waveshare ESP32-S3-CAN-2CH",
     "pin_layout": "Default",
     "mcu": "esp32s3",
+    "flash_mb": 16,
     "notes": "ESP32-S3R8 module, 16 MB flash. Its octal PSRAM sits inside the chip on GPIO33-37, so those pins are not available even though this firmware does not use the PSRAM."
   },
   "ports": [

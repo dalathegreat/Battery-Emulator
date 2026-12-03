@@ -55,6 +55,11 @@
           "type": "string",
           "enum": ["esp32s3"]
         },
+        "flash_mb": {
+          "description": "Flash size of the board, in MB, e.g. 16 for an ESP32-S3-WROOM-1-N16R8 module.",
+          "type": "integer",
+          "enum": [4, 8, 16, 32]
+        },
         "revision": {
           "description": "Free-text hardware revision or variant, e.g. \"v2\" or \"MCP2518FD\".",
           "type": "string",

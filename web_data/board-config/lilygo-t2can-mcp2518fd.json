@@ -5,6 +5,7 @@
     "name": "LilyGo T-2CAN FD",
     "pin_layout": "Default (WUP1 / WUP2)",
     "mcu": "esp32s3",
+    "flash_mb": 16,
     "revision": "MCP2518FD",
     "notes": "For the T-2CAN fitted with an MCP2518FD. If reading the onboard controller's CANSTAT register returns 0x80, it is an MCP2515: use the T-2CAN file with the same pin layout instead."
   },

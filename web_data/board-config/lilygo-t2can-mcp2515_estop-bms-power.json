@@ -5,6 +5,7 @@
     "name": "LilyGo T-2CAN",
     "pin_layout": "Default (E-Stop / BMS Power)",
     "mcu": "esp32s3",
+    "flash_mb": 16,
     "revision": "MCP2515",
     "notes": "For the T-2CAN fitted with an MCP2515. If reading the onboard controller's CANSTAT register returns anything other than 0x80, use the T-2CAN FD file with the same pin layout instead."
   },
