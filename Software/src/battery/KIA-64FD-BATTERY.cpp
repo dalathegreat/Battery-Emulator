@@ -278,6 +278,8 @@ String Kia64FDBattery::get_uds_info_html() {
                 "<h4>Inverter voltage: " + String(inverterVoltage) + " V</h4>"
                 "<h4>Temperature, water inlet: " + String(temperature_water_inlet) + " &deg;C</h4>"
                 "<h4>Temperature, heater: " + String(heatertemp) + " &deg;C</h4>"
+                "<h4>Temperature, water cooler inlet: " + String(temperature_water_cooler_inlet) + " &deg;C</h4>"
+                "<h4>Contactor temperature: " + String(temperature_contactor) + " &deg;C</h4>"
                 "<h4>Batterymanagement mode: " + String(batteryManagementMode) + "</h4>"
                 "<h4>Cumulative Charge Energy: " + String(cumulativeChargeEnergy) + " Wh</h4>"
                 "<h4>Cumulative Discharge Energy: " + String(cumulativeDischargeEnergy) + " Wh</h4>"
@@ -365,7 +367,20 @@ uint16_t Kia64FDBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t*
       //Frame26 00 15 15 15 16 aa aa //data38-44
       break;
     case POLL_GROUP_6:
-      batteryManagementMode = data[14];
+      // Only update fields present in a successful response. Incomplete values
+      // leave the last valid reading intact.
+      if (data == nullptr) {
+        break;
+      }
+      if (length > 14) {
+        batteryManagementMode = data[14];
+      }
+      if (length > 20) {
+        // Candidate SG2 mapping from the supplied capture: B4 is a signed
+        // 1-degree C value; B20 is a signed value scaled by 2 for Celsius.
+        temperature_water_cooler_inlet = static_cast<int8_t>(data[4]);
+        temperature_contactor = static_cast<int16_t>(static_cast<int8_t>(data[20])) * 2;
+      }
       break;
     default:  //Unknown pid
       break;

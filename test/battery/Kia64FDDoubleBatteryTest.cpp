@@ -8,6 +8,11 @@
 
 namespace {
 
+class TestableKia64FDBattery : public Kia64FDBattery {
+ public:
+  using Kia64FDBattery::handle_pid;
+};
+
 // Independent CRC-16/XMODEM implementation used to build valid test frames.
 uint16_t test_crc16_step(uint16_t crc, uint8_t b) {
   crc ^= static_cast<uint16_t>(b) << 8;
@@ -69,6 +74,58 @@ const uint8_t kCorruptFrame[32] = {0x2b, 0x56, 0x13, 0x01, 0x1b, 0xe1, 0x0d, 0xf
                                    0x0d, 0xef, 0x0d, 0xf0, 0x0d, 0xf0, 0x0d, 0xf0, 0x0d, 0x00};
 
 }  // namespace
+
+TEST(Kia64FDTemperatureTest, DecodesSignedValuesAndKeepsManagementMode) {
+  TestableKia64FDBattery battery;
+  uint8_t data[24] = {0x17, 0xf8, 0x19, 0x00, 0xe1, 0x00, 0xdc, 0x00, 0x00, 0x00, 0x00, 0x00,
+                      0x00, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0b, 0x00, 0xea, 0x00};
+
+  battery.handle_pid(0x0106, 0, data, sizeof(data));
+
+  const String details = battery.get_uds_info_html();
+  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: -31 &deg;C"), -1);
+  EXPECT_NE(details.indexOf("Contactor temperature: 22 &deg;C"), -1);
+  EXPECT_NE(details.indexOf("Batterymanagement mode: 42"), -1);
+  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: 22 &deg;C"), -1);
+}
+
+TEST(Kia64FDTemperatureTest, HandlesPositiveAndNegativeContactorValues) {
+  TestableKia64FDBattery battery;
+  uint8_t data[21] = {};
+  data[4] = 0x15;
+  data[20] = 0x0f;  // DID 0106 payload byte 20 in the checked-in Kia64 UDS capture
+
+  battery.handle_pid(0x0106, 0, data, sizeof(data));
+
+  String details = battery.get_uds_info_html();
+  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: 21 &deg;C"), -1);
+  EXPECT_NE(details.indexOf("Contactor temperature: 30 &deg;C"), -1);
+  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: 30 &deg;C"), -1);
+
+  data[20] = 0xf6;
+  battery.handle_pid(0x0106, 0, data, sizeof(data));
+  details = battery.get_uds_info_html();
+  EXPECT_NE(details.indexOf("Contactor temperature: -20 &deg;C"), -1);
+  EXPECT_NE(battery.get_main_status_extra_html().indexOf("Contactor temperature: -20 &deg;C"), -1);
+}
+
+TEST(Kia64FDTemperatureTest, ShortPayloadDoesNotOverwritePriorValues) {
+  TestableKia64FDBattery battery;
+  uint8_t complete_data[21] = {};
+  complete_data[4] = 0x05;
+  complete_data[14] = 0x12;
+  complete_data[20] = 0x0a;
+  battery.handle_pid(0x0106, 0, complete_data, sizeof(complete_data));
+
+  uint8_t short_data[15] = {};
+  short_data[14] = 0x34;
+  battery.handle_pid(0x0106, 0, short_data, sizeof(short_data));
+
+  const String details = battery.get_uds_info_html();
+  EXPECT_NE(details.indexOf("Temperature, water cooler inlet: 5 &deg;C"), -1);
+  EXPECT_NE(details.indexOf("Contactor temperature: 20 &deg;C"), -1);
+  EXPECT_NE(details.indexOf("Batterymanagement mode: 52"), -1);
+}
 
 TEST(Kia64FDDoubleBatteryTest, SecondBatteryCellVoltagesLandInItsOwnDatalayer) {
   reset_cells();

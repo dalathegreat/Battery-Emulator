@@ -34,6 +34,9 @@ class Kia64FDBattery : public UdsCanBattery {
   static constexpr const char* Name = "Kia 64kWh FD battery";
 
   String get_uds_info_html() override;
+  String get_main_status_extra_html() override {
+    return "<h4>Contactor temperature: " + String(temperature_contactor) + " &deg;C</h4>";
+  }
   const char* get_dtc_json_filename() override { return "kia_egmp_dtc.json"; }
 
  protected:
@@ -101,6 +104,8 @@ class Kia64FDBattery : public UdsCanBattery {
   bool high_precision_cell_voltages = false;
   int8_t temperature_water_inlet = 0;
   int8_t heatertemp = 0;
+  int16_t temperature_water_cooler_inlet = 0;
+  int16_t temperature_contactor = 0;
   unsigned long startMillis = 0;
   uint8_t messageIndex = 0;
   bool set_voltage_limits = false;
