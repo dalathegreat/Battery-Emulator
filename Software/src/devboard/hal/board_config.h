@@ -211,6 +211,20 @@ struct BoardConfig {
     return inverted ? !level : level;
   }
 
+  // Whether the file enables the port a setting or an integration needs. A port's
+  // pins are only filled in once it is enabled and valid. The settings page leaves
+  // out what the file does not provide, and a value saved for it is ignored.
+  bool has_status_led() const { return led != GPIO_NUM_NC; }
+  bool has_contactors() const { return positive != GPIO_NUM_NC; }
+  bool has_second_battery_contactors() const { return second_battery != GPIO_NUM_NC; }
+  bool has_third_battery_contactors() const { return third_battery != GPIO_NUM_NC; }
+  bool has_bms_power() const { return bms_power != GPIO_NUM_NC; }
+  bool has_precharge_control() const { return hia4v1 != GPIO_NUM_NC; }
+  bool has_sma_enable() const { return sma_enable != GPIO_NUM_NC; }
+  bool has_equipment_stop() const { return equipment_stop != GPIO_NUM_NC; }
+  bool has_battery_wakeup() const { return wup1 != GPIO_NUM_NC; }
+  bool has_chademo() const { return chademo_2 != GPIO_NUM_NC; }
+
   bool has_errors() const;
 };
 

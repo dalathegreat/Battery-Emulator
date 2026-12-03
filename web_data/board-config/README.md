@@ -128,6 +128,20 @@ second battery is actually connected, what kind of switch is wired to the equipm
 stop input, and which inverter protocol is running all stay user settings in the web
 UI. The file only says which pins exist and where they go.
 
+The settings page follows the file the other way round too: it leaves out a setting
+whose port no enabled port provides, with the fields beneath it - equipment stop
+(`e_stop`), contactor control and its PWM options (`contactor_control`,
+`contactor_second_battery`, `contactor_third_battery`), the BMS power resets
+(`bms_power`), HIA4V1 precharge (`precharge_control`), the status LED pattern
+(`statusled`), SD logging (`sdcard`), and the QNHCK2-16 and Custom Clamp current
+measurements (`current_sensor_adc`, the `ct` pin of `chademo`). A value saved for a
+missing port is kept but ignored until the port is back. The battery and inverter lists
+leave out the integrations that cannot run without a port: BMW i3 and CMP Smart Car
+without `battery_wakeup` (a second BMW i3 pack also needs `wup2`), CHAdeMO without
+`chademo` and `contactor_control`, Chargebyte CCS without `contactor_control` and
+`bms_power`, and the three BYD-over-SMA inverters without `sma_enable`. A saved choice
+stays listed, marked with the ports it needs.
+
 ### Port names
 
 `name` is free text and is what the web UI shows. For the ports that carry a

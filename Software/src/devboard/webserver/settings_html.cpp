@@ -13,6 +13,7 @@
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
 #include "html_escape.h"
+#include "hw_settings_filter.h"
 #include "index_html.h"
 #include "src/battery/BATTERIES.h"
 #include "src/inverter/INVERTERS.h"
@@ -91,6 +92,34 @@ String options_for_enum(TEnum selected, Func name_for_type) {
   }
   return options;
 }
+
+#ifdef HW_UNIFIED_S3
+// Like options_for_enum_with_none(), without the integrations whose ports the board
+// config does not enable. The saved choice stays, marked with the ports it needs, so
+// saving the page does not change it unseen.
+template <typename TEnum, typename Func>
+String options_for_board(TEnum selected, Func name_for_type, TEnum noneValue) {
+  String options;
+  TEnum none = noneValue;
+  auto values = enum_values_and_names<TEnum>(name_for_type, &none);
+  for (const auto& [name, type] : values) {
+    const char* needs = missing_ports(type);
+    if (needs && type != selected) {
+      continue;
+    }
+    options +=
+        ("<option value=\"" + String(static_cast<int>(type)) + "\"" + (selected == type ? " selected" : "") + ">");
+    options += name;
+    if (needs) {
+      options += " (needs ";
+      options += needs;
+      options += ")";
+    }
+    options += "</option>";
+  }
+  return options;
+}
+#endif
 
 template <typename TMap>
 String options_from_map(int selected, const TMap& value_name_map) {
@@ -322,8 +351,13 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   // get any additional escaping.
 
   if (var == "BATTTYPE") {
+#ifdef HW_UNIFIED_S3
+    return options_for_board((BatteryType)settings.getUInt("BATTTYPE", (int)BatteryType::None), name_for_battery_type,
+                             BatteryType::None);
+#else
     return options_for_enum_with_none((BatteryType)settings.getUInt("BATTTYPE", (int)BatteryType::None),
                                       name_for_battery_type, BatteryType::None);
+#endif
   }
   if (var == "BATTCOMM") {
     return options_for_enum((comm_interface)settings.getUInt("BATTCOMM", (int)comm_interface::CanNative),
@@ -337,14 +371,17 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
     if (!board_config.valid) {
       return ".needs-hw, .needs-sd { display: none; }";
     }
+    String css = unavailable_settings_css();
 #ifdef SDCARD
     // The SD logging switches only mean something on a board with a card slot.
     if (board_config.sd_cs == GPIO_NUM_NC) {
-      return ".needs-sd { display: none; }";
+      css += ".needs-sd { display: none; }";
     }
 #endif
-#endif
+    return css;
+#else
     return "";
+#endif
   }
 
   if (var == "IFACEFILTER") {
@@ -419,9 +456,14 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                             name_for_chemistry);
   }
   if (var == "INVTYPE") {
+#ifdef HW_UNIFIED_S3
+    return options_for_board((InverterProtocolType)settings.getUInt("INVTYPE", (int)InverterProtocolType::None),
+                             name_for_inverter_type, InverterProtocolType::None);
+#else
     return options_for_enum_with_none(
         (InverterProtocolType)settings.getUInt("INVTYPE", (int)InverterProtocolType::None), name_for_inverter_type,
         InverterProtocolType::None);
+#endif
   }
   if (var == "INVCOMM") {
     return options_for_enum((comm_interface)settings.getUInt("INVCOMM", (int)comm_interface::CanNative),
@@ -1147,6 +1189,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "BMS_RESET_CLASS") {
+#ifdef HW_UNIFIED_S3
+    // Neither reset method does anything without a bms_power port to cut.
+    if (!board_config.has_bms_power()) {
+      return "hidden";
+    }
+#endif
     // The off time and the reset button apply to both reset methods, so they show when either
     // "Periodic BMS Power reset" or "Allow remote BMS Power reset" is enabled, as saved.
     return (settings.getBool("PERBMSRESET") || settings.getBool("REMBMSRESET")) ? "" : "hidden";

@@ -421,6 +421,12 @@ Battery* create_battery(BatteryType type) {
 // The integrations that can be instantiated a second time on a separate
 // interface. Must match the switch in setup_battery() below.
 bool battery_supports_double(BatteryType type) {
+#ifdef HW_UNIFIED_S3
+  // The second BMW i3 pack wakes through wup2, which a battery_wakeup port may leave out.
+  if (type == BatteryType::BmwI3 && esp32hal && esp32hal->WUP_PIN2() == GPIO_NUM_NC) {
+    return false;
+  }
+#endif
   switch (type) {
     case BatteryType::BoltAmpera:
     case BatteryType::BydAtto3:
