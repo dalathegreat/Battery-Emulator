@@ -77,34 +77,52 @@ String unavailable_settings_css() {
   return css;
 }
 
-const char* missing_ports(BatteryType type) {
+// Adds a port the integration needs to the list, unless the file enables it.
+static void need(String& missing, bool enabled, const char* port) {
+  if (!enabled) {
+    missing += missing.length() ? " " : "";
+    missing += port;
+  }
+}
+
+String missing_ports(BatteryType type) {
   const BoardConfig& cfg = board_config;
+  String missing;
   switch (type) {
     case BatteryType::BmwI3:
     case BatteryType::CmpSmartCar:
       // Both wake the pack through wup1 and give up at setup without it.
-      return cfg.has_battery_wakeup() ? nullptr : "battery_wakeup";
+      need(missing, cfg.has_battery_wakeup(), "battery_wakeup");
+      break;
     case BatteryType::Chademo:
       // Drives the vehicle connector and waits on the contactors it reads back.
-      return cfg.has_chademo() && cfg.has_contactors() ? nullptr : "chademo, contactor_control";
+      need(missing, cfg.has_chademo(), "chademo");
+      need(missing, cfg.has_contactors(), "contactor_control");
+      break;
     case BatteryType::ChargebyteCCSBattery:
       // Switches its contactors and the CP/PP disconnect on these outputs.
-      return cfg.has_contactors() && cfg.has_bms_power() ? nullptr : "contactor_control, bms_power";
+      need(missing, cfg.has_contactors(), "contactor_control");
+      need(missing, cfg.has_bms_power(), "bms_power");
+      break;
     default:
-      return nullptr;
+      break;
   }
+  return missing;
 }
 
-const char* missing_ports(InverterProtocolType type) {
+String missing_ports(InverterProtocolType type) {
+  String missing;
   switch (type) {
     case InverterProtocolType::SmaBydH:
     case InverterProtocolType::SmaBydHvs:
     case InverterProtocolType::SmaSBSByd:
       // The inverter's contactor enable input; setup fails without it.
-      return board_config.has_sma_enable() ? nullptr : "sma_enable";
+      need(missing, board_config.has_sma_enable(), "sma_enable");
+      break;
     default:
-      return nullptr;
+      break;
   }
+  return missing;
 }
 
 #endif  // HW_UNIFIED_S3

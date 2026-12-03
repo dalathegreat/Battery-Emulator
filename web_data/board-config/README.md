@@ -133,14 +133,17 @@ whose port no enabled port provides, with the fields beneath it - equipment stop
 (`e_stop`), contactor control and its PWM options (`contactor_control`,
 `contactor_second_battery`, `contactor_third_battery`), the BMS power resets
 (`bms_power`), HIA4V1 precharge (`precharge_control`), the status LED pattern
-(`statusled`), SD logging (`sdcard`), and the QNHCK2-16 and Custom Clamp current
-measurements (`current_sensor_adc`, the `ct` pin of `chademo`). A value saved for a
-missing port is kept but ignored until the port is back. The battery and inverter lists
-leave out the integrations that cannot run without a port: BMW i3 and CMP Smart Car
-without `battery_wakeup` (a second BMW i3 pack also needs `wup2`), CHAdeMO without
-`chademo` and `contactor_control`, Chargebyte CCS without `contactor_control` and
-`bms_power`, and the three BYD-over-SMA inverters without `sma_enable`. A saved choice
-stays listed, marked with the ports it needs.
+(`statusled`), SD logging (`sdcard`), the QNHCK2-16 and Custom Clamp current
+measurements (`current_sensor_adc`, the `ct` pin of `chademo`), and the double battery
+option of the BMW i3 (the `wup2` pin of `battery_wakeup`). A value saved for a missing
+port is kept but ignored until the port is back.
+
+The battery and inverter lists offer every integration, but some cannot run without a
+port: BMW i3 and CMP Smart Car need `battery_wakeup`, CHAdeMO needs `chademo` and
+`contactor_control`, Chargebyte CCS needs `contactor_control` and `bms_power`, and the
+three BYD-over-SMA inverters need `sma_enable`. While one of them is selected, a note
+under the list names the ports the file does not enable, with a link to the Hardware
+configuration page.
 
 ### Port names
 

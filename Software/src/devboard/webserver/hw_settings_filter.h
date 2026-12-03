@@ -7,7 +7,7 @@
 #include "../../battery/Battery.h"
 #include "../../inverter/InverterProtocol.h"
 
-// The settings page offers only what the board config can back with a port.
+// How the settings page follows the ports the board config enables.
 //
 // CSS hiding each setting whose port the file does not enable: its whole row,
 // help button included, and the fields that open beneath it. A hidden field
@@ -15,11 +15,13 @@
 // it while the port is missing; the setting comes back as it was if the port does.
 String unavailable_settings_css();
 
-// The ports a battery or inverter integration cannot run without, when the file
-// does not enable all of them, as text for the dropdown ("battery_wakeup");
-// nullptr when it does, or when the integration needs none.
-const char* missing_ports(BatteryType type);
-const char* missing_ports(InverterProtocolType type);
+// The ports a battery or inverter integration cannot run without that the file
+// does not enable, by type and separated by spaces ("chademo contactor_control");
+// empty when it enables them all, or when the integration needs none. The lists
+// still offer such an integration, and a note under the list names these ports
+// while it is selected (PORT_NOTE_SCRIPT in settings_html.cpp).
+String missing_ports(BatteryType type);
+String missing_ports(InverterProtocolType type);
 
 #endif  // HW_UNIFIED_S3
 

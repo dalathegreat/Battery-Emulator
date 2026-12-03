@@ -94,27 +94,22 @@ String options_for_enum(TEnum selected, Func name_for_type) {
 }
 
 #ifdef HW_UNIFIED_S3
-// Like options_for_enum_with_none(), without the integrations whose ports the board
-// config does not enable. The saved choice stays, marked with the ports it needs, so
-// saving the page does not change it unseen.
+// Like options_for_enum_with_none(), with the ports the board config does not
+// enable on the integrations that need them, in a data-needs attribute, for the
+// note PORT_NOTE_SCRIPT shows under the list while one of them is selected.
 template <typename TEnum, typename Func>
 String options_for_board(TEnum selected, Func name_for_type, TEnum noneValue) {
   String options;
   TEnum none = noneValue;
   auto values = enum_values_and_names<TEnum>(name_for_type, &none);
   for (const auto& [name, type] : values) {
-    const char* needs = missing_ports(type);
-    if (needs && type != selected) {
-      continue;
+    options += ("<option value=\"" + String(static_cast<int>(type)) + "\"" + (selected == type ? " selected" : ""));
+    const String needs = missing_ports(type);
+    if (needs.length()) {
+      options += " data-needs=\"" + needs + "\"";
     }
-    options +=
-        ("<option value=\"" + String(static_cast<int>(type)) + "\"" + (selected == type ? " selected" : "") + ">");
+    options += ">";
     options += name;
-    if (needs) {
-      options += " (needs ";
-      options += needs;
-      options += ")";
-    }
     options += "</option>";
   }
   return options;
@@ -1708,6 +1703,49 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
   )rawliteral"
 
+#ifdef HW_UNIFIED_S3
+// While the selected battery or inverter needs ports the board config does not
+// enable (the data-needs attribute options_for_board() gives its option), a note
+// under its list names them, with a link to the Hardware configuration page. It
+// looks like a help text, tinted to stand out. help.js moves the list into a
+// wrapper and expects an open help text right after that wrapper, so the note
+// goes below the help text.
+#define PORT_NOTE_SCRIPT \
+  R"rawliteral(
+          ['battery', 'inverter'].forEach(function(name) {
+            var s = document.querySelector('select[name=' + name + ']');
+            if (!s) return;
+            var note = document.createElement('div'), at = s.parentNode.className == 'hw' ? s.parentNode : s;
+            note.style.cssText = 'grid-column:1/-1;margin:0 0 6px;padding:8px 10px;border-radius:8px;' +
+              'background:#4d3d14;color:#ffe8a8;font-size:.9em;line-height:1.4;text-align:left';
+            if (at.nextElementSibling && at.nextElementSibling.className == 'hb') at = at.nextElementSibling;
+            at.after(note);
+            function show() {
+              var o = s.options[s.selectedIndex], ports = o && o.dataset.needs ? o.dataset.needs.split(' ') : [];
+              note.style.display = ports.length ? '' : 'none';
+              note.textContent = '';
+              if (!ports.length) return;
+              note.append(o.textContent + ' needs the ');
+              ports.forEach(function(p, i) {
+                var c = document.createElement('code');
+                c.textContent = p;
+                if (i) note.append(i < ports.length - 1 ? ', ' : ' and ');
+                note.append(c);
+              });
+              var a = document.createElement('a');
+              a.href = '/hardware';
+              a.textContent = 'Hardware configuration';
+              a.style.color = '#ffd54f';
+              note.append(ports.length > 1 ? ' ports. Enable them in the ' : ' port. Enable it in the ', a, '.');
+            }
+            s.addEventListener('change', show);
+            show();
+          });
+)rawliteral"
+#else
+#define PORT_NOTE_SCRIPT ""
+#endif
+
 #define SETTINGS_HTML_SCRIPTS \
   R"rawliteral(
     <script>
@@ -1817,7 +1855,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
             sel.addEventListener('change', syncShunt);
           });
           syncShunt();
-          %IFACEFILTER%
+          %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT R"rawliteral(
     </script>
 )rawliteral"
 
