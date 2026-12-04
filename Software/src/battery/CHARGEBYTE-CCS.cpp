@@ -3,6 +3,10 @@
 #include "CHARGEBYTE-CCS.h"
 #include "../datalayer/datalayer.h"
 #include "../shunt/Shunt.h"
+#ifdef HW_UNIFIED_S3
+#include "../devboard/hal/board_config.h"
+#include "../devboard/hal/i2c_bus.h"
+#endif
 
 /* Do not change code below unless you are sure what you are doing */
 // will store last time a 1s CAN Message was sent
@@ -237,6 +241,20 @@ void ChargebyteCCSBattery::setup() {
   datalayer.battery.status.temperature_min_dC = 200;
   datalayer.battery.status.temperature_max_dC = 200;
 
+#ifdef HW_UNIFIED_S3
+  // Where the DAC is wired is the board's business, so the board config says,
+  // and the DAC may share its I2C header with the display. Without it the
+  // precharge voltage simply stays uncontrolled, as setPrechargeVoltage() checks.
+  if (board_config.precharge_dac_sda == GPIO_NUM_NC) {
+    logging.println("[CME-CCS] No precharge_dac port in the board config, precharge voltage control is off");
+    return;
+  }
+  prechargeI2CBus = shared_i2c_bus(board_config.precharge_dac_sda, board_config.precharge_dac_scl);
+  if (prechargeI2CBus == nullptr) {
+    logging.println("[CME-CCS] Failed initializing I2C bus for DAC");
+    return;
+  }
+#else
   i2c_master_bus_config_t bus_config = {
       .i2c_port = -1,
       .sda_io_num = (gpio_num_t)PRECHARGE_DAC_SDA,
@@ -251,11 +269,17 @@ void ChargebyteCCSBattery::setup() {
     logging.println("[CME-CCS] Failed initializing I2C bus for DAC");
     return;
   }
+#endif  // HW_UNIFIED_S3
 
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+#ifdef HW_UNIFIED_S3
+      .device_address = board_config.precharge_dac_address,
+      .scl_speed_hz = board_config.precharge_dac_i2c_hz,
+#else
       .device_address = PRECHARGE_DAC_ADDRESS,
       .scl_speed_hz = 400000,
+#endif
       .scl_wait_us = 0,
       .flags = {},
   };
