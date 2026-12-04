@@ -32,6 +32,7 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_LOG_DEFAULT_LEVEL_NONE=y
 # CONFIG_LOG_DEFAULT_LEVEL_WARN is not set
 # CONFIG_LOG_DEFAULT_LEVEL_INFO is not set
+# CONFIG_LOG_DEFAULT_LEVEL_ERROR is not set
 
 # No WPA2/WPA3-Enterprise (you use plain PSK). Drops the enterprise supplicant.
 # CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
@@ -69,7 +70,7 @@ CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="Software/src/lib/dummy.pem"
 CONFIG_FMB_MASTER_TIMEOUT_MS_RESPOND=5000
 CONFIG_FMB_MASTER_MAX_API_BLOCKING_TIME_MS=6000
 #   Nano printf drops %f support
-CONFIG_NEWLIB_NANO_FORMAT=y
+CONFIG_LIBC_NEWLIB_NANO_FORMAT=y
 
 # -----------------------------------------------------------------------------
 # TIER 2 - larger wins, validate the affected feature after enabling.

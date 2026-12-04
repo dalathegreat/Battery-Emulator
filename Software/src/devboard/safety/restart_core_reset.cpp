@@ -8,8 +8,8 @@
 #include "esp_cpu.h"
 #include "esp_newlib.h"           // esp_sync_timekeeping_timers()
 #include "esp_private/rtc_clk.h"  // rtc_clk_cpu_set_to_default_config()
+#include "esp_rom_serial_output.h"
 #include "esp_rom_sys.h"
-#include "esp_rom_uart.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
