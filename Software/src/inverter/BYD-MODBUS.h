@@ -73,8 +73,8 @@ class BydModbusInverter : public ModbusInverterProtocol {
   static constexpr uint8_t FAULT_ENTRIES = 10;
   static constexpr uint8_t FAULT_ENTRY_SIZE = 10;
   uint16_t fault_count = 0;
-  /* Fault entries are stamped from the ESP32's clock, which the inverter's own clock sets (see
-     system_clock.h). A fault raised before that clock is valid goes into the buffers with no
+  /* Fault entries are stamped from the ESP32's clock, in UTC, which NTP or the inverter's own clock
+     sets (see system_clock.h). A fault raised before that clock is valid goes into the buffers with no
      timestamp, which the inverter takes as an empty entry. Once it is valid, the entry gets the time
      the fault was raised, worked back from the uptime noted here. Fronius' own Reserva battery
      re-stamps its stored faults the same way when the inverter writes UTC. */
