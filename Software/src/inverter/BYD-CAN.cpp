@@ -142,8 +142,12 @@ void BydCanInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
     case 0x111:
       inverterStartedUp = true;
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      inverter_timestamp = ((rx_frame.data.u8[0] << 24) | (rx_frame.data.u8[1] << 16) | (rx_frame.data.u8[2] << 8) |
-                            rx_frame.data.u8[3]);
+      // The inverter's clock, every 10 s from a Sungrow (not every inverter sends it): Unix seconds (UTC),
+      // big-endian, in bytes 0-3. The first time sets the ESP32's clock, and then one an hour does
+      if (rx_frame.DLC >= 4) {
+        clock_sync.offer(((uint32_t)rx_frame.data.u8[0] << 24) | ((uint32_t)rx_frame.data.u8[1] << 16) |
+                         ((uint32_t)rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
+      }
       break;
     case 0x191:
       inverterStartedUp = true;

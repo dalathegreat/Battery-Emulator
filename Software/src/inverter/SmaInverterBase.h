@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
+#include "../devboard/utils/system_clock.h"
 #include "CanInverterProtocol.h"
 
 class SmaInverterBase : public CanInverterProtocol {
@@ -47,9 +48,20 @@ class SmaInverterBase : public CanInverterProtocol {
     }
   }
 
+  // 0x420: the inverter's clock, every 100 ms: Unix seconds, big-endian, in bytes 0-3, taken as UTC like
+  // the other inverters' (captures show the format, not the time zone). The first time sets the ESP32's
+  // clock, and then one an hour does
+  void offer_inverter_time(const CAN_frame& rx_frame) {
+    if (rx_frame.DLC >= 4) {
+      clock_sync.offer(((uint32_t)rx_frame.data.u8[0] << 24) | ((uint32_t)rx_frame.data.u8[1] << 16) |
+                       ((uint32_t)rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
+    }
+  }
+
  private:
   gpio_num_t contactorEnablePin;
   gpio_num_t contactorLedPin;
+  HourlyClockSync clock_sync;
 };
 
 #endif

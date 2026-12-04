@@ -1,13 +1,14 @@
 #include "system_clock.h"
 #include <stddef.h>  // offsetof()
 #include "logging.h"
+#include "millis64.h"
 
 bool clock_valid = false;
 
 static constexpr uint64_t EARLIEST_UTC_S = 1735689600;  // 2025-01-01 00:00:00 UTC
 static constexpr uint64_t US_PER_S = 1000000;
 
-/* After a restart the time is worked out again only if the inverter sent it at most this long before.
+/* After a restart the time is worked out again only if it was set at most this long before.
    The RTC counter runs on an RC oscillator, which drifts with temperature, so the error grows with
    how long it has counted alone. ESP-IDF restores the system time by itself too, but from how long
    the RTC counter says the emulator has run since power-on, which after weeks can be hours off. */
@@ -26,8 +27,6 @@ struct ClockAnchor {
 static constexpr uint32_t ANCHOR_MAGIC = 0x434C4B31;  // "CLK1"
 
 #ifdef UNIT_TEST
-#include "millis64.h"
-
 /* The host's clock is not the tests' to set, so they get one of their own. The RTC counter is a
    1 kHz one on the emulated time: a test restarts the firmware by clearing clock_valid, and
    power-cycles it by also taking the emulated time back below where the clock was set. */
@@ -83,6 +82,26 @@ static uint64_t read_clock_s() {
 }
 #endif
 
+// An inverter that sends its time more often than this sets the clock only this often
+static constexpr uint64_t HOURLY_SYNC_MS = 3600 * 1000;
+
+bool HourlyClockSync::offer(uint64_t utc_s) {
+  const uint64_t now_ms = millis64();
+  if (synced && now_ms - synced_ms < HOURLY_SYNC_MS) {
+    return false;
+  }
+  const bool first = !clock_valid;
+  if (!clock_set_utc(utc_s)) {
+    return false;
+  }
+  synced = true;
+  synced_ms = now_ms;
+  if (first) {
+    logging.println("Clock set from the inverter's time");
+  }
+  return true;
+}
+
 static uint32_t anchor_checksum() {
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&anchor);
   uint32_t hash = 2166136261u;  // FNV-1a
@@ -121,6 +140,5 @@ void clock_restore() {
     return;
   }
   clock_valid = true;
-  logging.printf("Clock kept through the restart, %u s after the inverter last sent its time\n",
-                 (unsigned)(since_us / US_PER_S));
+  logging.printf("Clock kept through the restart, %u s after it was last set\n", (unsigned)(since_us / US_PER_S));
 }
