@@ -1425,17 +1425,16 @@ String get_firmware_info_processor(const String& var) {
 }
 
 /* One battery card's worth of numbers, filled either from a single pack or from the aggregate,
-   so the three (four) cards on the main page all go through the same renderer. */
+   so the three (four) cards on the main page all go through the same renderer. The SOC and the
+   capacities are the final ones: the installation's as the inverter is given them, or a pack's
+   own. The real figures behind the scaled ones are on the settings page. */
 struct BatteryCardView {
   uint32_t total_capacity_Wh;
-  uint32_t reported_total_capacity_Wh;
   uint32_t remaining_capacity_Wh;
-  uint32_t reported_remaining_capacity_Wh;
   uint32_t max_charge_power_W;
   uint32_t max_discharge_power_W;
   int32_t active_power_W;
-  uint16_t real_soc;
-  uint16_t reported_soc;
+  uint16_t soc;
   uint16_t soh_pptt;
   bool soh_available;
   uint16_t voltage_dV;
@@ -1450,10 +1449,9 @@ struct BatteryCardView {
 };
 
 static void fill_card_view(BatteryCardView& v, const DATALAYER_BATTERY_TYPE& pack) {
+  // Only ever a pack of several, which the SOC window does not apply to
   v.total_capacity_Wh = pack.info.total_capacity_Wh;
-  v.reported_total_capacity_Wh = pack.info.reported_total_capacity_Wh;
   v.remaining_capacity_Wh = pack.status.remaining_capacity_Wh;
-  v.reported_remaining_capacity_Wh = pack.status.reported_remaining_capacity_Wh;
   /* What this pack's BMS asked for, not what the system settled on. Only the system limits
      are ever converted to a current, so derive this pack's from its own voltage. */
   v.max_charge_power_W = pack.status.bms_max_charge_power_W;
@@ -1465,8 +1463,7 @@ static void fill_card_view(BatteryCardView& v, const DATALAYER_BATTERY_TYPE& pac
     v.max_discharge_current_dA = power_W_to_current_dA(v.max_discharge_power_W, pack.status.voltage_dV);
   }
   v.active_power_W = pack_power_W(pack.status);
-  v.real_soc = pack.status.real_soc;
-  v.reported_soc = pack.status.reported_soc;
+  v.soc = pack.status.real_soc;
   v.soh_pptt = pack.status.soh_pptt;
   v.soh_available = pack.status.soh_available;
   v.voltage_dV = pack.status.voltage_dV;
@@ -1480,15 +1477,13 @@ static void fill_card_view(BatteryCardView& v, const DATALAYER_BATTERY_TYPE& pac
 
 static void fill_card_view_aggregate(BatteryCardView& v) {
   const DATALAYER_AGGREGATE_TYPE& a = datalayer.aggregate;
-  v.total_capacity_Wh = a.total_capacity_Wh;
-  v.reported_total_capacity_Wh = a.reported_total_capacity_Wh;
-  v.remaining_capacity_Wh = a.remaining_capacity_Wh;
-  v.reported_remaining_capacity_Wh = a.reported_remaining_capacity_Wh;
+  // What the inverter is given: scaled into the SOC window while Rescale SOC is on, real otherwise
+  v.total_capacity_Wh = a.reported_total_capacity_Wh;
+  v.remaining_capacity_Wh = a.reported_remaining_capacity_Wh;
   v.max_charge_power_W = a.max_charge_power_W;
   v.max_discharge_power_W = a.max_discharge_power_W;
   v.active_power_W = a.active_power_W;
-  v.real_soc = a.real_soc;
-  v.reported_soc = a.reported_soc;
+  v.soc = a.reported_soc;
   v.soh_pptt = a.soh_pptt;
   v.soh_available = a.soh_available;
   v.voltage_dV = a.voltage_dV;
@@ -1538,7 +1533,9 @@ static String installation_status_text(const char* status) {
 
    The combined card - or the single pack card when only one battery is configured - carries
    exactly what leaves for the inverter: the scaled SOC and capacity, the limits the inverter is
-   actually given along with what is setting them, and the charging status.
+   actually given along with what is setting them, and the charging status. While Rescale SOC is
+   on, one line above the charging status says so, instead of every figure carrying its real
+   value along.
 
    A pack card in a multi-battery setup carries only that pack: real SOC and capacity with no
    scaling, since the SOC window is a system-wide setting that only the inverter ever sees, and
@@ -1546,7 +1543,6 @@ static String installation_status_text(const char* status) {
 static void render_battery_card(String& content, const String& style, const BatteryCardView& v, uint8_t pack_index) {
   const bool multi = (datalayer.system.info.configured_batteries > 1);
   const bool system_card = (pack_index == 0) || !multi;
-  const bool scaled = system_card && datalayer.battery_settings.soc_scaling_active;
 
   /* The card is a stacking context of its own, so the watermark can sit behind the text but in
      front of the card's background. */
@@ -1579,12 +1575,7 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "</span></div>";
   }
 
-  if (scaled) {
-    content += "<h4 style='color: white;'>Scaled SOC: " + String(v.reported_soc / 100.0f, 2) +
-               "&percnt; (real: " + String(v.real_soc / 100.0f, 2) + "&percnt;)</h4>";
-  } else {
-    content += "<h4 style='color: white;'>SOC: " + String(v.real_soc / 100.0f, 2) + "&percnt;</h4>";
-  }
+  content += "<h4 style='color: white;'>SOC: " + String(v.soc / 100.0f, 2) + "&percnt;</h4>";
 
   // Unknown until the integration has decoded a state of health, rather than the soh_pptt default
   // shown as if it had been read from the pack. The combined card follows the same rule.
@@ -1597,17 +1588,8 @@ static void render_battery_card(String& content, const String& style, const Batt
              " V &nbsp; Current: " + String(v.current_dA / 10.0f, 1) + " A</h4>";
   content += formatPowerValue("Power", (float)v.active_power_W, "", 1);
 
-  if (scaled) {
-    content +=
-        "<h4 style='color: white;'>Scaled total capacity: " + formatPowerValue(v.reported_total_capacity_Wh, "h", 1) +
-        " (real: " + formatPowerValue(v.total_capacity_Wh, "h", 1) + ")</h4>";
-    content += "<h4 style='color: white;'>Scaled remaining capacity: " +
-               formatPowerValue(v.reported_remaining_capacity_Wh, "h", 1) +
-               " (real: " + formatPowerValue(v.remaining_capacity_Wh, "h", 1) + ")</h4>";
-  } else {
-    content += formatPowerValue("Total capacity", v.total_capacity_Wh, "h", 1);
-    content += formatPowerValue("Remaining capacity", v.remaining_capacity_Wh, "h", 1);
-  }
+  content += formatPowerValue("Total capacity", v.total_capacity_Wh, "h", 1);
+  content += formatPowerValue("Remaining capacity", v.remaining_capacity_Wh, "h", 1);
 
   if (system_card) {
     const bool stopped = datalayer.system.info.equipment_stop_active;
@@ -1686,6 +1668,9 @@ static void render_battery_card(String& content, const String& style, const Batt
   }
 
   if (system_card) {
+    if (datalayer.battery_settings.soc_scaling_active) {
+      content += "<h4>SOC scaling enabled</h4>";
+    }
     const char* status = get_charging_status_text(v.current_dA, datalayer.battery_settings.inverter_limits_charge,
                                                   datalayer.battery_settings.inverter_limits_discharge,
                                                   datalayer.battery_settings.user_settings_limit_charge,
@@ -2409,3 +2394,5 @@ String formatPowerValue(T value, String unit, int precision) {
   result += unit;
   return result;
 }
+// The settings page shows energies the way the main page does
+template String formatPowerValue<uint32_t>(uint32_t value, String unit, int precision);

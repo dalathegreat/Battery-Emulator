@@ -140,6 +140,23 @@ static inline int32_t soc_window_top() {
 }
 
 /**
+ * @brief Scale a SOC and the energies that go with it into the SOC window in use.
+ *
+ * The arithmetic scale_pack_values() and the aggregate use. The settings page calls it too, to
+ * show the effect of a changed window right away rather than after the next update pass.
+ *
+ * @param[in] real_soc Integer-percent x 100
+ * @param[in] total_capacity_Wh
+ * @param[in] remaining_capacity_Wh
+ * @param[out] reported_soc Integer-percent x 100
+ * @param[out] reported_total_capacity_Wh
+ * @param[out] reported_remaining_capacity_Wh
+ */
+void scale_into_soc_window(uint16_t real_soc, uint32_t total_capacity_Wh, uint32_t remaining_capacity_Wh,
+                           uint16_t& reported_soc, uint32_t& reported_total_capacity_Wh,
+                           uint32_t& reported_remaining_capacity_Wh);
+
+/**
  * @brief Scale one pack's SOC and capacity into its own reported_ fields.
  *
  * Applies the system-wide SOC window (min_percentage / max_percentage) to the pack handed in,

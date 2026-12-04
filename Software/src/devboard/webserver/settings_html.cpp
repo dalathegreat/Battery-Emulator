@@ -17,6 +17,7 @@
 #include "src/inverter/INVERTERS.h"
 #include "src/shunt/QNHCK2-16.h"
 #include "src/shunt/Shunt.h"
+#include "webserver.h"  // formatPowerValue()
 
 #include <map>
 
@@ -314,6 +315,41 @@ static String soc_percentage_text(int32_t in_use, int32_t saved, const char* by)
   return text;
 }
 
+/* Rescale SOC moves what the inverter is given away from what the battery reports. The main page
+   shows only the former, so the settings page sets the real figures beside the scaled ones, in the
+   card that lists the interfaces. The hairline under those keeps clear of the card's rounded ends.
+   The scaled figures are worked out here rather than read from the aggregate, which takes a changed
+   window only at its next pass: the page reloads right after an edit, and shows its effect already.
+   The table is long enough to be split across send buffers, and a split piece is searched for
+   placeholders again, so the percent sign goes out as &percnt;. */
+static String soc_scale_table() {
+  const DATALAYER_AGGREGATE_TYPE& a = datalayer.aggregate;
+  uint16_t scaled_soc;
+  uint32_t scaled_total_Wh, scaled_remaining_Wh;
+  scale_into_soc_window(a.real_soc, a.total_capacity_Wh, a.remaining_capacity_Wh, scaled_soc, scaled_total_Wh,
+                        scaled_remaining_Wh);
+  const char* const names[] = {"SOC", "Total capacity", "Remaining capacity"};
+  const uint32_t values[][2] = {
+      {a.real_soc, scaled_soc},
+      {a.total_capacity_Wh, scaled_total_Wh},
+      {a.remaining_capacity_Wh, scaled_remaining_Wh},
+  };
+  String table = "<hr class=hairline><table class=socscale><tr><th></th><th>Real</th><th>Scaled</th></tr>";
+  for (uint8_t row = 0; row < 3; row++) {
+    table += "<tr><th>";
+    table += names[row];
+    table += "</th>";
+    for (uint32_t value : values[row]) {
+      table += "<td>";
+      table += (row == 0) ? String(value / 100.0f, 2) + "&percnt;" : formatPowerValue(value, "h", 1);
+      table += "</td>";
+    }
+    table += "</tr>";
+  }
+  table += "</table>";
+  return table;
+}
+
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings);
 
 String settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
@@ -520,6 +556,10 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                                       name_for_gpioopt6, GPIOOPT6::DEFAULT_STATUS_LED);
   }
 #endif
+
+  if (var == "SOCSCALETABLE") {
+    return (battery && datalayer.battery_settings.soc_scaling_active) ? soc_scale_table() : String();
+  }
   // All other values are wrapped by html_escape to avoid HTML injection.
 
   return html_escape(raw_settings_processor(var, settings));
@@ -1712,6 +1752,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
       color: red;
     }
 
+    hr.hairline { border: 0; border-top: 1px solid #666; margin: 8px 40px; }
+    .socscale { margin: 0 auto; border-collapse: collapse; }
+    .socscale th, .socscale td { padding: 1px 8px; text-align: right; }
+    .socscale th:first-child { text-align: left; }
+
     .mqtt-settings, .mqtt-topics {
       display: none;
       grid-column: span 2;
@@ -2667,6 +2712,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
       <h4 class="%INVCLASS%">Inverter interface: <span id='Inverter'>%INVINTF%</span></h4>
 
       <h4 class="%SHUNTCLASS%">Measurement interface: <span id='Shunt'>%SHUNTINTF%</span></h4>
+
+      %SOCSCALETABLE%
 
     </div>
 
