@@ -147,6 +147,10 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   int16_t temperature_max_dC;
   /** Minimum temperature currently measured in the pack, in d°C. 150 = 15.0 °C */
   int16_t temperature_min_dC;
+  /** Contactor temperature in d°C. 0 is valid; check the validity flag before use. */
+  int16_t temperature_contactor = 0;
+  /** True after a complete contactor-temperature measurement is available. */
+  bool temperature_contactor_valid = false;
   /** Instantaneous battery current in deciAmpere. 95 = 9.5 A */
   int16_t current_dA = 0;
   /** Instantaneous battery current in deciAmpere. Sum of all batteries in the system 95 = 9.5 A. A current
@@ -292,6 +296,12 @@ typedef struct {
   DATALAYER_BATTERY_STATUS_TYPE status;
   DATALAYER_BATTERY_DTC_TYPE dtc;
 } DATALAYER_BATTERY_TYPE;
+
+// Read/write the contactor temperature and its validity as one snapshot across the core and
+// MQTT tasks. The common property remains manufacturer-independent.
+void set_contactor_temperature_data(DATALAYER_BATTERY_STATUS_TYPE& status, int16_t temperature_dC, bool valid);
+void get_contactor_temperature_data(const DATALAYER_BATTERY_STATUS_TYPE& status, int16_t& temperature_dC,
+                                    bool& valid);
 
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 struct DATALAYER_CHARGER_TYPE {

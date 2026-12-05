@@ -35,9 +35,16 @@ class Kia64FDBattery : public UdsCanBattery {
 
   String get_uds_info_html() override;
   String get_main_status_extra_html() override {
-    return "<h4>Contactor temperature: " + String(temperature_contactor) + " &deg;C</h4>";
+    String content = get_contactor_temperature_html();
+    if (datalayer_battery->status.insulation_resistance_available) {
+      content += "<h4>Isolation resistance: " + String(datalayer_battery->status.insulation_resistance_kOhm) +
+                 " kOhm</h4>";
+    }
+    return content;
   }
   const char* get_dtc_json_filename() override { return "kia_egmp_dtc.json"; }
+  bool supports_insulation_resistance() override { return true; }
+  bool supports_contactor_temperature() override { return true; }
 
  protected:
   // Called by the UDS superclass for each successful PID query response.
@@ -45,6 +52,8 @@ class Kia64FDBattery : public UdsCanBattery {
 
  private:
   DATALAYER_BATTERY_TYPE* datalayer_battery;
+
+  String get_contactor_temperature_html() const;
 
   // Output, main battery only. Null for battery 2, whose
   // battery2_allowed_contactor_closing is owned by parallel_safety.cpp.
@@ -106,6 +115,10 @@ class Kia64FDBattery : public UdsCanBattery {
   int8_t heatertemp = 0;
   int16_t temperature_water_cooler_inlet = 0;
   int16_t temperature_contactor = 0;
+  bool temperature_contactor_available = false;
+  uint32_t temperature_contactor_last_update_ms = 0;
+  bool insulation_resistance_received = false;
+  uint32_t insulation_resistance_last_update_ms = 0;
   unsigned long startMillis = 0;
   uint8_t messageIndex = 0;
   bool set_voltage_limits = false;
