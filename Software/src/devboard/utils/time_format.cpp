@@ -50,3 +50,24 @@ String format_ms_string(uint64_t ms) {
   buf[n - 2] = '\0';  // drop the trailing separator
   return buf;
 }
+
+// The date is worked out like Howard Hinnant's civil_from_days(), in a fraction of the flash that
+// newlib's gmtime_r() takes. There is no local time to work out: Battery Emulator keeps UTC, and the
+// UI handles any timezone or DST
+int format_utc_timestamp(char* out, size_t size, uint64_t utc_ms, bool log_line) {
+  const unsigned long days = utc_ms / 86400000 + 719468;  // Since 0000-03-01, so a leap day ends the year
+  const unsigned long era = days / 146097;                // 400 years
+  const unsigned long doe = days % 146097;
+  const unsigned long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned long mp = (5 * doy + 2) / 153;  // Month, March first
+  const unsigned long month = mp < 10 ? mp + 3 : mp - 9;
+  const unsigned long day = doy - (153 * mp + 2) / 5 + 1;
+  const unsigned long ms = utc_ms % 86400000;
+  if (log_line) {
+    return snprintf(out, size, "%02lu.%02lu %02lu:%02lu:%02lu.%03lu ", month, day, ms / 3600000, ms / 60000 % 60,
+                    ms / 1000 % 60, ms % 1000);
+  }
+  return snprintf(out, size, "%04lu-%02lu-%02luT%02lu:%02lu:%02lu.%03luZ", era * 400 + yoe + (mp >= 10), month, day,
+                  ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+}
