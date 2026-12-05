@@ -300,8 +300,7 @@ typedef struct {
 // Read/write the contactor temperature and its validity as one snapshot across the core and
 // MQTT tasks. The common property remains manufacturer-independent.
 void set_contactor_temperature_data(DATALAYER_BATTERY_STATUS_TYPE& status, int16_t temperature_dC, bool valid);
-void get_contactor_temperature_data(const DATALAYER_BATTERY_STATUS_TYPE& status, int16_t& temperature_dC,
-                                    bool& valid);
+void get_contactor_temperature_data(const DATALAYER_BATTERY_STATUS_TYPE& status, int16_t& temperature_dC, bool& valid);
 
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 struct DATALAYER_CHARGER_TYPE {

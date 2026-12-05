@@ -380,8 +380,7 @@ uint16_t Kia64FDBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t*
       inverterVoltage = (((data[51] << 8) + data[52]) / 2);  //Flow over
       batteryRelay = data[51] & 0x01;
       //Frame 28 (c9 00 00 00 00 0b b8) data52-58
-      datalayer_battery->status.insulation_resistance_kOhm =
-          (static_cast<uint16_t>(data[57]) << 8) | data[58];
+      datalayer_battery->status.insulation_resistance_kOhm = (static_cast<uint16_t>(data[57]) << 8) | data[58];
       datalayer_battery->status.insulation_resistance_available = true;
       insulation_resistance_received = true;
       insulation_resistance_last_update_ms = millis();

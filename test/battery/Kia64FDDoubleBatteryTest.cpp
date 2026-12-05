@@ -13,8 +13,8 @@ namespace {
 
 class TestableKia64FDBattery : public Kia64FDBattery {
  public:
-  using Kia64FDBattery::Kia64FDBattery;
   using Kia64FDBattery::handle_pid;
+  using Kia64FDBattery::Kia64FDBattery;
 };
 
 class BatteryWithoutContactorTemperature : public TestableKia64FDBattery {

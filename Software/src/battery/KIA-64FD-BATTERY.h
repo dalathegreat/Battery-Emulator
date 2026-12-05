@@ -37,8 +37,8 @@ class Kia64FDBattery : public UdsCanBattery {
   String get_main_status_extra_html() override {
     String content = get_contactor_temperature_html();
     if (datalayer_battery->status.insulation_resistance_available) {
-      content += "<h4>Isolation resistance: " + String(datalayer_battery->status.insulation_resistance_kOhm) +
-                 " kOhm</h4>";
+      content +=
+          "<h4>Isolation resistance: " + String(datalayer_battery->status.insulation_resistance_kOhm) + " kOhm</h4>";
     }
     return content;
   }
