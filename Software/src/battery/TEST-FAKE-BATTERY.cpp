@@ -92,10 +92,12 @@ void TestFakeBattery::
   datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
 
 #ifndef SMALL_FLASH_DEVICE
-  // Mirror contactor status: engaged only if controller allows closing AND equipment stop is not active
-  datalayer.system.status.contactors_engaged =
-      (datalayer.system.status.inverter_allows_contactor_closing && !datalayer.system.info.equipment_stop_active) ? 1
-                                                                                                                  : 0;
+  // Mirror contactor status for this pack: engaged only if it may close (inverter/controller, and the
+  // voltage match for pack 2/3) AND equipment stop is not active
+  report_pack_contactor_state((pack_may_close_contactors() && !datalayer.system.info.equipment_stop_active)
+                                  ? PACK_CONTACTORS_CLOSED
+                                  : PACK_CONTACTORS_OPEN,
+                              false);
 #endif
 }
 

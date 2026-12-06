@@ -570,7 +570,8 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Contactor close commanded. The battery precharges and closes its contactors. Data: 1 = cancelled a "
              "pending open.";
     case EVENT_BYD_CONTACTOR_CLOSE_BLOCKED:
-      return "Contactor close blocked. Data bits: 1 = equipment stop, 2 = inverter denied, 4 = system fault.";
+      return "Contactor close blocked. Data bits: 1 = equipment stop, 2 = inverter denied (pack 2/3: or voltage not "
+             "matched yet), 4 = system fault.";
     case EVENT_BATTERY_SOC_RESET_SUCCESS:
       return "SOC reset routine was successful.";
     case EVENT_BATTERY_SOC_RESET_FAIL:

@@ -39,16 +39,14 @@ void StellantisProOneBattery::
     datalayer.battery.status.max_charge_power_W = ((charge_power_dA / 10) * (pack_voltage / 10));
   }
 
-  // Report the BMS contactor state. Guarded so the GPIO contactor state machine stays authoritative
-  // when enabled. Only the known ON value counts as closed (8 off, 9 precharge, 10 on).
-  if (!contactor_control_enabled) {
-    if (contactor_status == CONTACTORS_ON) {
-      datalayer.system.status.contactors_engaged = 1;
-    } else if (contactor_status == CONTACTORS_PRECHARGE) {
-      datalayer.system.status.contactors_engaged = 3;
-    } else {
-      datalayer.system.status.contactors_engaged = 0;
-    }
+  // Report the BMS contactor state (not used for dc_bus_live). Only the known ON value counts as
+  // closed (8 off, 9 precharge, 10 on).
+  if (contactor_status == CONTACTORS_ON) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSED, false);
+  } else if (contactor_status == CONTACTORS_PRECHARGE) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSING, false);
+  } else {
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);
   }
 
   if (pack_capacity_ah_tenths > 0) {
@@ -647,8 +645,8 @@ void StellantisProOneBattery::transmit_can(unsigned long currentMillis) {
     }
 
     //Safety checks for Contactor closing
-    if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
-        (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
+    if (pack_may_close_contactors() && (datalayer.system.status.system_status != FAULT) &&
+        (!datalayer.system.info.equipment_stop_active)) {
       ONE_1D8.data.u8[4] = 0x21;
       ONE_1D8.data.u8[5] = 0x4F;
     } else {  //Closing not allowed

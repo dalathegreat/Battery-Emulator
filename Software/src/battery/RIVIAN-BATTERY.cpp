@@ -72,6 +72,16 @@ void RivianBattery::update_values() {
     set_event(EVENT_THERMAL_RUNAWAY, 0, battery_index);  //Hope nobody will ever get this event!
   }
 
+  // Report the 0x06E contactor state (not used for dc_bus_live). Turning off (3) still counts as
+  // closed: current can flow until the BMS reports open.
+  if (contactor_state == 1 || contactor_state == 3) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSED, false);
+  } else if (contactor_state == 2) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSING, false);
+  } else {  // 0 open, 4 initialization, 5 failure
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);
+  }
+
   //Update extended datalayer for HTML page
   datalayer_extended.rivian.BMS_state = BMS_state;
   datalayer_extended.rivian.HVIL = HVIL;
@@ -207,8 +217,7 @@ void RivianBattery::transmit_can(unsigned long currentMillis) {
     previousMillis10 = currentMillis;
 
     //If we want to close contactors, and system allows for it
-    if ((datalayer.system.status.inverter_allows_contactor_closing) &&
-        (datalayer.system.status.system_status != FAULT)) {
+    if (pack_may_close_contactors() && (datalayer.system.status.system_status != FAULT)) {
       //Standby -> Ready Mode
       if (BMS_state == STANDBY || BMS_state == SLEEP) {
         RIVIAN_150.data.u8[0] = 0x03;

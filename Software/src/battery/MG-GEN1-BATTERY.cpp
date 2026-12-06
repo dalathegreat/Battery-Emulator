@@ -435,6 +435,16 @@ void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
       previousState = rx_frame.data.u8[1];
 
+      // Report the pack's contactor state from the same status byte (presumed mapping above: 3 connected,
+      // 2 precharge, anything else open). Not used for dc_bus_live: the mapping is not proven.
+      if (rx_frame.data.u8[1] == 0x03) {
+        report_pack_contactor_state(PACK_CONTACTORS_CLOSED, false);
+      } else if (rx_frame.data.u8[1] == 0x02) {
+        report_pack_contactor_state(PACK_CONTACTORS_CLOSING, false);
+      } else {
+        report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);
+      }
+
       break;
     case 0x2A2:
       // Contains temperatures.
@@ -753,8 +763,9 @@ void MgGen1Battery::transmit_can(unsigned long currentMillis) {
     // Open contactors if inverter requests it, or we haven't identified the
     // battery yet, or we don't have a recent pack/cell voltage reading, or if
     // we're a secondary battery and haven't been given permission to close yet.
-    const bool should_open_contactors = !datalayer.system.status.inverter_allows_contactor_closing ||
-                                        !identified_battery || voltageValidTime == 0 || cellVoltageValidTime == 0 ||
+    // pack_may_close_contactors(): the inverter allows it, and pack 2 also waits for pack 1 to be closed
+    const bool should_open_contactors = !pack_may_close_contactors() || !identified_battery || voltageValidTime == 0 ||
+                                        cellVoltageValidTime == 0 ||
                                         (allowed_contactor_closing != nullptr && !*allowed_contactor_closing);
 
     bool send_8a = true;

@@ -263,20 +263,15 @@ void BydAttoBattery::
     datalayer_battery->status.max_discharge_power_W = 0;
   }
 
-  // Pack-internal contactors: DC bus is live once the pack confirms the main contactor
-  // closed (same 0x344 bit7 feedback used to gate power above). Guarded so the GPIO
-  // contactor state machine stays authoritative when enabled.
-  // Also report the contactor state (1 = closed, 3 = precharging, 0 = open) so an inter-unit node
-  // can confirm to the controller that this pack has joined the DC bus.
-  if (!contactor_control_enabled) {
-    datalayer.system.status.dc_bus_live = (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) != 0;
-    if (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) {
-      datalayer.system.status.contactors_engaged = 1;
-    } else if (contactor_feedback & BMS_FEEDBACK_PRECHARGING) {
-      datalayer.system.status.contactors_engaged = 3;
-    } else {
-      datalayer.system.status.contactors_engaged = 0;
-    }
+  // Pack-internal contactors: report the 0x344 feedback (bit7 main closed, the same bit that gates
+  // power above). Pack 1 sets the DC bus live and the system contactor state, pack 2/3 its own
+  // state; skipped where GPIO contactor control owns the field.
+  if (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSED, true);
+  } else if (contactor_feedback & BMS_FEEDBACK_PRECHARGING) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSING, true);
+  } else {
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, true);
   }
 
   datalayer_battery->status.total_discharged_battery_Wh = BMS_total_discharged_kwh * 1000;
@@ -1345,10 +1340,10 @@ void BydAttoBattery::transmit_charge_session(unsigned long currentMillis) {
 // payload states and confirms each move against 0x344 feedback. See the header for the states.
 void BydAttoBattery::handle_contactor_control(unsigned long currentMillis) {
   // Hold open on a fault, the equipment stop, or when the inverter withdraws permission (Solax/SMA
-  // gate closing until ready). Edge-trigger on the combined signal so the buttons and inverter
-  // can't fight; a held-open reason at boot keeps active-ack until 0x344 reports state.
-  bool contactorsAllowedClosed = !datalayer.system.info.equipment_stop_active &&
-                                 datalayer.system.status.inverter_allows_contactor_closing &&
+  // gate closing until ready). Pack 2/3 also waits for the parallel-battery voltage match. Edge-
+  // trigger on the combined signal so the buttons and inverter can't fight; a held-open reason at
+  // boot keeps active-ack until 0x344 reports state.
+  bool contactorsAllowedClosed = !datalayer.system.info.equipment_stop_active && pack_may_close_contactors() &&
                                  datalayer.system.status.system_status != FAULT;
   if (!contactorControlInitialized) {
     previousContactorsAllowedClosed = contactorsAllowedClosed;
@@ -1389,8 +1384,7 @@ void BydAttoBattery::handle_contactor_control(unsigned long currentMillis) {
   if (requestContactorClose) {
     requestContactorClose = false;
     if (!contactorsAllowedClosed) {
-      uint8_t reason = (datalayer.system.info.equipment_stop_active ? 1 : 0) |
-                       (!datalayer.system.status.inverter_allows_contactor_closing ? 2 : 0) |
+      uint8_t reason = (datalayer.system.info.equipment_stop_active ? 1 : 0) | (!pack_may_close_contactors() ? 2 : 0) |
                        (datalayer.system.status.system_status == FAULT ? 4 : 0);
       set_event(EVENT_BYD_CONTACTOR_CLOSE_BLOCKED, reason, battery_index);
     } else if (contactorState == CONTACTORS_AWAIT_ZERO_CURRENT) {
@@ -2225,7 +2219,7 @@ void BydAttoBattery::set_diag_request_id(uint32_t id) {
 void BydAttoBattery::setup(void) {  // Performs one time setup at startup
   strncpy(datalayer.system.info.battery_protocol, Name, 63);
   datalayer.system.info.battery_protocol[63] = '\0';
-  if (!contactor_control_enabled) {
+  if (battery_index == 1 && !contactor_control_enabled) {  // pack 1 owns the DC bus state
     datalayer.system.status.dc_bus_live = false;
   }
   datalayer_battery->info.chemistry = battery_chemistry_enum::LFP;

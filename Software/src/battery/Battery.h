@@ -113,11 +113,11 @@ class Battery {
   virtual bool supports_calibrate_SOC() { return false; }
   virtual bool supports_contactor_close() { return false; }
   virtual bool supports_contactor_reset() { return false; }
-  /* True if the driver closes the pack's contactors (over CAN) only while
-     datalayer.system.status.inverter_allows_contactor_closing is set, opens them when it is cleared,
-     and reports the resulting state in datalayer.system.status.contactors_engaged (1 = closed).
-     A battery node without GPIO contactor control needs this, so the controller decides when the
-     pack joins the shared DC bus. Declare it only once both halves are in place. */
+  /* True if the driver closes the pack's contactors (over CAN) only while pack_may_close_contactors()
+     holds, opens them when it no longer does, and reports the resulting state with
+     report_pack_contactor_state(). A battery node without GPIO contactor control needs this, so the
+     controller decides when the pack joins the shared DC bus. Declare it only once both halves are
+     in place. */
   virtual bool reports_contactor_state() { return false; }
   virtual bool supports_manual_balancing() { return false; }
   virtual bool supports_real_BMS_status() { return false; }
@@ -200,6 +200,26 @@ class Battery {
      driver cannot name its own battery in an event without this. Assigned centrally in
      setup_battery() and passed to set_event() as the third argument. */
   uint8_t battery_index = 1;
+
+  /* For drivers that close the pack's own contactors over CAN. True while this pack may close:
+     the inverter (or, on an inter-unit node, the controller) allows it, and pack 2/3 has also been
+     let in by the parallel-battery voltage check (battery2/3_allowed_contactor_closing) and pack 1
+     reports its contactors closed, the same order GPIO contactor control uses. Both are skipped when
+     GPIO contactor control switches that pack, as the relay then joins it. Fault and equipment-stop
+     handling stay in the driver. */
+  bool pack_may_close_contactors() const;
+
+  /* For drivers that close the pack's own contactors over CAN: publish this pack's contactor state
+     (PACK_CONTACTORS_OPEN, PACK_CONTACTORS_CLOSED or PACK_CONTACTORS_CLOSING). Pack 1 owns the system
+     contactors_engaged, pack 2/3 its own contactors_battery2/3_engaged. A pack whose battery CAN has
+     gone silent is reported open, as its last state can no longer be trusted. set_dc_bus_live: pack 1
+     also sets dc_bus_live (closed = live); pass false for a driver whose state mapping is not proven
+     enough to block a standalone inverter on it. Skipped when GPIO contactor control switches that
+     pack, as the contactor state machine then owns the fields. */
+  static const uint8_t PACK_CONTACTORS_OPEN = 0;
+  static const uint8_t PACK_CONTACTORS_CLOSED = 1;
+  static const uint8_t PACK_CONTACTORS_CLOSING = 3;  // precharge running, same value as contactors_engaged
+  void report_pack_contactor_state(uint8_t state, bool set_dc_bus_live);
 
  private:
   BatteryDefaultRenderer defaultRenderer;

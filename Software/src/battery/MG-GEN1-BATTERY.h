@@ -21,6 +21,9 @@ class MgGen1Battery : public UdsCanBattery {
   virtual void on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8_t* data, uint16_t len) override;
 
   static constexpr const char* Name = "MG Gen1 (HS/ZS/MG5/MarvelR)";
+  // Closes only while the inverter allows it (pack 2 also on the voltage match, allowed_contactor_closing)
+  // and reports the 0x297 status (3 connected, 2 precharge)
+  bool reports_contactor_state() { return true; }
 
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "mg_dtc.json"; }
