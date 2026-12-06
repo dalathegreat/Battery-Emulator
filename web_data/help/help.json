@@ -124,7 +124,7 @@
     "bydautocal": "Battery Emulator decides the pack is full and writes 100% SOC to the battery over UDS. On by default. See [Artificial SOC auto-calibration](battery/byd_vehicle_atto_3_seal_tang_dolphin_song_and_more/#artificial-soc-auto-calibration).",
     "bydmancal": "Values used by the Calibrate SOC button below. Automatic calibration overwrites them when it runs. See [Manual SOC and capacity calibration](battery/byd_vehicle_atto_3_seal_tang_dolphin_song_and_more/#manual-soc-and-capacity-calibration).",
     "bydiso": "The battery refuses a native charge session while it reports an insulation fault. Disabling the monitor does not repair an insulation fault. See [Insulation monitor and native charging](battery/byd_vehicle_atto_3_seal_tang_dolphin_song_and_more/#insulation-monitor-and-native-charging).",
-    "hwports": "Every port type this firmware supports. The ports the configuration file describes come first, with their name, pins and status; the types it does not mention are not configured. What each port does and how to set it up is in the [Port reference](setup/software/unified_firmware/#port-reference).",
-    "hwupload": "You can download ready-made configuration files for a variety of boards from [Compatible boards](setup/software/unified_firmware/#compatible-boards)."
+    "hwports": "Every port type this firmware supports. Ports showing as not enabled are disabled in the config file, the ones showing as not configured are not present in the file. What each port does and how to set it up is in the [Port reference](setup/software/unified_firmware/#port-reference). For advanced scenarios, download the backup, edit it by hand and upload it back.",
+    "hwupload": "You can download ready-made configuration files for a variety of boards and pin layouts from [Compatible boards](setup/software/unified_firmware/#compatible-boards)."
   }
 }
