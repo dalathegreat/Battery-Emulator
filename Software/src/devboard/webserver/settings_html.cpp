@@ -1297,6 +1297,9 @@ const char* getCANInterfaceName(CAN_Interface interface) {
 }
 
 #ifndef SMALL_FLASH_DEVICE
+// The settings CSS shows the node ID field for form[data-inverter="28"]: update it together with the enum
+static_assert((int)InverterProtocolType::InterUnitNode == 28, "Update the .if-inter-node CSS selector");
+
 #define INTER_UNIT_NODE_SETTING \
   R"rawliteral(
         <div class="if-inter-node">
@@ -1904,7 +1907,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
     }
 
     form .if-inter-node { display: none; }
-    form[data-inverter="26"] .if-inter-node {
+    form[data-inverter="28"] .if-inter-node {
       display: contents;
     }
 
