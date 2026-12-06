@@ -484,9 +484,12 @@ void TeslaBattery::
   datalayer_tesla->soh_estimate_known =
       apply_soh_estimate(datalayer_battery->status, nominal_full_x10, battery_beginning_of_life);
 
-  // Total capacity: capacity when new (0x392 or 0x292), else the obsolete GTW setting (fallback_total_capacity_Wh)
-  datalayer_battery->info.total_capacity_Wh =
-      energy_x10_plausible(battery_beginning_of_life) ? battery_beginning_of_life * 100UL : fallback_total_capacity_Wh;
+  // Total capacity: the current full energy, as the remaining energy is. Else the capacity when new (0x392 or 0x292), else
+  // the obsolete GTW setting (fallback_total_capacity_Wh). The capacity when new stays the SOH reference.
+  datalayer_battery->info.total_capacity_Wh = nominal_full_x10 > 0 ? nominal_full_x10 * 100UL
+                                              : energy_x10_plausible(battery_beginning_of_life)
+                                                  ? battery_beginning_of_life * 100UL
+                                                  : fallback_total_capacity_Wh;
 
   soc_hold.update(datalayer_battery->status.CAN_battery_still_alive > 0, battery_index);
   datalayer_battery->status.real_soc = soc_hold.real_soc();  //SOC range 0-100.0 -> 100.00

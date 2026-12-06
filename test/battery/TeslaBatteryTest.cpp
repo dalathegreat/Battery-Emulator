@@ -4,6 +4,7 @@
 #include "../../Software/src/battery/BATTERIES.h"
 #include "../../Software/src/battery/TESLA-BATTERY.h"
 #include "../../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../../Software/src/datalayer/battery_aggregate.h"
 #include "../../Software/src/datalayer/datalayer.h"
 #include "../../Software/src/datalayer/datalayer_extended.h"
 #include "../../Software/src/devboard/utils/events.h"
@@ -1036,7 +1037,7 @@ TEST_F(TeslaBatteryTest, SohEstimateUses0x292OnLegacyFirmware) {
   EXPECT_TRUE(CalculatedContains(*pack_, "kWh / 100.0 kWh)"));
   EXPECT_TRUE(CalculatedContains(
       *pack_, "<h4>Total capacity when new: 100.0 kWh</h4><h4>Current total capacity: 60.7 kWh</h4>"));
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 100000u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 60700u);
   // The raw rows have the 0x292 value, no source
   EXPECT_TRUE(DetailPageContains(*pack_, "<h4>Total Capacity When New (0x292): 100.0 kWh</h4>"));
   EXPECT_FALSE(DetailPageContains(*pack_, "source"));
@@ -1091,7 +1092,7 @@ TEST_F(TeslaBatteryTest, SohEstimateUsesPackEnergyWhenNewFromPackConfigFrame) {
 
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 821);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 7393);
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 60700u);
   EXPECT_TRUE(CalculatedContains(*pack_, "<h4>Total capacity when new: 82.1 kWh</h4>"));
   EXPECT_TRUE(DetailPageContains(*pack_,
                                  "<h4>Total Capacity When New (0x392 mux 1): 82.1 kWh</h4>"
@@ -1211,8 +1212,8 @@ TEST_F(TeslaBatteryTest, Nominal352ScaleNeedsBothMuxPagesBeforeUsingTheFineScale
 
 // ---- Capacity and remaining capacity ----
 
-// Total is the capacity when new (0x392 mux 1 or legacy 0x292), else the GTW setting. Remaining is SOC x nominal full
-// energy (3053 counts of 0.02 kWh = 61.1 kWh) when plausible, else SOC x total.
+// Total is the nominal full energy (3053 counts of 0.02 kWh = 61.1 kWh) when plausible, else the capacity when new (0x392
+// mux 1 or legacy 0x292), else the GTW setting. Remaining is SOC x nominal full energy when plausible, else SOC x total.
 TEST_F(TeslaBatteryTest, CapacityFollowsTheReferenceAndTheNominalFullEnergy) {
   user_selected_tesla_GTW_packEnergy = 1;
   pack_->setup();
@@ -1221,7 +1222,7 @@ TEST_F(TeslaBatteryTest, CapacityFollowsTheReferenceAndTheNominalFullEnergy) {
   pack_->handle_incoming_can_frame(SocUi(800));
   pack_->update_values();
 
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61100u);
   EXPECT_EQ(datalayer.battery.status.real_soc, 8000);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 48880u);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 7442);  // 61.1 / 82.1
@@ -1239,7 +1240,7 @@ TEST_F(TeslaBatteryTest, CapacityFollowsTheReferenceAndTheNominalFullEnergy) {
 
   FeedNominalFullPackEnergy(*pack_, 3053);
   pack_->update_values();
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61100u);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 48880u);
 
   // The last plausible energy is held for 30 s, then it is unknown (see NominalFullEnergyIsHeldDuringABurst...)
@@ -1268,6 +1269,97 @@ TEST_F(TeslaBatteryTest, CapacityFollowsTheReferenceAndTheNominalFullEnergy) {
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 65680u);
+}
+
+// An aged pack: 82.1 kWh when new, 74.0 kWh nominal full now, 43.6 kWh nominal remaining at 59 % UI SOC. The total is the
+// current full energy, the same basis as the remaining energy, not the capacity when new. The SOH still uses the
+// capacity when new as its reference (74.0 / 82.1 = 90.13 %).
+TEST_F(TeslaBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedPack) {
+  user_selected_tesla_GTW_packEnergy = 1;
+  pack_->setup();
+  FeedNominalFullPackEnergy(*pack_, 3700, 2180);
+  pack_->handle_incoming_can_frame(Frame392Mux1(821));
+  pack_->handle_incoming_can_frame(SocUi(590));
+  pack_->update_values();
+
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 43600u);
+  EXPECT_EQ(datalayer.battery.status.soh_pptt, 9013);
+  EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 821);  // the SOH reference is not the total
+}
+
+// The same for a newer S/X pack, which runs this driver too
+TEST_F(TeslaBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedSxPack) {
+  user_selected_battery_type = BatteryType::TeslaModelSX;
+  user_selected_tesla_GTW_packEnergy = 3;
+  pack_->setup();
+  FeedNominalFullPackEnergy(*pack_, 3700, 2180);
+  pack_->handle_incoming_can_frame(Frame392Mux1(1000));
+  pack_->handle_incoming_can_frame(SocUi(590));
+  pack_->update_values();
+
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 43600u);
+  EXPECT_EQ(datalayer.battery.status.soh_pptt, 7400);  // 74.0 / 100.0
+}
+
+// Without a plausible nominal full energy the total falls back to the capacity when new, then the GTW setting, and the
+// remaining energy to SOC x that total. A nominal full energy gone for 30 s is the same as never received.
+TEST_F(TeslaBatteryTest, TotalCapacityFallsBackWithoutANominalFullEnergy) {
+  user_selected_tesla_GTW_packEnergy = 1;
+  pack_->setup();
+  pack_->handle_incoming_can_frame(Frame392Mux1(821));
+  pack_->handle_incoming_can_frame(SocUi(590));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);  // capacity when new
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 48439u);
+
+  delete pack_;
+  pack_ = new TeslaBattery();
+  pack_->setup();
+  pack_->handle_incoming_can_frame(SocUi(590));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);  // GTW setting
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 43660u);
+
+  FeedNominalFullPackEnergy(*pack_, 3700, 2180);
+  pack_->handle_incoming_can_frame(Frame392Mux1(821));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);  // nominal full
+  FeedNominalFullPackEnergy(*pack_, 1000);                      // 20 kWh, below 38 kWh: not plausible
+  for (int second = 0; second < 29; second++) {
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u) << second;  // held
+  }
+  pack_->update_values();                                       // 30 s
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);  // capacity when new again
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 48439u);
+}
+
+// With the 5-82 % SOC window the scaled remaining energy is below the real one (the window starts above empty) and it
+// is the scaled total x the scaled SOC, which is what an inverter that derives its SOC from the two energies sees.
+TEST_F(TeslaBatteryTest, ScaledRemainingCapacityOfAnAgedPackIsBelowTheRealRemainingCapacity) {
+  user_selected_tesla_GTW_packEnergy = 1;
+  pack_->setup();
+  FeedNominalFullPackEnergy(*pack_, 3700, 2180);
+  pack_->handle_incoming_can_frame(Frame392Mux1(821));
+  pack_->handle_incoming_can_frame(SocUi(590));
+  pack_->update_values();
+
+  datalayer.system.info.configured_batteries = 1;
+  datalayer.battery_settings.soc_scaling_active = true;
+  datalayer.battery_settings.min_percentage = 500;
+  datalayer.battery_settings.max_percentage = 8200;
+  scale_pack_values(datalayer.battery);
+
+  EXPECT_EQ(datalayer.battery.status.reported_soc, 7012);
+  EXPECT_EQ(datalayer.battery.info.reported_total_capacity_Wh, 56980u);  // 74.0 kWh x 77 %
+  EXPECT_EQ(datalayer.battery.status.reported_remaining_capacity_Wh, 39954u);
+  EXPECT_LE(datalayer.battery.status.reported_remaining_capacity_Wh, datalayer.battery.status.remaining_capacity_Wh);
+  EXPECT_NEAR(datalayer.battery.status.reported_remaining_capacity_Wh * 10000.0 /
+                  datalayer.battery.info.reported_total_capacity_Wh,
+              datalayer.battery.status.reported_soc, 1.0);
+  datalayer.battery_settings.soc_scaling_active = false;
 }
 
 // The calculated values always have the two capacity rows: the capacity when new the pack reports (N/A without one, not
@@ -1354,7 +1446,7 @@ TEST_F(TeslaBatteryTest, DetailPageShowsAGenuineZeroAsZero) {
 }
 
 // The remaining capacity is the pack's nominal energy remaining (49.34 kWh, 2467 counts of 0.02 kWh) when plausible,
-// not SOC x nominal full energy (80 % of 61.1 kWh = 48.88 kWh). The total capacity does not change.
+// not SOC x nominal full energy (80 % of 61.1 kWh = 48.88 kWh). The total capacity is the nominal full energy.
 TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedFormat) {
   user_selected_tesla_GTW_packEnergy = 1;
   pack_->setup();
@@ -1363,7 +1455,7 @@ TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedF
   pack_->handle_incoming_can_frame(SocUi(800));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 49340u);
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 82100u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61100u);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 7442);
 }
 
