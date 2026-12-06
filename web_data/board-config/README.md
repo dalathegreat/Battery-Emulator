@@ -8,6 +8,12 @@ Files here are plain JSON, validated against `board-config-schema-1.json`. Point
 editor at that schema (the `$schema` key at the top of each file already does this in
 VS Code) to get completion and typo checking while editing.
 
+Each release copies these files to the web installer, as `configs/<release>/unified_esp32s3/`
+of BE-Web-Installer, which offers them with that release's Unified images: each file with
+the image built for the flash size its `board.flash_mb` gives, such as
+`BE_<release>_UnifiedESP32-S3_16M.factory.bin` for 16 MB, and a file without it with every
+size.
+
 ## Loading
 
 The active configuration lives on the filesystem partition as `/board.json`. The
