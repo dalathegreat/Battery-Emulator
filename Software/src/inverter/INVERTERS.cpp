@@ -93,6 +93,9 @@ bool inverter_type_uses_rs485(InverterProtocolType type) {
     case InverterProtocolType::BydModbus:
     case InverterProtocolType::Kostal:
     case InverterProtocolType::PylonLV485:
+#ifndef SMALL_FLASH_DEVICE
+    case InverterProtocolType::GivEnergyLV485:
+#endif
       return true;
     default:
       return false;
@@ -104,6 +107,10 @@ static_assert(std::is_base_of<Rs485InverterProtocol, KostalInverterProtocol>::va
               "inverter_type_uses_rs485() lists Kostal, which no longer derives from Rs485InverterProtocol");
 static_assert(std::is_base_of<Rs485InverterProtocol, PylonLV485InverterProtocol>::value,
               "inverter_type_uses_rs485() lists PylonLV485, which no longer derives from Rs485InverterProtocol");
+#ifndef SMALL_FLASH_DEVICE
+static_assert(std::is_base_of<Rs485InverterProtocol, GivEnergyLvRs485Inverter>::value,
+              "inverter_type_uses_rs485() lists GivEnergyLV485, which no longer derives from Rs485InverterProtocol");
+#endif
 
 extern const char* name_for_inverter_type(InverterProtocolType type) {
   switch (type) {
