@@ -203,7 +203,8 @@ String hardware_processor(const String& var) {
 
   content += "<div class='row'>";
 
-  content += "<div class='card'><h3>Upload a configuration</h3>";
+  // The help button points to the ready-made files in the wiki.
+  content += "<div class='card'><h3 data-h=hwupload>Upload a configuration</h3>";
   content +=
       "<form method='POST' action='/hardware/upload' enctype='multipart/form-data'>"
       "<input type='file' name='config' accept='.json,application/json' required "

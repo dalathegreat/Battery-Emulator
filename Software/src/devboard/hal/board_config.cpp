@@ -192,35 +192,41 @@ int pin_of(JsonObjectConst gpio, const char* key) {
   return gpio[key] | -1;
 }
 
-// Renders whatever pins a port names, whatever its type. Generic on purpose: a
-// hand-written formatter per type is one more place for a port to go missing.
-std::string describe_gpio(JsonObjectConst gpio) {
+// Renders whatever pins a port names, whatever its type, after the id a bus
+// port gives its bus and before the id of the bus a device names, so the page
+// shows which devices sit on which bus whether they are enabled or not.
+// Generic on purpose: a hand-written formatter per type is one more place for a
+// port to go missing.
+std::string describe_port(JsonObjectConst port) {
+  const char* id = port["id"] | "";
+  const char* bus = port["bus"] | "";
   std::vector<std::pair<std::string, int>> pins;
-  for (JsonPairConst kv : gpio) {
+  for (JsonPairConst kv : port["gpio"].as<JsonObjectConst>()) {
     int pin = kv.value() | -1;
     if (pin >= 0) {
       pins.push_back({kv.key().c_str(), pin});
     }
   }
-  if (pins.empty()) {
-    return "no pins";
-  }
-  // A port with one pin has nothing to distinguish it from, so its role name
-  // carries no information - it is just "pin" on every such port. Roles are
-  // only worth the space once there is more than one to tell apart.
-  if (pins.size() == 1) {
+  // A port with one pin and nothing else to show has nothing to distinguish it
+  // from, so its role name carries no information - it is just "pin" on every
+  // such port. Roles are only worth the space once there is more to tell apart.
+  if (pins.size() == 1 && !*id && !*bus) {
     return "GPIO" + std::to_string(pins[0].second);
   }
   std::string s;
-  for (const auto& [role, pin] : pins) {
-    if (!s.empty()) {
-      s += ", ";
-    }
-    s += role;
-    s += " GPIO";
-    s += std::to_string(pin);
+  auto add = [&s](const std::string& part) {
+    s += (s.empty() ? "" : ", ") + part;
+  };
+  if (*id) {
+    add(std::string("id: ") + id);
   }
-  return s;
+  for (const auto& [role, pin] : pins) {
+    add(role + " GPIO" + std::to_string(pin));
+  }
+  if (*bus) {
+    add(std::string("bus id: ") + bus);
+  }
+  return s.empty() ? "no pins" : s;
 }
 
 // Reads an input port's "pull" key into the pinMode() that applies it, so the
@@ -452,7 +458,6 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
     m.sdi = b->pins[1];
     m.sdo = b->pins[2];
     can_on[b->controller] = user.name;
-    cfg.rows[user.row].pins += ", on " + b->name;
   }
   for (const BusUser& user : users) {
     if (user.kind == BusUser::Kind::Can) {
@@ -475,12 +480,10 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       cfg.sd_sclk = b->pins[0];
       cfg.sd_mosi = b->pins[1];
       cfg.sd_miso = b->pins[2];
-      cfg.rows[user.row].pins = "cs GPIO" + std::to_string(cfg.sd_cs) + ", on " + b->name;
     } else {
       *user.sda = b->pins[0];
       *user.scl = b->pins[1];
       *user.hz = b->hz;
-      cfg.rows[user.row].pins = "on " + b->name;
     }
   }
 }
@@ -550,7 +553,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
     bool enabled = port["enabled"] | false;
     JsonObjectConst gpio = port["gpio"];
 
-    cfg.rows.push_back({type, name, describe_gpio(gpio), PortStatus::Inactive});
+    cfg.rows.push_back({type, name, describe_port(port), PortStatus::Inactive});
 
     if (!enabled) {
       continue;  // described but not claimed, so its pins are free for others
