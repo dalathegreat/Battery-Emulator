@@ -223,7 +223,7 @@ void RelionBattery::transmit_can(unsigned long currentMillis) {
 
     // Standalone the pack closes without waiting for the inverter, as before; on an inter-unit node it
     // follows the controller's permission and the join check for pack 2/3
-    const bool node_permission = (datalayer.system.status.node_mode != NODE_BATTERY) || pack_may_close_contactors();
+    const bool node_permission = !running_as_node() || pack_may_close_contactors();
     contactors_commanded_closed =
         (datalayer.system.status.system_status != FAULT) && own_join_gate(allows_contactor_closing) && node_permission;
 

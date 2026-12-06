@@ -217,6 +217,10 @@ class Battery {
      check to pack_may_close_contactors(). Pack 1 and a null pointer pass through as before. */
   bool own_join_gate(const bool* allowed) const;
 
+  // True when this emulator runs as an inter-unit battery node (never on small-flash builds, which have no
+  // inter-unit support)
+  static bool running_as_node();
+
   /* For drivers that close the pack's own contactors over CAN: publish this pack's contactor state
      (PACK_CONTACTORS_OPEN, PACK_CONTACTORS_CLOSED or PACK_CONTACTORS_CLOSING). Pack 1 owns the system
      contactors_engaged, pack 2/3 its own contactors_battery2/3_engaged. A pack whose battery CAN has

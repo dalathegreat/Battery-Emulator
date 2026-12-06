@@ -18,7 +18,7 @@ bool Battery::pack_may_close_contactors() const {
   if (!status.inverter_allows_contactor_closing) {
     return false;
   }
-  if (battery_index == 1 || status.node_mode != NODE_BATTERY) {
+  if (battery_index == 1 || !running_as_node()) {
     return true;  // Standalone: pack 2/3 follow the inverter as before
   }
   // Inter-unit node: pack 2/3 join only once pack 1 is closed and the voltages match, like GPIO contactor
@@ -32,11 +32,19 @@ bool Battery::pack_may_close_contactors() const {
          (status.battery3_allowed_contactor_closing && pack1_closed);
 }
 
+bool Battery::running_as_node() {
+#ifndef SMALL_FLASH_DEVICE
+  return datalayer.system.status.node_mode == NODE_BATTERY;
+#else
+  return false;
+#endif
+}
+
 bool Battery::own_join_gate(const bool* allowed) const {
   if (allowed == nullptr) {
     return true;
   }
-  if (battery_index != 1 && datalayer.system.status.node_mode == NODE_BATTERY) {
+  if (battery_index != 1 && running_as_node()) {
     return true;  // pack_may_close_contactors() does the join check on a node
   }
   return *allowed;
