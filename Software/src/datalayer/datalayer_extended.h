@@ -910,6 +910,7 @@ class DataLayerExtended {
   // Entries with non-zero default values should go here.
   DATALAYER_INFO_BYDATTO3 bydAtto3;
   DATALAYER_INFO_BYDATTO3 bydAtto3_2;
+  DATALAYER_INFO_BYDATTO3 bydAtto3_3;
   DATALAYER_INFO_RIVIAN rivian;
   DATALAYER_INFO_VOLVO_POLESTAR VolvoPolestar;
   DATALAYER_INFO_GEELY_SEA GeelySEA;
@@ -933,6 +934,7 @@ class DataLayerExtended {
     };
     initBydAtto3(bydAtto3);
     initBydAtto3(bydAtto3_2);
+    initBydAtto3(bydAtto3_3);
   }
 };
 
