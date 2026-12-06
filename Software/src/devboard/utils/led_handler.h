@@ -4,6 +4,9 @@
 #include <soc/gpio_num.h>
 #include "../../devboard/utils/types.h"
 #include "../../lib/adafruit-Adafruit_NeoPixel/Adafruit_NeoPixel.h"
+#ifdef HW_UNIFIED_S3
+#include "../hal/board_config.h"
+#endif
 
 static const uint32_t LED_COLOR_WHITE = 0xFFFFFF;  // R=G=B=255
 
@@ -21,7 +24,13 @@ class LED {
         num_leds(numLeds) {}
 
   LED(led_mode_enum mode, gpio_num_t pin, uint8_t maxBrightness, uint8_t numLeds = 1)
-      : pixels(pin, numLeds), max_brightness(maxBrightness), brightness(maxBrightness), mode(mode), num_leds(numLeds) {}
+      : pixels(pin, numLeds), max_brightness(maxBrightness), brightness(maxBrightness), mode(mode), num_leds(numLeds) {
+#ifdef HW_UNIFIED_S3
+    // Which way round red and green go is a property of the LED fitted, so the
+    // board config says it, and the LED modes stay the same on every board.
+    pixels.setColorOrder(board_config.led_grb ? GRB : RGB);
+#endif
+  }
 
   void exe(void);
 
