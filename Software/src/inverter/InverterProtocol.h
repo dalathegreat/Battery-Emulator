@@ -32,8 +32,9 @@ enum class InverterProtocolType {
 #ifndef SMALL_FLASH_DEVICE
   //As of 2027, all new protocols are feature gated from the small flash devices
   DeyeBOS = 26,
+  GivEnergyLV485 = 27,
 #endif
-  InterUnitNode = 27,  // This node acts as a battery Node in a multi-unit setup
+  InterUnitNode = 28,  // This node acts as a battery Node in a multi-unit setup
   Highest
 };
 
