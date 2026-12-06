@@ -1296,6 +1296,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("INVACCREB") ? "checked" : "";
   }
 
+#ifndef SMALL_FLASH_DEVICE
+  if (var == "GIVSERIAL") {
+    return settings.getString("GIVSERIAL");
+  }
+#endif  // SMALL_FLASH_DEVICE
+
   if (var == "INVWDT") {
     // Not editable: the value comes from the inverter (register 402) and is only kept in NVM so it
     // survives a reboot. "(default)" marks the value we start from when no inverter has changed it.
@@ -1324,6 +1330,10 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "LEAFAUTOOFS") {
     return settings.getBool("LEAFAUTOOFS", true) ? "checked" : "";
+  }
+
+  if (var == "VOLVOINSPECT") {
+    return settings.getBool("VOLVOINSPECT") ? "checked" : "";
   }
 
   if (var == "DIGITALHVIL") {
@@ -1684,6 +1694,20 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #define BMWI3_SOCHAVR_SETTING_HTML ""
 #endif  // SMALL_FLASH_DEVICE
 
+#ifndef SMALL_FLASH_DEVICE
+// GivEnergy LV battery serial, left out on small flash devices together with the protocol
+#define GIVENERGY_LV_SETTING_HTML \
+  R"rawliteral(
+        <div class="if-givenergy">
+        <label>GivEnergy, battery serial: </label>
+        <input type='text' name='GIVSERIAL' value="%GIVSERIAL%" pattern="[A-Za-z0-9]{10}"
+        placeholder="EM2026G001" />
+        </div>
+)rawliteral"
+#else
+#define GIVENERGY_LV_SETTING_HTML ""
+#endif  // SMALL_FLASH_DEVICE
+
 #define SYSLOG_SETTING_HTML \
   R"rawliteral(
         <label>General logging to syslog server: </label>
@@ -1957,6 +1981,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: contents;
     }
 
+    form .if-volvo-spa { display: none; }
+    form[data-battery="35"] .if-volvo-spa, form[data-battery="36"] .if-volvo-spa {
+      display: contents;
+    }
+
     form .if-estimated { display: none; } /* Integrations with manually set charge/discharge power */
     form[data-battery="3"] .if-estimated, 
     form[data-battery="4"] .if-estimated, 
@@ -2053,6 +2082,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     form .if-bydmodbus { display: none; }
     form[data-inverter="3"] .if-bydmodbus {
+      display: contents;
+    }
+
+    form .if-invreboot { display: none; }
+    form[data-inverter="3"] .if-invreboot,
+    form[data-inverter="27"] .if-invreboot {
+      display: contents;
+    }
+
+    form .if-givenergy { display: none; }
+    form[data-inverter="27"] .if-givenergy {
       display: contents;
     }
 
@@ -2329,6 +2369,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
             <input type='checkbox' name='INTERLOCKREQ' id='interlock' value='on' %INTERLOCKREQ% />
         </div>
 
+        <div class="if-volvo-spa">
+            <label for='VOLVOINSPECT'>Inspection mode (never close contactors, keep DTCs): </label>
+            <input type='checkbox' name='VOLVOINSPECT' id='VOLVOINSPECT' value='on' %VOLVOINSPECT% />
+        </div>
+
         <div class="if-daly">
           <label>Power limit per percent SOC above 80 / below 20 (W/pct): </label>
           <input type='number' name='DALYPWRPCT' value="%DALYPWRPCT%"
@@ -2516,10 +2561,12 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <input type='checkbox' name='DEYEBYD' value='on' %DEYEBYD% />
         </div>
 
-        <div class="if-bydmodbus">
+        <div class="if-invreboot">
         <label>Accept reboot command from inverter: </label>
         <input type='checkbox' name='INVACCREB' value='on' %INVACCREB% />
-
+        </div>
+)rawliteral" GIVENERGY_LV_SETTING_HTML R"rawliteral(
+        <div class="if-bydmodbus">
         <label>Fronius Primo, 450V maxvoltage cap: </label>
         <input type='checkbox' name='PRIMOGEN24' value='on' %PRIMOGEN24% />
 
