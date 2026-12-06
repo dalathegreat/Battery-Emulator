@@ -3,6 +3,13 @@
 #include "../communication/can/BATTERY-NODE-CAN.h"
 #endif
 
+//As of 2027, all new protocols are feature gated from the small flash devices
+//Add new integrations here
+#ifndef SMALL_FLASH_DEVICE
+#include "DEYE-BOS-CAN.h"
+#endif
+
+//Do not add new integrations below
 #include "AFORE-CAN.h"
 #include "BYD-CAN.h"
 #include "BYD-MODBUS.h"
@@ -66,7 +73,6 @@ uint16_t charge_taper_floor_W =
 uint32_t inverter_modbus_watchdog_timeout_s = MODBUS_INV_WATCHDOG_DEFAULT_S;
 bool inverter_modbus_watchdog_changed = false;
 bool user_selected_accept_inverter_reboot = false;
-uint64_t inverter_modbus_utc_epoch_s = 0;
 
 std::vector<InverterProtocolType> supported_inverter_protocols() {
   std::vector<InverterProtocolType> types;
@@ -82,6 +88,13 @@ extern const char* name_for_inverter_type(InverterProtocolType type) {
   switch (type) {
     case InverterProtocolType::None:
       return "None";
+
+      //As of 2027, all new protocols are feature gated from the small flash devices
+#ifndef SMALL_FLASH_DEVICE
+    //Add new integrations here:
+    case InverterProtocolType::DeyeBOS:
+      return DeyeBOSInverter::Name;
+#endif
 
     case InverterProtocolType::AforeCan:
       return AforeCanInverter::Name;
@@ -184,6 +197,15 @@ bool setup_inverter() {
   }
 
   switch (user_selected_inverter_protocol) {
+
+    //As of 2027, all new protocols are feature gated from the small flash devices
+#ifndef SMALL_FLASH_DEVICE
+    //Add new integrations here:
+    case InverterProtocolType::DeyeBOS:
+      inverter = new DeyeBOSInverter();
+      break;
+#endif
+
     case InverterProtocolType::AforeCan:
       inverter = new AforeCanInverter();
       break;

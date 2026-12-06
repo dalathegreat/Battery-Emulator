@@ -120,24 +120,24 @@ void BydCanInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
     case 0x091:
       inverterStartedUp = true;
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      inverter_voltage = ((rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1]) * 0.1;
-      inverter_current = (int16_t)((rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
-      inverter_temperature = ((rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5]) * 0.1;
+      inverter_voltage_dV = ((rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1]);
+      inverter_current_dA = (int16_t)((rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
+      inverter_temperature_dC = ((rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5]);
       if (useAsShunt) {
         datalayer.shunt.available = true;
         datalayer.shunt.precharging = false;
         datalayer.shunt.contactors_engaged = true;
-        datalayer.shunt.measured_voltage_dV = inverter_voltage;
-        datalayer.shunt.measured_voltage_mV = inverter_voltage * 100;
-        datalayer.shunt.measured_outvoltage_mV = inverter_voltage * 100;
-        datalayer.shunt.measured_amperage_dA = inverter_current / 10;
-        datalayer.shunt.measured_amperage_mA = inverter_current * 10;
+        datalayer.shunt.measured_voltage_dV = inverter_voltage_dV;
+        datalayer.shunt.measured_voltage_mV = inverter_voltage_dV * 100;
+        datalayer.shunt.measured_outvoltage_mV = inverter_voltage_dV * 100;
+        datalayer.shunt.measured_amperage_dA = -inverter_current_dA;
+        datalayer.shunt.measured_amperage_mA = -inverter_current_dA * 100;
       }
       break;
     case 0x0D1:
       inverterStartedUp = true;
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      inverter_SOC = ((rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1]) * 0.1;
+      inverter_SOC = ((rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1]) / 10;
       break;
     case 0x111:
       inverterStartedUp = true;

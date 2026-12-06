@@ -27,6 +27,7 @@
 #include "ECMP-BATTERY.h"
 #include "ECMP-V2-BATTERY.h"
 #include "ENNOID-BMS.h"
+#include "FISKER-OCEAN-BATTERY.h"
 #include "FORD-MACH-E-BATTERY.h"
 #include "FOXESS-BATTERY.h"
 #include "GEELY-GEOMETRY-C-BATTERY.h"
@@ -133,6 +134,8 @@ const char* name_for_battery_type(BatteryType type) {
       return CmpSmartCarBattery::Name;
     case BatteryType::EnnoidBMS:
       return EnnoidBms::Name;
+    case BatteryType::FiskerOcean:
+      return FiskerOceanBattery::Name;
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::InterUnitController:
       return "Inter-Unit Controller";
@@ -308,6 +311,8 @@ Battery* create_battery(BatteryType type) {
       return new CmpSmartCarBattery();
     case BatteryType::EnnoidBMS:
       return new EnnoidBms();
+    case BatteryType::FiskerOcean:
+      return new FiskerOceanBattery();
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::InterUnitController:
       return new InterUnitControllerBattery();
@@ -692,6 +697,8 @@ uint8_t user_selected_LEAF_chg_sta_rq[3] = {0, 0, 0};
 bool user_selected_LEAF_auto_current_offset = true;
 /* User-selected Tesla settings */
 bool user_selected_tesla_digital_HVIL = false;
+/* User-selected Volvo SPA settings: inspection mode never closes the contactors and keeps the stored DTCs */
+bool user_selected_volvo_inspection_mode = false;
 #ifndef SMALL_FLASH_DEVICE
 uint8_t user_selected_bmw_i3_soc_havrla = 0;             // 0=disable, 1=auto, 2=enable
 uint8_t user_selected_bmw_i3_charge_ramp_shift_mV = 0;   // moves the cell voltage charge ramp up (mV)

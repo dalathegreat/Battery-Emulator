@@ -65,7 +65,8 @@ enum class BatteryType {
   StellantisProOne = 58,
   BYDBatteryBoxPremium = 59,
   StellantisEcmpV2 = 60,
-  InterUnitController = 61,  // This node acts as Controller in a multi-unit setup
+  FiskerOcean = 61,
+  InterUnitController = 62,  // This node acts as Controller in a multi-unit setup
   Highest
 };
 
