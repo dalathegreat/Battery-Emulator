@@ -1547,7 +1547,8 @@ static String installation_status_text(const char* status) {
    A pack card in a multi-battery setup carries only that pack: real SOC and capacity with no
    scaling, since the SOC window is a system-wide setting that only the inverter ever sees, and
    the power limits its own BMS asked for rather than the ones the system settled on. */
-static void render_battery_card(String& content, const String& style, const BatteryCardView& v, uint8_t pack_index) {
+static void render_battery_card(String& content, const String& style, const BatteryCardView& v, uint8_t pack_index,
+                                Battery* battery_driver) {
   const bool multi = (datalayer.system.info.configured_batteries > 1);
   const bool system_card = (pack_index == 0) || !multi;
   const bool scaled = system_card && datalayer.battery_settings.soc_scaling_active;
@@ -1665,6 +1666,9 @@ static void render_battery_card(String& content, const String& style, const Batt
     }
     content += "<h4>Temperature min/max: " + String(v.temperature_min_dC / 10.0f, 1) + " &deg;C / " +
                String(v.temperature_max_dC / 10.0f, 1) + " &deg;C</h4>";
+    if (battery_driver) {
+      content += battery_driver->get_main_status_extra_html();
+    }
   }
 
   if ((pack_index == 1) && battery && battery->supports_real_BMS_status()) {
@@ -1905,18 +1909,18 @@ static bool render_live(CheckedHtml& content) {
         render_battery_card(
             content,
             "background-color: " + emulator_status_color() + " padding: 10px; margin-bottom: 4px; border-radius: 50px;",
-            view, 0);
+            view, 0, nullptr);
 
         content += "<div style='display: flex; width: 100%; gap: 4px;'>";
         const String pack_style = "flex: 1; background-color: " + system_status_color() +
                                   " padding: 10px; margin-bottom: 10px; border-radius: 50px;";
         fill_card_view(view, datalayer.battery);
-        render_battery_card(content, pack_style, view, 1);
+        render_battery_card(content, pack_style, view, 1, battery);
         fill_card_view(view, datalayer.battery2);
-        render_battery_card(content, pack_style, view, 2);
+        render_battery_card(content, pack_style, view, 2, battery2);
         if (battery3) {
           fill_card_view(view, datalayer.battery3);
-          render_battery_card(content, pack_style, view, 3);
+          render_battery_card(content, pack_style, view, 3, battery3);
         }
         content += "</div>";
       } else {
@@ -1927,7 +1931,7 @@ static bool render_live(CheckedHtml& content) {
         render_battery_card(content,
                             "background-color: " + emulator_status_color() +
                                 " padding: 10px; margin-bottom: 10px; border-radius: 50px;",
-                            view, 1);
+                            view, 1, battery);
       }
     }
     // Block for Contactor status and component request status
