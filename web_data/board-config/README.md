@@ -48,8 +48,8 @@ gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describi
 different wirings of the same board share the name and differ in the pin layout. Below
 that the page lists every port type the firmware supports. First come the ports the file
 describes, in file order, with the pins each one claims, as `sck: IO12` (or just `IO5`
-for a single pin) - followed by `id: spi_1` on a bus port, and by `bus id: spi_1` on a
-device that sits on that bus - and what became of it:
+for a port whose only pin is `pin`) - followed by `id: spi_1` on a bus port, and by
+`bus id: spi_1` on a device that sits on that bus - and what became of it:
 
 - **active** - enabled and applied;
 - **not enabled** - described in the file but not claimed, so its pins stay free;
@@ -230,6 +230,9 @@ the offending pin. Two severities:
 - **warning** - logged, and the port is enabled anyway.
 
 Setting `"strict": true` at the top level promotes every warning to an error.
+
+A port that leaves out a pin its type requires - one the schema lists as required - is
+rejected with an error such as `wup1 is required`.
 
 ### ESP32-S3 pin rules
 

@@ -192,6 +192,55 @@ int pin_of(JsonObjectConst gpio, const char* key) {
   return gpio[key] | -1;
 }
 
+// The pins each port type cannot work without: the ones board-config-schema-1.json
+// requires in its gpio object. The two must list the same.
+struct RequiredPins {
+  const char* type;
+  const char* pins[5];
+};
+const RequiredPins kRequiredPins[] = {
+    {"statusled", {"pin"}},
+    {"i2c", {"sda", "scl"}},
+    {"contactor_control", {"positive", "negative", "precharge"}},
+    {"contactor_second_battery", {"pin"}},
+    {"contactor_third_battery", {"pin"}},
+    {"bms_power", {"pin"}},
+    {"precharge_control", {"hia4v1", "inverter_disconnect"}},
+    {"sma_enable", {"pin"}},
+    {"nativecan", {"tx", "rx"}},
+    {"spi", {"sck", "mosi", "miso"}},
+    {"mcp2515", {"cs", "int"}},
+    {"mcp2518fd", {"cs", "int"}},
+    {"rs485", {"tx", "rx"}},
+    {"e_stop", {"pin"}},
+    {"longpress_reset", {"pin"}},
+    {"battery_wakeup", {"wup1"}},
+    {"chademo", {"pin2", "pin4", "pin7", "pin10", "lock"}},
+    {"current_sensor_adc", {"pin"}},
+    {"sdcard", {"cs"}},
+};
+
+// The finding for the required pins a port leaves out, such as "tx and rx are
+// required"; empty when it gives them all.
+std::string missing_pins(const char* type, JsonObjectConst gpio) {
+  std::vector<const char*> missing;
+  for (const auto& required : kRequiredPins) {
+    if (strcmp(required.type, type) == 0) {
+      for (const char* pin : required.pins) {
+        if (pin && pin_of(gpio, pin) < 0) {
+          missing.push_back(pin);
+        }
+      }
+    }
+  }
+  std::string s;
+  for (size_t i = 0; i < missing.size(); i++) {
+    s += i == 0 ? "" : (i + 1 == missing.size() ? " and " : ", ");
+    s += missing[i];
+  }
+  return missing.empty() ? s : s + (missing.size() == 1 ? " is required" : " are required");
+}
+
 // Renders whatever pins a port names, whatever its type, as "role: IOn", then
 // the id a bus port gives its bus or the id of the bus a device names, so the
 // page shows which devices sit on which bus whether they are enabled or not.
@@ -207,10 +256,10 @@ std::string describe_port(JsonObjectConst port) {
       pins.push_back({kv.key().c_str(), pin});
     }
   }
-  // A port with one pin and nothing else to show has nothing to distinguish it
-  // from, so its role name carries no information - it is just "pin" on every
-  // such port. Roles are only worth the space once there is more to tell apart.
-  if (pins.size() == 1 && !*id && !*bus) {
+  // A port whose only pin is called "pin" says nothing more with the role name.
+  // Any other role is kept, so a port that gives one of several pins, such as
+  // wup2 of battery_wakeup, still says which.
+  if (pins.size() == 1 && pins[0].first == "pin" && !*id && !*bus) {
     return "IO" + std::to_string(pins[0].second);
   }
   std::string s;
@@ -581,6 +630,14 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
     v.begin_port(type);
 
+    // A port without a pin its type cannot work without is rejected, rather than
+    // left active with nothing behind it. The branches below still check the
+    // pins it does give, so every finding about the port shows at once.
+    std::string missing = missing_pins(type, gpio);
+    if (!missing.empty()) {
+      v.error(name, missing);
+    }
+
     // The dispatch below leaves every rejected port through a bare return, so
     // whether it was applied is the lambda's result rather than something each
     // branch has to remember to record. A type added here also goes into
@@ -614,9 +671,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         bus.row = cfg.rows.size() - 1;
         bus.pins[0] = v.take(name, "sda", pin_of(gpio, "sda"), PinRole::Bus);
         bus.pins[1] = v.take(name, "scl", pin_of(gpio, "scl"), PinRole::Bus);
-        if (!v.port_failed() && (bus.pins[0] == GPIO_NUM_NC || bus.pins[1] == GPIO_NUM_NC)) {
-          v.error(name, "sda and scl are required");
-        }
         if (v.port_failed())
           return false;
         // The ESP32-S3 runs I2C at up to 800 kHz; the default is the fast-mode
@@ -759,10 +813,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         bus.pins[0] = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
         bus.pins[1] = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
         bus.pins[2] = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
-        if (!v.port_failed() &&
-            (bus.pins[0] == GPIO_NUM_NC || bus.pins[1] == GPIO_NUM_NC || bus.pins[2] == GPIO_NUM_NC)) {
-          v.error(name, "sck, mosi and miso are required");
-        }
         if (v.port_failed())
           return false;
         buses.push_back(bus);
@@ -780,10 +830,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         m.rst = v.take(name, "rst", pin_of(gpio, "rst"), PinRole::Output);
         if (v.port_failed())
           return false;
-        if (m.cs == GPIO_NUM_NC || m.intr == GPIO_NUM_NC) {
-          issues.push_back({ConfigIssueLevel::Error, name, "cs and int are required"});
-          return false;
-        }
         m.enabled = true;
         m.name = name;
         m.freq = port["freq_hz"] | 0;
@@ -811,10 +857,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         m.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
         if (v.port_failed())
           return false;
-        if (m.cs == GPIO_NUM_NC || m.intr == GPIO_NUM_NC) {
-          issues.push_back({ConfigIssueLevel::Error, name, "cs and int are required"});
-          return false;
-        }
         m.enabled = true;
         m.name = name;
         m.freq = port["freq_hz"] | 0;
@@ -904,9 +946,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           return false;
         }
         gpio_num_t cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
-        if (!v.port_failed() && cs == GPIO_NUM_NC) {
-          v.error(name, "cs is required");
-        }
         if (v.port_failed())
           return false;
         cfg.sd_cs = cs;
