@@ -763,10 +763,8 @@ void MgGen1Battery::transmit_can(unsigned long currentMillis) {
     // Open contactors if inverter requests it, or we haven't identified the
     // battery yet, or we don't have a recent pack/cell voltage reading, or if
     // we're a secondary battery and haven't been given permission to close yet.
-    // pack_may_close_contactors(): the inverter allows it, and pack 2 also waits for pack 1 to be closed
     const bool should_open_contactors = !pack_may_close_contactors() || !identified_battery || voltageValidTime == 0 ||
-                                        cellVoltageValidTime == 0 ||
-                                        (allowed_contactor_closing != nullptr && !*allowed_contactor_closing);
+                                        cellVoltageValidTime == 0 || !own_join_gate(allowed_contactor_closing);
 
     bool send_8a = true;
     if (must_open_contactors || (should_open_contactors && currentMillis > STARTUP_GRACE_PERIOD_MS)) {

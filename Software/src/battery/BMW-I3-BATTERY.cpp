@@ -1119,10 +1119,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
       } else if (startup_counter_contactor < 160) {
         startup_counter_contactor++;
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open during startup
-      } else if (contactor_closing_allowed && !(*contactor_closing_allowed)) {
-        BMW_10B.data.u8[1] = 0x00;               // Keep contactors open - master (primary battery) not ready
-      } else if (pack_may_close_contactors()) {  // pack 2 also waits for pack 1 to be closed
-        BMW_10B.data.u8[1] = 0x10;               // Close contactors
+      } else if (!own_join_gate(contactor_closing_allowed)) {
+        BMW_10B.data.u8[1] = 0x00;  // Keep contactors open - master (primary battery) not ready
+      } else if (pack_may_close_contactors()) {
+        BMW_10B.data.u8[1] = 0x10;  // Close contactors
       } else {
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open
       }

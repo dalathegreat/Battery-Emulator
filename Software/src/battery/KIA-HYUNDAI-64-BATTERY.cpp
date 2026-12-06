@@ -222,8 +222,7 @@ void KiaHyundai64Battery::transmit_can(unsigned long currentMillis) {
   // (0x5A3 bit and UDS group 1), so report the commanded state, like Relion LV (not used for
   // dc_bus_live).
   const bool contactors_commanded_closed = startedUp && (datalayer.system.status.system_status != FAULT) &&
-                                           (contactor_closing_allowed == nullptr || *contactor_closing_allowed) &&
-                                           pack_may_close_contactors();  // pack 2: also pack 1 closed
+                                           own_join_gate(contactor_closing_allowed) && pack_may_close_contactors();
   report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
 
   if (!startedUp || (datalayer.system.status.system_status == FAULT)) {

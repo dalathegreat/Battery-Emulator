@@ -221,9 +221,11 @@ void RelionBattery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis500ms >= INTERVAL_500_MS) {
     previousMillis500ms = currentMillis;
 
-    // pack_may_close_contactors(): pack 2/3 also wait for pack 1 to be closed
+    // Standalone the pack closes without waiting for the inverter, as before; on an inter-unit node it
+    // follows the controller's permission and the join check for pack 2/3
+    const bool node_permission = (datalayer.system.status.node_mode != NODE_BATTERY) || pack_may_close_contactors();
     contactors_commanded_closed =
-        (datalayer.system.status.system_status != FAULT) && *allows_contactor_closing && pack_may_close_contactors();
+        (datalayer.system.status.system_status != FAULT) && own_join_gate(allows_contactor_closing) && node_permission;
 
     if (contactors_commanded_closed) {
       RELION_CONTACTOR_MESSAGE.data.u8[0] = 0x01;  // Close contactors

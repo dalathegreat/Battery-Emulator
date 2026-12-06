@@ -41,8 +41,28 @@ TEST_F(PackContactorStateTest, Pack1FollowsTheInverterPermission) {
   EXPECT_FALSE(pack1.pack_may_close_contactors());
 }
 
-// Test: Pack 2 and 3 also wait for the parallel-battery voltage match, and never close without the inverter
-TEST_F(PackContactorStateTest, ExtraPacksWaitForTheVoltageMatch) {
+// Test: On a standalone emulator pack 2 and 3 follow only the inverter, as before inter-unit support (drivers
+// with their own voltage gate keep it, see own_join_gate)
+TEST_F(PackContactorStateTest, StandaloneExtraPacksFollowOnlyTheInverter) {
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  datalayer.system.status.contactors_engaged = 0;  // pack 1 open
+  datalayer.system.status.battery2_allowed_contactor_closing = false;
+  datalayer.system.status.battery3_allowed_contactor_closing = false;
+  for (auto mode : {NODE_STANDALONE, NODE_CONTROLLER}) {
+    datalayer.system.status.node_mode = mode;
+    EXPECT_TRUE(pack2.pack_may_close_contactors()) << "mode " << (int)mode;
+    EXPECT_TRUE(pack3.pack_may_close_contactors()) << "mode " << (int)mode;
+  }
+
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  EXPECT_FALSE(pack2.pack_may_close_contactors());
+  EXPECT_FALSE(pack3.pack_may_close_contactors());
+}
+
+// Test: On a node, pack 2 and 3 also wait for the parallel-battery voltage match, and never close without
+// the controller
+TEST_F(PackContactorStateTest, NodeExtraPacksWaitForTheVoltageMatch) {
+  datalayer.system.status.node_mode = NODE_BATTERY;
   datalayer.system.status.inverter_allows_contactor_closing = true;
   datalayer.system.status.contactors_engaged = 1;  // pack 1 closed
   datalayer.system.status.battery2_allowed_contactor_closing = false;
@@ -60,9 +80,10 @@ TEST_F(PackContactorStateTest, ExtraPacksWaitForTheVoltageMatch) {
   EXPECT_FALSE(pack3.pack_may_close_contactors());
 }
 
-// Test: Pack 2 and 3 join only once pack 1 reports closed, as GPIO contactor control does, even with a
-// voltage match (else a node could sit on the shared bus with pack 2 while reporting pack 1 open)
-TEST_F(PackContactorStateTest, ExtraPacksWaitForPack1ToClose) {
+// Test: On a node, pack 2 and 3 join only once pack 1 reports closed, as GPIO contactor control does, even
+// with a voltage match (else the node could sit on the shared bus with pack 2 while reporting pack 1 open)
+TEST_F(PackContactorStateTest, NodeExtraPacksWaitForPack1ToClose) {
+  datalayer.system.status.node_mode = NODE_BATTERY;
   datalayer.system.status.inverter_allows_contactor_closing = true;
   datalayer.system.status.battery2_allowed_contactor_closing = true;
   datalayer.system.status.battery3_allowed_contactor_closing = true;
@@ -78,9 +99,33 @@ TEST_F(PackContactorStateTest, ExtraPacksWaitForPack1ToClose) {
   EXPECT_TRUE(pack3.pack_may_close_contactors());
 }
 
+// Test: On a node, a pack 2/3 that is closed stays allowed when the voltages drift apart or pack 1 drops,
+// so contactors are not cycled; only the controller's permission opens it
+TEST_F(PackContactorStateTest, NodeExtraPackStaysClosedOnceJoined) {
+  datalayer.system.status.node_mode = NODE_BATTERY;
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  datalayer.system.status.contactors_engaged = 0;
+  datalayer.system.status.battery2_allowed_contactor_closing = false;
+  datalayer.system.status.battery3_allowed_contactor_closing = false;
+  pack2.report_pack_contactor_state(Battery::PACK_CONTACTORS_CLOSED, false);
+  pack3.report_pack_contactor_state(Battery::PACK_CONTACTORS_CLOSED, false);
+  EXPECT_TRUE(pack2.pack_may_close_contactors());
+  EXPECT_TRUE(pack3.pack_may_close_contactors());
+
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  EXPECT_FALSE(pack2.pack_may_close_contactors());
+  EXPECT_FALSE(pack3.pack_may_close_contactors());
+
+  // Once open, it has to join again
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  pack2.report_pack_contactor_state(Battery::PACK_CONTACTORS_OPEN, false);
+  EXPECT_FALSE(pack2.pack_may_close_contactors());
+}
+
 // Test: With GPIO contactor control for an extra pack, its relay does the joining, so the pack's own
-// contactors only follow the inverter
+// contactors only follow the controller
 TEST_F(PackContactorStateTest, GpioControlledExtraPackSkipsTheVoltageMatch) {
+  datalayer.system.status.node_mode = NODE_BATTERY;
   datalayer.system.status.inverter_allows_contactor_closing = true;
   datalayer.system.status.battery2_allowed_contactor_closing = false;
   datalayer.system.status.battery3_allowed_contactor_closing = false;
@@ -89,6 +134,23 @@ TEST_F(PackContactorStateTest, GpioControlledExtraPackSkipsTheVoltageMatch) {
 
   EXPECT_TRUE(pack2.pack_may_close_contactors());
   EXPECT_TRUE(pack3.pack_may_close_contactors());
+}
+
+// Test: A driver's own voltage gate for pack 2/3 is kept on a standalone emulator and left to
+// pack_may_close_contactors() on a node; pack 1 and a missing gate pass through unchanged
+TEST_F(PackContactorStateTest, OwnJoinGateOnlyStandsAsideOnANode) {
+  bool closed = false;
+  bool allowed = true;
+  EXPECT_TRUE(pack1.own_join_gate(nullptr));
+  EXPECT_TRUE(pack2.own_join_gate(nullptr));
+  for (auto mode : {NODE_STANDALONE, NODE_CONTROLLER, NODE_BATTERY}) {
+    datalayer.system.status.node_mode = mode;
+    EXPECT_FALSE(pack1.own_join_gate(&closed)) << "mode " << (int)mode;
+    EXPECT_TRUE(pack1.own_join_gate(&allowed)) << "mode " << (int)mode;
+    EXPECT_TRUE(pack2.own_join_gate(&allowed)) << "mode " << (int)mode;
+    EXPECT_EQ(pack2.own_join_gate(&closed), mode == NODE_BATTERY) << "mode " << (int)mode;
+    EXPECT_EQ(pack3.own_join_gate(&closed), mode == NODE_BATTERY) << "mode " << (int)mode;
+  }
 }
 
 // Test: Pack 1 publishes the system contactor state and the DC bus, only CLOSED makes the bus live

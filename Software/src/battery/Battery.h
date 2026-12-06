@@ -201,13 +201,21 @@ class Battery {
      setup_battery() and passed to set_event() as the third argument. */
   uint8_t battery_index = 1;
 
-  /* For drivers that close the pack's own contactors over CAN. True while this pack may close:
-     the inverter (or, on an inter-unit node, the controller) allows it, and pack 2/3 has also been
-     let in by the parallel-battery voltage check (battery2/3_allowed_contactor_closing) and pack 1
-     reports its contactors closed, the same order GPIO contactor control uses. Both are skipped when
-     GPIO contactor control switches that pack, as the relay then joins it. Fault and equipment-stop
-     handling stay in the driver. */
+  /* For drivers that close the pack's own contactors over CAN. True while this pack may close: the
+     inverter (or, on an inter-unit node, the controller) allows it. Fault and equipment-stop handling
+     stay in the driver.
+     On an inter-unit node, pack 2/3 must also join first: pack 1 reports closed and the parallel-battery
+     voltage check lets it in (battery2/3_allowed_contactor_closing), the order GPIO contactor control
+     uses. Once the pack reports closed it stays allowed while the controller allows it, so drifting
+     voltages do not cycle contactors that dislike opening. On a standalone emulator pack 2/3 follow the
+     inverter as before (drivers with their own voltage gate keep it, see own_join_gate()). Skipped when
+     GPIO contactor control switches the pack, as the relay then joins it. */
   bool pack_may_close_contactors() const;
+
+  /* For drivers that already hold pack 2/3 open on their own copy of battery2/3_allowed_contactor_closing
+     (allowed): unchanged on a standalone emulator, while on an inter-unit node pack 2/3 leave the join
+     check to pack_may_close_contactors(). Pack 1 and a null pointer pass through as before. */
+  bool own_join_gate(const bool* allowed) const;
 
   /* For drivers that close the pack's own contactors over CAN: publish this pack's contactor state
      (PACK_CONTACTORS_OPEN, PACK_CONTACTORS_CLOSED or PACK_CONTACTORS_CLOSING). Pack 1 owns the system
