@@ -266,8 +266,17 @@ void BydAttoBattery::
   // Pack-internal contactors: DC bus is live once the pack confirms the main contactor
   // closed (same 0x344 bit7 feedback used to gate power above). Guarded so the GPIO
   // contactor state machine stays authoritative when enabled.
+  // Also report the contactor state (1 = closed, 3 = precharging, 0 = open) so an inter-unit node
+  // can confirm to the controller that this pack has joined the DC bus.
   if (!contactor_control_enabled) {
     datalayer.system.status.dc_bus_live = (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) != 0;
+    if (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) {
+      datalayer.system.status.contactors_engaged = 1;
+    } else if (contactor_feedback & BMS_FEEDBACK_PRECHARGING) {
+      datalayer.system.status.contactors_engaged = 3;
+    } else {
+      datalayer.system.status.contactors_engaged = 0;
+    }
   }
 
   datalayer_battery->status.total_discharged_battery_Wh = BMS_total_discharged_kwh * 1000;
