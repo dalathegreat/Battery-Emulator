@@ -41,8 +41,9 @@ and clearing settings alone would leave the board configured.
 gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describing
 different wirings of the same board share the name and differ in the pin layout. Below
 that the page lists every port type the firmware supports. First come the ports the file
-describes, in file order, with the pins each one claims - after `id: spi_1` on a bus
-port, before `bus id: spi_1` on a device that sits on that bus - and what became of it:
+describes, in file order, with the pins each one claims, as `sck: IO12` (or just `IO5`
+for a single pin) - followed by `id: spi_1` on a bus port, and by `bus id: spi_1` on a
+device that sits on that bus - and what became of it:
 
 - **active** - enabled and applied;
 - **not enabled** - described in the file but not claimed, so its pins stay free;

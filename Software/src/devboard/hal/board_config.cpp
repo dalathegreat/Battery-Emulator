@@ -192,9 +192,9 @@ int pin_of(JsonObjectConst gpio, const char* key) {
   return gpio[key] | -1;
 }
 
-// Renders whatever pins a port names, whatever its type, after the id a bus
-// port gives its bus and before the id of the bus a device names, so the page
-// shows which devices sit on which bus whether they are enabled or not.
+// Renders whatever pins a port names, whatever its type, as "role: IOn", then
+// the id a bus port gives its bus or the id of the bus a device names, so the
+// page shows which devices sit on which bus whether they are enabled or not.
 // Generic on purpose: a hand-written formatter per type is one more place for a
 // port to go missing.
 std::string describe_port(JsonObjectConst port) {
@@ -211,17 +211,17 @@ std::string describe_port(JsonObjectConst port) {
   // from, so its role name carries no information - it is just "pin" on every
   // such port. Roles are only worth the space once there is more to tell apart.
   if (pins.size() == 1 && !*id && !*bus) {
-    return "GPIO" + std::to_string(pins[0].second);
+    return "IO" + std::to_string(pins[0].second);
   }
   std::string s;
   auto add = [&s](const std::string& part) {
     s += (s.empty() ? "" : ", ") + part;
   };
+  for (const auto& [role, pin] : pins) {
+    add(role + ": IO" + std::to_string(pin));
+  }
   if (*id) {
     add(std::string("id: ") + id);
-  }
-  for (const auto& [role, pin] : pins) {
-    add(role + " GPIO" + std::to_string(pin));
   }
   if (*bus) {
     add(std::string("bus id: ") + bus);
@@ -416,7 +416,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       bus.sck = b.pins[0];
       bus.mosi = b.pins[1];
       bus.miso = b.pins[2];
-      cfg.rows[b.row].pins += std::string(" (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
+      cfg.rows[b.row].pins += std::string(", (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
     } else if (!b.spi && ++i2c_ports > 2) {
       reject(b.row, b.name, "the ESP32-S3 has two I2C controllers, both taken by other i2c ports");
       b.usable = false;
