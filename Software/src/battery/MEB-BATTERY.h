@@ -32,6 +32,8 @@ class MebBattery : public CanBattery, public IsoTp {
   virtual void update_values();
   virtual void transmit_can(unsigned long currentMillis);
   bool supports_real_BMS_status() { return true; }
+  // Requests HV only while pack_may_close_contactors() holds and reports the BMS_mode HV state
+  bool reports_contactor_state() { return true; }
   bool supports_insulation_resistance() { return true; }
   bool supports_charged_energy() { return true; }
   bool supports_reset_DTC() { return true; }

@@ -103,12 +103,9 @@ void RelionBattery::update_values() {
 
   datalayer_battery->status.cell_min_voltage_mV = min_cell_voltage;
 
-  // The pack gives no known contactor feedback, so report the state we last commanded. Only the primary
-  // battery owns the system contactor status, and GPIO contactor control stays authoritative when enabled.
-  if (datalayer_battery == &datalayer.battery && !contactor_control_enabled) {
-    datalayer.system.status.contactors_engaged = contactors_commanded_closed ? 1 : 0;
-    datalayer.system.status.dc_bus_live = contactors_commanded_closed;
-  }
+  // The pack gives no known contactor feedback, so report the state we last commanded, for this pack
+  // (not used for dc_bus_live).
+  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
 }
 
 void RelionBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
@@ -224,8 +221,11 @@ void RelionBattery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis500ms >= INTERVAL_500_MS) {
     previousMillis500ms = currentMillis;
 
-    contactors_commanded_closed = (datalayer.system.status.system_status != FAULT) && *allows_contactor_closing &&
-                                  datalayer.system.status.inverter_allows_contactor_closing;
+    // Standalone the pack closes without waiting for the inverter, as before; on an inter-unit node it
+    // follows the controller's permission and the join check for pack 2/3
+    const bool node_permission = !running_as_node() || pack_may_close_contactors();
+    contactors_commanded_closed =
+        (datalayer.system.status.system_status != FAULT) && own_join_gate(allows_contactor_closing) && node_permission;
 
     if (contactors_commanded_closed) {
       RELION_CONTACTOR_MESSAGE.data.u8[0] = 0x01;  // Close contactors

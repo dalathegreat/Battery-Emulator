@@ -28,6 +28,9 @@ class KiaHyundai64Battery : public UdsCanBattery {
   virtual void update_values();
   virtual void transmit_can(unsigned long currentMillis);
   static constexpr const char* Name = "Kia/Hyundai 64/40kWh battery";
+  // Sends the close frames only while the inverter allows it (pack 2 also on the voltage match). No
+  // trusted contactor feedback, so the reported state is the commanded one (see transmit_can)
+  bool reports_contactor_state() { return true; }
 
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "kia_hyundai64_dtc.json"; }
