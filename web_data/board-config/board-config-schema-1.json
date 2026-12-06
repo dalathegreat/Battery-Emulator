@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/dalathegreat/Battery-Emulator/raw/refs/heads/main/board-config/board-config-schema-1.json",
   "title": "Battery-Emulator board configuration",
-  "description": "Describes the GPIO wiring of one physical board, so that a single firmware image can run on any board of the same CPU architecture. Uploaded to the device through the web UI and stored on the filesystem partition as /board.json.",
+  "description": "Describes the IO wiring of one physical board, so that a single firmware image can run on any board of the same CPU architecture. Uploaded to the device through the web UI and stored on the filesystem partition as /board.json.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -53,7 +53,7 @@
           "maxLength": 48
         },
         "pin_layout": {
-          "description": "Which wiring of the board the file describes, e.g. \"Triple battery\". Files matching a board-specific firmware read \"Default\", followed by the name of its GPIO option in brackets where it has one, e.g. \"Default (WUP1 / WUP2)\". Shown after the name, as in \"Waveshare ESP32-S3-RS485-CAN - Triple battery\".",
+          "description": "Which wiring of the board the file describes, e.g. \"Triple battery\". Files matching a board-specific firmware read \"Default\", followed by the name of its IO option in brackets where it has one, e.g. \"Default (WUP1 / WUP2)\". Shown after the name, as in \"Waveshare ESP32-S3-RS485-CAN - Triple battery\".",
           "type": "string",
           "minLength": 1,
           "maxLength": 64
@@ -91,7 +91,7 @@
       "maxLength": 240
     },
     "pin": {
-      "description": "GPIO number. ESP32-S3 has GPIO0-21 and GPIO26-48; 22-25 do not exist.",
+      "description": "IO number. ESP32-S3 has IO0-21 and IO26-48; 22-25 do not exist.",
       "type": "integer",
       "minimum": 0,
       "maximum": 48
@@ -558,7 +558,7 @@
           "default": false
         },
         "reset_hold": {
-          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (GPIO0-21 on ESP32-S3).",
+          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (IO0-21 on ESP32-S3).",
           "type": "boolean",
           "default": false
         },
@@ -1020,7 +1020,7 @@
     },
     "port_longpress_reset": {
       "title": "Momentary button with tiered long-press actions",
-      "description": "Usually the BOOT button. Without this port, or with no board config loaded at all, the firmware falls back to GPIO0 so the access point can still be started - unless another enabled port uses GPIO0.",
+      "description": "Usually the BOOT button. Without this port, or with no board config loaded at all, the firmware falls back to IO0 so the access point can still be started - unless another enabled port uses IO0.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1157,7 +1157,7 @@
               "$ref": "#/definitions/pin"
             },
             "ct": {
-              "description": "Current transformer analog input. Must be an ADC1 channel (GPIO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
+              "description": "Current transformer analog input. Must be an ADC1 channel (IO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
               "$ref": "#/definitions/pin"
             }
           }
@@ -1196,7 +1196,7 @@
           ],
           "properties": {
             "pin": {
-              "description": "Sensor output. Must be an ADC1 channel (GPIO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
+              "description": "Sensor output. Must be an ADC1 channel (IO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
               "$ref": "#/definitions/pin"
             }
           }

@@ -94,21 +94,21 @@ class Validator {
       return GPIO_NUM_NC;  // absent, which is legitimate for optional pins
     }
     if (!pin_exists(pin)) {
-      error(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " does not exist on the ESP32-S3");
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " does not exist on the ESP32-S3");
       return GPIO_NUM_NC;
     }
     if (pin_is_flash(pin)) {
-      error(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " is wired to the SPI flash");
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is wired to the SPI flash");
       return GPIO_NUM_NC;
     }
     if (pin_is_usb(pin)) {
-      error(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " is the USB Serial/JTAG port");
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is the USB Serial/JTAG port");
       return GPIO_NUM_NC;
     }
 
     auto claimed = claims_.find(pin);
     if (claimed != claims_.end()) {
-      error(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " is already used by " + claimed->second);
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is already used by " + claimed->second);
       return GPIO_NUM_NC;
     }
     claims_[pin] = port + " " + role_name;
@@ -125,7 +125,7 @@ class Validator {
         // and it is what this pin is for.
         if (role == PinRole::Input && type_ != "longpress_reset") {
           error(port, std::string(role_name) +
-                          ": GPIO0 selects download mode when held low at reset, so it cannot read an "
+                          ": IO0 selects download mode when held low at reset, so it cannot read an "
                           "external signal. Only the boot button belongs here.");
         }
       } else if (pin == 3) {
@@ -134,19 +134,19 @@ class Validator {
         // unless EFUSE_STRAP_JTAG_SEL has been burned.
         if (role == PinRole::Input) {
           warn(port,
-               std::string(role_name) + ": GPIO3 straps the JTAG source; equipment driving it at reset can change it");
+               std::string(role_name) + ": IO3 straps the JTAG source; equipment driving it at reset can change it");
         }
       } else if (role == PinRole::Input) {
-        warn(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " straps the " + strap +
+        warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + " straps the " + strap +
                        "; equipment driving it high at reset changes how the chip boots");
       } else {
-        warn(port, std::string(role_name) + ": GPIO" + std::to_string(pin) + " straps the " + strap +
+        warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + " straps the " + strap +
                        "; its level at reset decides how the chip boots");
       }
     }
 
     if (pin_is_uart0(pin)) {
-      warn(port, std::string(role_name) + ": GPIO" + std::to_string(pin) +
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) +
                      " is UART0, so ROM bootloader output appears here after every reset");
     }
 
@@ -416,7 +416,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       bus.sck = b.pins[0];
       bus.mosi = b.pins[1];
       bus.miso = b.pins[2];
-      cfg.rows[b.row].pins += std::string(", (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
+      cfg.rows[b.row].pins += std::string(" (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
     } else if (!b.spi && ++i2c_ports > 2) {
       reject(b.row, b.name, "the ESP32-S3 has two I2C controllers, both taken by other i2c ports");
       b.usable = false;
@@ -694,7 +694,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
           // Reported as a warning for that reason - failing the whole port here would
           // take BMS power away over a feature the board can simply do without.
           issues.push_back({ConfigIssueLevel::Warning, name,
-                            "reset_hold needs an RTC-capable pin (GPIO0-21), so the latch is dropped"});
+                            "reset_hold needs an RTC-capable pin (IO0-21), so the latch is dropped"});
           hold = false;
         }
         if (v.port_failed())
@@ -876,7 +876,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         gpio_num_t lock = v.take(name, "lock", pin_of(gpio, "lock"), PinRole::Output);
         gpio_num_t ct = v.take(name, "ct", pin_of(gpio, "ct"), PinRole::Input);
         if (ct != GPIO_NUM_NC && !pin_is_adc1(ct)) {
-          v.error(name, "ct must be on ADC1 (GPIO1-10); ADC2 is unusable while Wi-Fi is up");
+          v.error(name, "ct must be on ADC1 (IO1-10); ADC2 is unusable while Wi-Fi is up");
         }
         if (v.port_failed())
           return false;
@@ -890,7 +890,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
       } else if (strcmp(type, "current_sensor_adc") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
         if (pin != GPIO_NUM_NC && !pin_is_adc1(pin)) {
-          v.error(name, "pin must be on ADC1 (GPIO1-10); ADC2 is unusable while Wi-Fi is up");
+          v.error(name, "pin must be on ADC1 (IO1-10); ADC2 is unusable while Wi-Fi is up");
         }
         if (v.port_failed())
           return false;

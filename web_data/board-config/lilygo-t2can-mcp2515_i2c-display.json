@@ -17,7 +17,7 @@
       "led_count": 1,
       "max_brightness": 40,
       "color_order": "rgb",
-      "notes": "GPIO35 is only free because this firmware leaves PSRAM uninitialised. Set color_order to grb if the LED shows red when all is well (WS2812D-F5).",
+      "notes": "IO35 is only free because this firmware leaves PSRAM uninitialised. Set color_order to grb if the LED shows red when all is well (WS2812D-F5).",
       "gpio": {
         "pin": 35
       }
@@ -67,7 +67,7 @@
       "id": "spi_addon",
       "name": "SPI (add-on header)",
       "enabled": true,
-      "notes": "Bottom header, for the CAN FD add-on. GPIO37 is free because PSRAM is left uninitialised.",
+      "notes": "Bottom header, for the CAN FD add-on. IO37 is free because PSRAM is left uninitialised.",
       "gpio": {
         "sck": 38,
         "mosi": 42,
@@ -91,7 +91,7 @@
       "name": "RS485 add-on",
       "enabled": true,
       "de_active_high": true,
-      "notes": "GPIO43/44 are the UART0 pins, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
+      "notes": "IO43/44 are the UART0 pins, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
       "gpio": {
         "tx": 43,
         "rx": 44
@@ -158,7 +158,7 @@
       "type": "precharge_control",
       "name": "HIA4V1 precharge control",
       "enabled": false,
-      "notes": "Shares GPIO18 and 14 with battery wake-up when that sits on the bottom header; enable at most one of the two.",
+      "notes": "Shares IO18 and 14 with battery wake-up when that sits on the bottom header; enable at most one of the two.",
       "gpio": {
         "hia4v1": 18,
         "inverter_disconnect": 14
@@ -168,7 +168,7 @@
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
       "enabled": true,
-      "notes": "Input from the inverter on GPIO46, a boot-mode strapping pin with an internal pull-down. An inverter holding it high while the emulator resets changes the boot mode, and high here with the BOOT button held is an invalid combination.",
+      "notes": "Input from the inverter on IO46, a boot-mode strapping pin with an internal pull-down. An inverter holding it high while the emulator resets changes the boot mode, and high here with the BOOT button held is an invalid combination.",
       "gpio": {
         "pin": 46
       }
@@ -178,7 +178,7 @@
       "id": "i2c_top",
       "name": "I2C (top connector)",
       "enabled": true,
-      "notes": "Shared by the display and the precharge DAC; enable it with them. Needs GPIO1 and 2, which the I2C Display layout frees for it.",
+      "notes": "Shared by the display and the precharge DAC; enable it with them. Needs IO1 and 2, which the I2C Display layout frees for it.",
       "freq_hz": 400000,
       "gpio": {
         "sda": 1,

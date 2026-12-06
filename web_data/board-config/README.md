@@ -1,6 +1,6 @@
 # Board configuration
 
-A board config file describes the GPIO wiring of one physical board. It lets a single
+A board config file describes the IO wiring of one physical board. It lets a single
 firmware image run on any board of the same CPU architecture, so there is one
 ESP32-S3 build rather than one build per board.
 
@@ -15,7 +15,7 @@ partition is the one labelled `spiffs` in the existing 16 MB partition table, so
 nothing about the flash layout changes, but LittleFS is what is put in it.
 
 There is no configuration compiled into the firmware. A freshly flashed board comes up
-in **minimal mode**: Wi-Fi, the web server and the BOOT button on GPIO0, and nothing
+in **minimal mode**: Wi-Fi, the web server and the BOOT button on IO0, and nothing
 else. The main page shows one card and a short row of buttons, and the settings page
 offers only the network and web interface sections. Uploading a configuration and
 rebooting unlocks the rest.
@@ -113,8 +113,8 @@ carries no CAN controller (see Buses below). Without an `sdcard` port the SD set
 stay hidden.
 
 `precharge_dac` is the MCP4725 that sets the vehicle-side precharge voltage for the
-Chargebyte CCS battery. Main puts it on GPIO13 and GPIO19, the Stark CMR's pins; on the
-ESP32-S3 GPIO19 is the USB port, so the unified image only drives the DAC on the I2C
+Chargebyte CCS battery. Main puts it on IO13 and IO19, the Stark CMR's pins; on the
+ESP32-S3 IO19 is the USB port, so the unified image only drives the DAC on the I2C
 bus this port names, and without one the battery runs with the precharge voltage
 uncontrolled.
 
@@ -241,9 +241,9 @@ driven.
 | 33-37 | Free only because PSRAM is left uninitialised | none |
 
 Strapping misuse warns rather than refusing, because shipping hardware does it: the
-BECom drives precharge from GPIO45. That works because the module has the VDD_SPI
+BECom drives precharge from IO45. That works because the module has the VDD_SPI
 eFuse burned, but it is a module property the firmware cannot verify, so it says so
-and carries on. GPIO0 is the exception and is a hard error, because a board that will
+and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
 
 ## Files
@@ -263,8 +263,8 @@ not leave download mode cannot be recovered through the web UI.
 | `lilygo-t2can-mcp2518fd_estop-bms-power.json` | LilyGo T-2CAN with an MCP2518FD | `Default (E-Stop / BMS Power)` |
 
 A file whose pin layout starts with `Default` describes its board as the board-specific
-firmware does: the same pins, CAN controllers and interfaces. Where that firmware has a
-GPIO option setting - *Configurable port* on the T-2CAN, *GPIO 1/2 function* on the
+firmware does: the same pins, CAN controllers and interfaces. Where that firmware has an
+IO option setting - *Configurable port* on the T-2CAN, *GPIO 1/2 function* on the
 Waveshare ESP32-S3-RS485-CAN - there is a file for each choice, named after it in
 brackets. A board moving over from that firmware by OTA works as before once the file
 matching its setting is uploaded, with the settings it already had. Where the
