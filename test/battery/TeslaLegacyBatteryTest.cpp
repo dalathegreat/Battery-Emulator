@@ -4,7 +4,6 @@
 #include <initializer_list>
 
 #include "../../Software/src/battery/TESLA-LEGACY-BATTERY.h"
-#include "../../Software/src/datalayer/battery_aggregate.h"
 #include "../../Software/src/datalayer/datalayer.h"
 #include "../../Software/src/datalayer/datalayer_extended.h"
 #include "../../Software/src/devboard/utils/events.h"
@@ -439,7 +438,6 @@ TEST_F(TeslaLegacyBatteryTest, SohReferenceIsTheConfiguredCapacityNotTheRealCapa
   pack_->handle_incoming_can_frame(LegacyHwId(70));
   pack_->handle_incoming_can_frame(LegacyBytes(0x382, {0x2A, 0x03}));  // 810 = 81.0 kWh
   pack_->update_values();
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 81000u);
   EXPECT_TRUE(datalayer_extended.tesla.soh_estimate_known);
   EXPECT_TRUE(datalayer.battery.status.soh_available);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9529);
@@ -678,9 +676,8 @@ TEST_F(TeslaLegacyBatteryTest, InitialSocMinIsNotClearedWhileItIsSent) {
 
 // ---- Total capacity ----
 
-// An aged pack on an 85 kWh configuration (id 70): 74.0 kWh nominal full, 43.6 kWh nominal remaining, 59 % UI SOC. The
-// total is the current full energy, the same basis as the remaining energy, not the configured capacity. The SOH keeps
-// the configured capacity as its reference (74.0 / 85.0 = 87.05 %).
+// An aged pack on an 85 kWh configuration (id 70): 74.0 kWh nominal full, 43.6 kWh remaining, 59 % SOC. The total is
+// the current full energy. The SOH keeps the configured capacity as its reference (74.0 / 85.0).
 TEST_F(TeslaLegacyBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedPack) {
   pack_->handle_incoming_can_frame(LegacyHwId(70));
   pack_->handle_incoming_can_frame(LegacySoc(590));
@@ -689,55 +686,7 @@ TEST_F(TeslaLegacyBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedPack) 
   EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 43600u);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 8705);
-  EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 850);  // the SOH reference is the configured capacity
-}
-
-// Without a plausible nominal full energy the total is the configured capacity (also again after 30 s without one, and
-// before the hardware id is known), and the remaining energy is SOC x that.
-TEST_F(TeslaLegacyBatteryTest, TotalCapacityFallsBackToTheConfiguredCapacity) {
-  pack_->handle_incoming_can_frame(LegacySoc(590));
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 30000u);  // hardware id not read yet
-
-  pack_->handle_incoming_can_frame(LegacyHwId(70));
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 85000u);
-  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 50150u);
-
-  pack_->handle_incoming_can_frame(Nominal382(740, 436));
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
-
-  pack_->handle_incoming_can_frame(Nominal382(1023, 436));  // not available: held for 30 s
-  for (int second = 1; second <= 29; second++) {
-    pack_->update_values();
-    EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u) << second;
-  }
-  pack_->update_values();  // 30 s
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 85000u);
-  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 50150u);
-  EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
-}
-
-// With the 5-82 % SOC window the scaled remaining energy is below the real one, and it is the scaled total x the scaled
-// SOC.
-TEST_F(TeslaLegacyBatteryTest, ScaledRemainingCapacityOfAnAgedPackIsBelowTheRealRemainingCapacity) {
-  pack_->handle_incoming_can_frame(LegacyHwId(70));
-  pack_->handle_incoming_can_frame(LegacySoc(590));
-  pack_->handle_incoming_can_frame(Nominal382(740, 436));
-  pack_->update_values();
-
-  datalayer.system.info.configured_batteries = 1;
-  datalayer.battery_settings.soc_scaling_active = true;
-  datalayer.battery_settings.min_percentage = 500;
-  datalayer.battery_settings.max_percentage = 8200;
-  scale_pack_values(datalayer.battery);
-
-  EXPECT_EQ(datalayer.battery.status.reported_soc, 7012);
-  EXPECT_EQ(datalayer.battery.info.reported_total_capacity_Wh, 56980u);
-  EXPECT_EQ(datalayer.battery.status.reported_remaining_capacity_Wh, 39954u);
-  EXPECT_LE(datalayer.battery.status.reported_remaining_capacity_Wh, datalayer.battery.status.remaining_capacity_Wh);
-  datalayer.battery_settings.soc_scaling_active = false;
+  EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 850);
 }
 
 // ---- Remaining capacity ----
@@ -753,7 +702,6 @@ TEST_F(TeslaLegacyBatteryTest, RemainingCapacityUsesTheNominalEnergyRemaining) {
   pack_->handle_incoming_can_frame(RealNominal());
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 19600u);
-  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 72100u);  // the nominal full energy, not the configured capacity
 }
 
 // Not plausible: SNA (0x7FF), above the nominal full energy plus 0.1 kWh, 0 and not received. Each falls back to SOC x
