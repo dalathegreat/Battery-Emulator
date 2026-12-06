@@ -104,8 +104,8 @@ void RelionBattery::update_values() {
   datalayer_battery->status.cell_min_voltage_mV = min_cell_voltage;
 
   // The pack gives no known contactor feedback, so report the state we last commanded, for this pack
-  // (pack 1 also sets the DC bus live).
-  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, true);
+  // (not used for dc_bus_live).
+  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
 }
 
 void RelionBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
