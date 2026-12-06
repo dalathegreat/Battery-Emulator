@@ -40,13 +40,17 @@ and clearing settings alone would leave the board configured.
 `/hardware` is headed by the board's `name`, followed by its `pin_layout` when the file
 gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describing
 different wirings of the same board share the name and differ in the pin layout. Below
-that the page lists every port the file describes, in file order, with the pins each one
-claims and what became of it:
+that the page lists every port type the firmware supports. First come the ports the file
+describes, in file order, with the pins each one claims and what became of it:
 
 - **active** - enabled and applied;
 - **not enabled** - described in the file but not claimed, so its pins stay free;
 - **invalid** - enabled but rejected, so nothing was applied. The reason is in the
   findings below the table.
+
+Then come the port types the file does not mention, by type alone, as **not configured**;
+without a file, in minimal mode, that is all of them. The help button next to **Ports**,
+above the table, links to the port reference in the wiki.
 
 Below that come the validation findings, each prefixed `Error:` or `Warning:`, and a
 **Backup hardware configuration** card listing every file on the partition with a

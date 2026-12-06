@@ -580,7 +580,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
     // The dispatch below leaves every rejected port through a bare return, so
     // whether it was applied is the lambda's result rather than something each
-    // branch has to remember to record.
+    // branch has to remember to record. A type added here also goes into
+    // known_port_types(), so the hardware page lists it.
     bool applied = [&]() -> bool {
       if (strcmp(type, "statusled") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
@@ -936,6 +937,31 @@ const char* name_for_port_status(PortStatus status) {
     default:
       return "not enabled";
   }
+}
+
+const std::vector<const char*>& known_port_types() {
+  static const std::vector<const char*> types = {"statusled",
+                                                 "i2c",
+                                                 "display_ssd1306",
+                                                 "precharge_dac",
+                                                 "contactor_control",
+                                                 "contactor_second_battery",
+                                                 "contactor_third_battery",
+                                                 "bms_power",
+                                                 "precharge_control",
+                                                 "sma_enable",
+                                                 "nativecan",
+                                                 "spi",
+                                                 "mcp2515",
+                                                 "mcp2518fd",
+                                                 "rs485",
+                                                 "e_stop",
+                                                 "longpress_reset",
+                                                 "battery_wakeup",
+                                                 "chademo",
+                                                 "current_sensor_adc",
+                                                 "sdcard"};
+  return types;
 }
 
 const char* BoardConfig::name_for_interface(comm_interface iface) const {

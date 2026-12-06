@@ -36,6 +36,11 @@ enum class PortStatus : uint8_t {
 
 const char* name_for_port_status(PortStatus status);
 
+// Every port type this firmware understands, in the order the port reference in
+// the wiki describes them. The hardware page lists the ones a file does not
+// mention as not configured.
+const std::vector<const char*>& known_port_types();
+
 // One row of the hardware page: every port the file describes, in file order,
 // whatever became of it. Built while parsing so the page is a faithful view of
 // the file rather than a hand-written list that can miss a port type.

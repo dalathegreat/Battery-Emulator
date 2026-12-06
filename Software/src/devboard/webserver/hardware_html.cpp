@@ -13,7 +13,7 @@
 #include "html_escape.h"
 #include "index_html.h"
 
-const char hardware_html[] = INDEX_HTML_HEADER COMMON_JAVASCRIPT "%X%" INDEX_HTML_FOOTER;
+const char hardware_html[] = INDEX_HTML_HEADER HELP_SCRIPT COMMON_JAVASCRIPT "%X%" INDEX_HTML_FOOTER;
 
 namespace {
 
@@ -80,8 +80,12 @@ String hardware_processor(const String& var) {
   // Pins are the column that runs long; let it break mid-token rather than
   // widen. The status column is short and reads badly wrapped, so it does not.
   content += "td:nth-child(2){overflow-wrap:anywhere}";
-  content += "th:last-child,td:last-child{padding-right:0;white-space:nowrap;width:5.5em}";
-  content += "@media(max-width:520px){.card{padding:12px 14px}h3{font-size:1.15em;margin:0 0 2px}}";
+  content += "th:last-child,td:last-child{padding-right:0;white-space:nowrap;width:7em}";
+  // On a phone the status column gives the pins what width it can spare, and the
+  // rows of the types the file leaves out (.nc) shrink so "not configured" fits.
+  content +=
+      "@media(max-width:520px){.card{padding:12px 14px}h3{font-size:1.15em;margin:0 0 2px}"
+      "th:last-child,td:last-child{width:5.5em}.nc{font-size:.8em}}";
   // stretch is the flex default, but say it: it is what makes the two cards
   // match heights instead of each ending where its own content does. Once they
   // wrap, each card is alone on its line and takes its natural height again.
@@ -92,8 +96,9 @@ String hardware_processor(const String& var) {
       INDEX_HTML_NAV_START "<button onclick=\"location.href='/settings'\">Change settings</button>" INDEX_HTML_NAV_END;
 
   // Active configuration: every port the file describes, in file order, with the
-  // ones it did not enable greyed out. Driven by what the parser recorded, so a
-  // port type can never be missing from this table.
+  // ones it did not enable greyed out, then every other port type the firmware
+  // knows, as not configured. Driven by what the parser recorded and the types
+  // it knows, so a port type can never be missing from this table.
   content += "<div class='card'>";
   if (cfg.valid) {
     content += "<h3 style='margin-bottom:2px'>" + html_escape(cfg.title().c_str()) + "</h3>";
@@ -103,46 +108,62 @@ String hardware_processor(const String& var) {
     if (!cfg.notes.empty()) {
       content += "<small>" + html_escape(cfg.notes.c_str()) + "</small><br>";
     }
-    const auto users = interface_users();
-    content += "<table>";
-    content += "<tr><th>Port</th><th>Pins</th><th></th></tr>";
-    for (const auto& row : cfg.rows) {
-      if (row.status == PortStatus::Inactive) {
-        content += "<tr class='off'>";
-      } else if (row.status == PortStatus::Invalid) {
-        content += "<tr class='bad'>";
-      } else {
-        content += "<tr>";
-      }
-      content += "<td>";
-      content += html_escape(row.name.c_str());
-      content += "<br><small>";
-      content += html_escape(row.type.c_str());
-      if (row.has_interface && row.status == PortStatus::Active) {
-        String used_by;
-        for (const auto& user : users) {
-          if (user.first == row.interface) {
-            used_by += used_by.length() ? ", " : "";
-            used_by += user.second;
-          }
-        }
-        if (used_by.length()) {
-          content += "<br>Used by " + used_by;
-        }
-      }
-      content += "</small></td><td><small>";
-      content += html_escape(row.pins.c_str());
-      content += "</small></td><td>";
-      content += name_for_port_status(row.status);
-      content += "</td></tr>";
-    }
-    content += "</table>";
   } else {
     content += "<h3>No hardware configuration loaded</h3>";
     content +=
         "<p>The emulator is running with network and web interface only. Upload a board configuration below to "
         "enable the battery, inverter and contactor settings.</p>";
   }
+  // The help button points to the port reference in the wiki.
+  content += "<h4 data-h=hwports style='margin:14px 0 0'>Ports</h4>";
+  const auto users = interface_users();
+  content += "<table>";
+  content += "<tr><th>Port</th><th>Pins</th><th></th></tr>";
+  for (const auto& row : cfg.rows) {
+    if (row.status == PortStatus::Inactive) {
+      content += "<tr class='off'>";
+    } else if (row.status == PortStatus::Invalid) {
+      content += "<tr class='bad'>";
+    } else {
+      content += "<tr>";
+    }
+    content += "<td>";
+    content += html_escape(row.name.c_str());
+    content += "<br><small>";
+    content += html_escape(row.type.c_str());
+    if (row.has_interface && row.status == PortStatus::Active) {
+      String used_by;
+      for (const auto& user : users) {
+        if (user.first == row.interface) {
+          used_by += used_by.length() ? ", " : "";
+          used_by += user.second;
+        }
+      }
+      if (used_by.length()) {
+        content += "<br>Used by " + used_by;
+      }
+    }
+    content += "</small></td><td><small>";
+    content += html_escape(row.pins.c_str());
+    content += "</small></td><td>";
+    content += name_for_port_status(row.status);
+    content += "</td></tr>";
+  }
+  // A port type the file does not mention has no name or pins to show, so its
+  // type may run into the empty pins column. Without a file (minimal mode) that
+  // is every type.
+  for (const char* type : known_port_types()) {
+    bool described = false;
+    for (const auto& row : cfg.rows) {
+      described = described || row.type == type;
+    }
+    if (!described) {
+      content += "<tr class='off nc'><td colspan=2>";
+      content += type;
+      content += "</td><td>not configured</td></tr>";
+    }
+  }
+  content += "</table>";
   content += "</div>";
 
   // ── Validation findings ────────────────────────────────────────────────────
