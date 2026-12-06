@@ -842,7 +842,6 @@
       "required": [
         "type",
         "enabled",
-        "interface",
         "bus",
         "gpio"
       ],
@@ -861,12 +860,13 @@
           "$ref": "#/definitions/notes"
         },
         "interface": {
-          "description": "Which of the two CAN FD slots this device occupies.",
+          "description": "Which of the firmware's two CAN FD interfaces this controller is. The battery, inverter and charger interface settings store the interface, not the port, so they stay with the controller when ports are reordered or disabled.",
           "type": "integer",
           "enum": [
             1,
             2
-          ]
+          ],
+          "default": 1
         },
         "bus": {
           "$ref": "#/definitions/bus_id"
