@@ -404,8 +404,8 @@ void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
         logging.printf("[MG] Battery status changed to %d (%d)\n", rx_frame.data.u8[1], rx_frame.data.u8[0]);
       }
 
-      if (datalayer.system.status.system_status == FAULT) {
-        // If in fault state, don't try resetting things yet as it'll turn the
+      if ((datalayer.system.status.system_status == FAULT) || datalayer.system.info.equipment_stop_active) {
+        // If in fault state or equipment stop active, don't try resetting things yet as it'll turn the
         // BMS off and we'll lose CAN info
       } else if (!datalayer.system.status.inverter_allows_contactor_closing || batteryType == 0) {
         // We haven't requested contactor closing, so we don't care what state
@@ -749,7 +749,8 @@ void MgGen1Battery::transmit_can(unsigned long currentMillis) {
     // We've got the battery type
     const bool identified_battery = batteryType != 0;
     // Open contactors if fault
-    const bool must_open_contactors = datalayer.system.status.system_status == FAULT;
+    const bool must_open_contactors =
+        (datalayer.system.status.system_status == FAULT) || datalayer.system.info.equipment_stop_active;
     // Open contactors if inverter requests it, or we haven't identified the
     // battery yet, or we don't have a recent pack/cell voltage reading, or if
     // we're a secondary battery and haven't been given permission to close yet.
