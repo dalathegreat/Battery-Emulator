@@ -73,6 +73,12 @@ extern const char* name_for_shunt_type(ShuntType type) {
       return "Using inverter values";
 #ifndef SMALL_FLASH_DEVICE
     case ShuntType::CustomClamp:
+#ifdef HW_UNIFIED_S3
+      // Reads the clamp on the CHAdeMO port's ct pin, which the board config may not give.
+      if (esp32hal && esp32hal->CHADEMO_CT_PIN() == GPIO_NUM_NC) {
+        return nullptr;
+      }
+#endif
       return "Custom Clamp";
     case ShuntType::Qnhck2_16:
       return board_has_shunt_adc_pin() ? Qnhck2_16Shunt::Name : nullptr;
