@@ -178,8 +178,6 @@ add_executable(tests
     ../Software/src/battery/THUNDERSTRUCK-BMS.cpp
     ../Software/src/battery/GEELY-SEA-BATTERY.cpp
     ../Software/src/battery/UdsCanBattery.cpp
-    ../Software/src/battery/VINFAST-BATTERY.cpp
-    ../Software/src/battery/VINFAST-UDS.cpp
     ../Software/src/battery/VOLVO-SPA-BATTERY.cpp
     ../Software/src/battery/VOLVO-SPA-HYBRID-BATTERY.cpp
     ../Software/src/inverter/AFORE-CAN.cpp
@@ -189,6 +187,8 @@ add_executable(tests
     ../Software/src/inverter/FERROAMP-CAN.cpp
     ../Software/src/inverter/FOXESS-CAN.cpp
     ../Software/src/inverter/FOXESS-EP-CAN.cpp
+    ../Software/src/inverter/GIVENERGY-LV-FRAMES.cpp
+    ../Software/src/inverter/GIVENERGY-LV-RS485.cpp
     ../Software/src/inverter/GROWATT-HV-CAN.cpp
     ../Software/src/inverter/GROWATT-LV-CAN.cpp
     ../Software/src/inverter/GROWATT-WIT-CAN.cpp

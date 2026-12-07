@@ -1,9 +1,11 @@
 #include "INVERTERS.h"
+#include <type_traits>
 
 //As of 2027, all new protocols are feature gated from the small flash devices
 //Add new integrations here
 #ifndef SMALL_FLASH_DEVICE
 #include "DEYE-BOS-CAN.h"
+#include "GIVENERGY-LV-RS485.h"
 #endif
 
 //Do not add new integrations below
@@ -70,6 +72,9 @@ uint16_t charge_taper_floor_W =
 uint32_t inverter_modbus_watchdog_timeout_s = MODBUS_INV_WATCHDOG_DEFAULT_S;
 bool inverter_modbus_watchdog_changed = false;
 bool user_selected_accept_inverter_reboot = false;
+#ifndef SMALL_FLASH_DEVICE
+std::string user_selected_givenergy_lv_serial;  //Battery serial for GivEnergy LV to report. Empty = the default
+#endif                                          // SMALL_FLASH_DEVICE
 
 std::vector<InverterProtocolType> supported_inverter_protocols() {
   std::vector<InverterProtocolType> types;
@@ -81,6 +86,32 @@ std::vector<InverterProtocolType> supported_inverter_protocols() {
   return types;
 }
 
+bool inverter_type_uses_rs485(InverterProtocolType type) {
+  // Every protocol not listed here is a CanInverterProtocol. Add a new RS485 or
+  // Modbus protocol here, or the settings page will hide the interface it needs.
+  switch (type) {
+    case InverterProtocolType::BydModbus:
+    case InverterProtocolType::Kostal:
+    case InverterProtocolType::PylonLV485:
+#ifndef SMALL_FLASH_DEVICE
+    case InverterProtocolType::GivEnergyLV485:
+#endif
+      return true;
+    default:
+      return false;
+  }
+}
+static_assert(std::is_base_of<ModbusInverterProtocol, BydModbusInverter>::value,
+              "inverter_type_uses_rs485() lists BydModbus, which no longer derives from ModbusInverterProtocol");
+static_assert(std::is_base_of<Rs485InverterProtocol, KostalInverterProtocol>::value,
+              "inverter_type_uses_rs485() lists Kostal, which no longer derives from Rs485InverterProtocol");
+static_assert(std::is_base_of<Rs485InverterProtocol, PylonLV485InverterProtocol>::value,
+              "inverter_type_uses_rs485() lists PylonLV485, which no longer derives from Rs485InverterProtocol");
+#ifndef SMALL_FLASH_DEVICE
+static_assert(std::is_base_of<Rs485InverterProtocol, GivEnergyLvRs485Inverter>::value,
+              "inverter_type_uses_rs485() lists GivEnergyLV485, which no longer derives from Rs485InverterProtocol");
+#endif
+
 extern const char* name_for_inverter_type(InverterProtocolType type) {
   switch (type) {
     case InverterProtocolType::None:
@@ -91,6 +122,9 @@ extern const char* name_for_inverter_type(InverterProtocolType type) {
     //Add new integrations here:
     case InverterProtocolType::DeyeBOS:
       return DeyeBOSInverter::Name;
+
+    case InverterProtocolType::GivEnergyLV485:
+      return GivEnergyLvRs485Inverter::Name;
 #endif
 
     case InverterProtocolType::AforeCan:
@@ -193,6 +227,10 @@ bool setup_inverter() {
     //Add new integrations here:
     case InverterProtocolType::DeyeBOS:
       inverter = new DeyeBOSInverter();
+      break;
+
+    case InverterProtocolType::GivEnergyLV485:
+      inverter = new GivEnergyLvRs485Inverter();
       break;
 #endif
 

@@ -9,6 +9,9 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/mqtt/mqtt.h"
+#ifdef HW_UNIFIED_S3
+#include "../../devboard/hal/board_config.h"
+#endif
 #include "../../devboard/network/hostname.h"
 #include "../../devboard/network/ntp.h"
 #include "../../devboard/utils/logging.h"
@@ -172,6 +175,7 @@ void init_stored_settings() {
     user_selected_LEAF_chg_sta_rq[pack] = request > 2 ? 0 : request;
   }
   user_selected_LEAF_auto_current_offset = settings.getBool("LEAFAUTOOFS", true);
+  user_selected_volvo_inspection_mode = settings.getBool("VOLVOINSPECT", false);
   user_selected_daly_power_per_percent = settings.getUInt("DALYPWRPCT", 50);
   user_selected_daly_power_per_dV = settings.getUInt("DALYPWRDV", 50);
   user_selected_daly_power_per_dV_start = settings.getUInt("DALYDVSTART", 20);
@@ -203,6 +207,9 @@ void init_stored_settings() {
   user_selected_tesla_GTW_packEnergy = settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy);
   user_selected_primo_gen24 = settings.getBool("PRIMOGEN24", false);
   user_selected_accept_inverter_reboot = settings.getBool("INVACCREB", false);
+#ifndef SMALL_FLASH_DEVICE
+  user_selected_givenergy_lv_serial = settings.getString("GIVSERIAL").c_str();
+#endif  // SMALL_FLASH_DEVICE
   // Watchdog period the inverter last told us about, or the default if it never has
   inverter_modbus_watchdog_timeout_s = settings.getUInt("INVWDTMO", MODBUS_INV_WATCHDOG_DEFAULT_S);
 
@@ -286,6 +293,23 @@ void init_stored_settings() {
   precharge_inverter_normally_open_contactor = settings.getBool("NOINVDISC", false);
   precharge_max_precharge_time_before_fault = settings.getUInt("MAXPRETIME", 15000);
   Precharge_max_PWM_Freq = settings.getUInt("MAXPREFREQ", 34000);
+
+#ifdef HW_UNIFIED_S3
+  // The settings page hides a setting the board config gives no port to, and keeps its
+  // saved value for when the port comes back. Until then the value is ignored, rather
+  // than starting a feature that can only fail for want of its pins.
+  if (!board_config.has_equipment_stop()) {
+    equipment_stop_behavior = STOP_BUTTON_BEHAVIOR::NOT_CONNECTED;
+  }
+  contactor_control_enabled = contactor_control_enabled && board_config.has_contactors();
+  contactor_control_enabled_double_battery =
+      contactor_control_enabled_double_battery && board_config.has_second_battery_contactors();
+  contactor_control_enabled_triple_battery =
+      contactor_control_enabled_triple_battery && board_config.has_third_battery_contactors();
+  periodic_bms_reset = periodic_bms_reset && board_config.has_bms_power();
+  remote_bms_reset = remote_bms_reset && board_config.has_bms_power();
+  precharge_control_enabled = precharge_control_enabled && board_config.has_precharge_control();
+#endif
 
   datalayer.system.info.performance_measurement_active = settings.getBool("PERFPROFILE", false);
   datalayer.system.info.CAN_usb_logging_active = settings.getBool("CANLOGUSB", false);

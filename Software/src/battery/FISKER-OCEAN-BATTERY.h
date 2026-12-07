@@ -14,7 +14,9 @@
 //   - 0x6A5  classic CAN, every 1 s (static operating-mode vector)
 // 0x093/0x333 keep the contactors closed; 0x6A5 is the operating-mode vector
 // that takes the BMS out of its inactive mode so it will balance and run its HV
-// housekeeping. Transmission starts only after a Close Contactors request.
+// housekeeping. Transmission starts automatically when the inverter allows
+// contactor closing, no equipment stop is active and the system is not in
+// FAULT; Open Contactors holds it off until Close Contactors is pressed.
 //
 // Measurements (voltage, current, SOC, temperatures and cell voltages) are read
 // from the BMS broadcast frames. DTCs are read and cleared over UDS on
@@ -35,11 +37,12 @@ class FiskerOceanBattery : public UdsCanBattery {
 
   static constexpr const char* Name = "Fisker Ocean 106/113kWh battery";
 
-  // Contactor closing is driven over CAN: Close Contactors starts the wake
-  // traffic, Open Contactors stops it. Buttons are shown on the battery page.
+  // Contactor closing is driven over CAN and starts automatically when allowed.
+  // The battery-page buttons are a manual override: Open Contactors stops the
+  // wake traffic until Close Contactors is pressed.
   bool supports_contactor_close() override { return true; }
-  void request_open_contactors() override { wake_transmit_active = false; }
-  void request_close_contactors() override { wake_transmit_active = true; }
+  void request_open_contactors() override { manual_open_requested = true; }
+  void request_close_contactors() override { manual_open_requested = false; }
 
   // Human-readable names for the DTCs read over UDS.
   const char* get_dtc_json_filename() override { return "fisker_ocean_dtc.json"; }
@@ -58,7 +61,8 @@ class FiskerOceanBattery : public UdsCanBattery {
   // the BMS owns its own contactors, the emulator only has to permit closing.
   bool* allows_contactor_closing;
 
-  bool wake_transmit_active = false;
+  bool manual_open_requested = false;
+  bool wake_traffic_allowed() const;
   unsigned long previousMillis093 = 0;
   unsigned long previousMillis333 = 0;
   unsigned long previousMillis6A5 = 0;
