@@ -115,8 +115,14 @@ void FiskerOceanBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
   }
 }
 
+// Same conditions the other CAN contactor batteries close on (see BYD Atto 3).
+bool FiskerOceanBattery::wake_traffic_allowed() const {
+  return !manual_open_requested && !datalayer.system.info.equipment_stop_active &&
+         datalayer.system.status.inverter_allows_contactor_closing && datalayer.system.status.system_status != FAULT;
+}
+
 void FiskerOceanBattery::transmit_can(unsigned long currentMillis) {
-  if (wake_transmit_active) {
+  if (wake_traffic_allowed()) {
     if (currentMillis - previousMillis093 >= INTERVAL_20_MS) {
       previousMillis093 = currentMillis;
       transmit_ready_frame(&FISKER_READY_093, wake_093_counter, 0xE0, 0xBB);

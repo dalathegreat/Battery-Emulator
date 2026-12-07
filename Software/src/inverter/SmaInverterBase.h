@@ -5,12 +5,21 @@
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/utils/system_clock.h"
+#ifdef HW_UNIFIED_S3
+#include "../devboard/hal/board_config.h"
+#endif
 #include "CanInverterProtocol.h"
 
 class SmaInverterBase : public CanInverterProtocol {
  public:
   SmaInverterBase() { contactorEnablePin = esp32hal->INVERTER_CONTACTOR_ENABLE_PIN(); }
-  bool allows_contactor_closing() override { return digitalRead(contactorEnablePin) == 1; }
+  bool allows_contactor_closing() override {
+#ifdef HW_UNIFIED_S3
+    return digitalRead(contactorEnablePin) == (board_config.sma_enable_active_low ? 0 : 1);
+#else
+    return digitalRead(contactorEnablePin) == 1;
+#endif
+  }
 
   // SMA inverters can take a while to boot before they start sending CAN.
   bool needs_can_startup_grace() override { return true; }
@@ -21,7 +30,11 @@ class SmaInverterBase : public CanInverterProtocol {
     if (!esp32hal->alloc_pins("SMA inverter", contactorEnablePin)) {
       return false;
     }
+#ifdef HW_UNIFIED_S3
+    pinMode(contactorEnablePin, board_config.sma_enable_pull);
+#else
     pinMode(contactorEnablePin, INPUT);
+#endif
 
     contactorLedPin = esp32hal->INVERTER_CONTACTOR_ENABLE_LED_PIN();
     if (contactorLedPin != GPIO_NUM_NC) {
