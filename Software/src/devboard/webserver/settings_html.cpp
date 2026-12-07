@@ -147,7 +147,7 @@ static const std::map<int, String> bms_reset_intervals = {{24, "24h"}, {48, "48h
 
 #ifndef SMALL_FLASH_DEVICE
 static const std::map<int, String> bmw_i3_soc_havrla_modes = {{0, "Disable (use BMS SOC)"},
-                                                              {1, "Auto (use Havrla if &gt;3% difference)"},
+                                                              {1, "Auto (use Havrla if &gt;5% difference)"},
                                                               {2, "Enable (always use Havrla)"}};
 #endif  // SMALL_FLASH_DEVICE
 
