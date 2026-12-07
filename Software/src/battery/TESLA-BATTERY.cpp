@@ -421,7 +421,7 @@ uint32_t TeslaBattery::remaining_Wh(uint16_t real_soc, uint32_t nominal_full_x10
                                     uint32_t total_capacity_Wh) {
   const bool full_known = energy_x10_plausible(static_cast<uint16_t>(nominal_full_x10));
   if (full_known && nominal_remaining_Wh > 0) {
-    return nominal_remaining_Wh;
+    return nominal_remaining_Wh < total_capacity_Wh ? nominal_remaining_Wh : total_capacity_Wh;  // not above the total
   }
   const uint32_t base_Wh = full_known ? nominal_full_x10 * 100 : total_capacity_Wh;
   return static_cast<uint32_t>((static_cast<double>(real_soc) / 10000) * base_Wh);

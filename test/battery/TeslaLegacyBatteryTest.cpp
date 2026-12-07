@@ -438,6 +438,8 @@ TEST_F(TeslaLegacyBatteryTest, SohReferenceIsTheConfiguredCapacityNotTheRealCapa
   pack_->handle_incoming_can_frame(LegacyHwId(70));
   pack_->handle_incoming_can_frame(LegacyBytes(0x382, {0x2A, 0x03}));  // 810 = 81.0 kWh
   pack_->update_values();
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 81000u);
+  EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 850);
   EXPECT_TRUE(datalayer_extended.tesla.soh_estimate_known);
   EXPECT_TRUE(datalayer.battery.status.soh_available);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9529);
@@ -689,6 +691,29 @@ TEST_F(TeslaLegacyBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedPack) 
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 850);
 }
 
+// Without a known hardware ID the SOH stays unknown (99 %) on every cycle, not 100 % from the second one. The total is the
+// nominal full energy, and the 30 kWh default once that is not available for 30 s.
+TEST_F(TeslaLegacyBatteryTest, NoOrUnknownHardwareIdKeepsTheSohUnknownOverSeveralCycles) {
+  for (int hw_id : {0, 1}) {  // not read yet, unknown
+    if (hw_id) {
+      pack_->handle_incoming_can_frame(LegacyHwId(hw_id));
+    }
+    pack_->handle_incoming_can_frame(LegacySoc(271));
+    pack_->handle_incoming_can_frame(RealNominal());
+    for (int cycle = 0; cycle < 3; cycle++) {
+      pack_->update_values();
+      EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 72100u) << hw_id << " " << cycle;
+      EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900) << hw_id << " " << cycle;
+      EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known) << hw_id << " " << cycle;
+    }
+  }
+  pack_->handle_incoming_can_frame(LegacyBytes(0x382, {0xFF, 0x03}));  // 1023, not available
+  for (int second = 0; second < 30; second++) {
+    pack_->update_values();
+  }
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 30000u);
+}
+
 // ---- Remaining capacity ----
 
 // Remaining capacity is the 0x382 nominal energy remaining when plausible (19.6 kWh in the real frame, SOC x full is
@@ -702,6 +727,7 @@ TEST_F(TeslaLegacyBatteryTest, RemainingCapacityUsesTheNominalEnergyRemaining) {
   pack_->handle_incoming_can_frame(RealNominal());
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 19600u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 72100u);  // the nominal full energy
 }
 
 // Not plausible: SNA (0x7FF), above the nominal full energy plus 0.1 kWh, 0 and not received. Each falls back to SOC x
@@ -717,7 +743,7 @@ TEST_F(TeslaLegacyBatteryTest, ImplausibleNominalEnergyRemainingFallsBackToTheSo
     return datalayer.battery.status.remaining_capacity_Wh;
   };
   EXPECT_EQ(remaining_with(721, 196), 19600u);
-  EXPECT_EQ(remaining_with(721, 722), 72200u);  // full + 0.1 kWh is the limit
+  EXPECT_EQ(remaining_with(721, 722), 72100u);  // full + 0.1 kWh is plausible, but clamped to the total
   EXPECT_EQ(remaining_with(721, 723), 19539u);
   EXPECT_EQ(remaining_with(721, 0x7FF), 19539u);  // SNA
   EXPECT_EQ(remaining_with(721, 0), 19539u);

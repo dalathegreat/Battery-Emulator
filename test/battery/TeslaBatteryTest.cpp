@@ -1037,6 +1037,7 @@ TEST_F(TeslaBatteryTest, SohEstimateUses0x292OnLegacyFirmware) {
   EXPECT_TRUE(CalculatedContains(*pack_, "kWh / 100.0 kWh)"));
   EXPECT_TRUE(CalculatedContains(
       *pack_, "<h4>Total capacity when new: 100.0 kWh</h4><h4>Current total capacity: 60.7 kWh</h4>"));
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 60700u);
   // The raw rows have the 0x292 value, no source
   EXPECT_TRUE(DetailPageContains(*pack_, "<h4>Total Capacity When New (0x292): 100.0 kWh</h4>"));
   EXPECT_FALSE(DetailPageContains(*pack_, "source"));
@@ -1091,6 +1092,7 @@ TEST_F(TeslaBatteryTest, SohEstimateUsesPackEnergyWhenNewFromPackConfigFrame) {
 
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 821);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 7393);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 60700u);
   EXPECT_TRUE(CalculatedContains(*pack_, "<h4>Total capacity when new: 82.1 kWh</h4>"));
   EXPECT_TRUE(DetailPageContains(*pack_,
                                  "<h4>Total Capacity When New (0x392 mux 1): 82.1 kWh</h4>"
@@ -1243,9 +1245,11 @@ TEST_F(TeslaBatteryTest, CapacityFollowsTheReferenceAndTheNominalFullEnergy) {
 
   // The last plausible energy is held for 30 s, then it is unknown (see NominalFullEnergyIsHeldDuringABurst...)
   FeedNominalFullPackEnergy(*pack_, 1000);  // 20 kWh, below 38 kWh
-  for (int second = 0; second < 30; second++) {
+  for (int second = 1; second < 30; second++) {
     pack_->update_values();
+    EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61100u) << second;
   }
+  pack_->update_values();  // 30 s
   EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 74000u);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 59200u);
 
@@ -1405,6 +1409,7 @@ TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedF
   pack_->handle_incoming_can_frame(SocUi(800));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 49340u);
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61100u);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 7442);
 }
 
@@ -1423,7 +1428,7 @@ TEST_F(TeslaBatteryTest, ImplausibleNominalEnergyRemainingFallsBackToTheSocOfThe
     return datalayer.battery.status.remaining_capacity_Wh;
   };
   EXPECT_EQ(remaining_with(3053, 2467), 49340u);
-  EXPECT_EQ(remaining_with(3053, 3060), 61200u);  // full + 0.1 kWh is the limit
+  EXPECT_EQ(remaining_with(3053, 3060), 61100u);  // full + 0.1 kWh is plausible, but clamped to the total
   EXPECT_EQ(remaining_with(3053, 3061), 48880u);
   EXPECT_EQ(remaining_with(3053, 65535), 48880u);  // SNA
   EXPECT_EQ(remaining_with(3053, 0), 48880u);      // none
@@ -1478,7 +1483,8 @@ TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfThePre202
     return datalayer.battery.status.remaining_capacity_Wh;
   };
   EXPECT_EQ(remaining_with(196), 19600u);
-  EXPECT_EQ(remaining_with(723), 72300u);  // full + 0.1 kWh is the limit
+  EXPECT_EQ(remaining_with(723), 72200u);  // full + 0.1 kWh is plausible, but not above the total (0.1 kWh: 72.2)
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 72200u);
   EXPECT_EQ(remaining_with(724), 19566u);
   EXPECT_EQ(remaining_with(0x7FF), 19566u);
   EXPECT_EQ(remaining_with(0), 19566u);

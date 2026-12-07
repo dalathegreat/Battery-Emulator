@@ -52,17 +52,17 @@ void TeslaLegacyBattery::update_values() {
     case 39:
     case 42:
     case 50:
-      datalayer.battery.info.total_capacity_Wh = 60000;
+      hwid_capacity_Wh = 60000;
       break;
     case 61:  //70kWh
     case 65:
     case 67:
-      datalayer.battery.info.total_capacity_Wh = 70000;
+      hwid_capacity_Wh = 70000;
       break;
     case 74:  //75kWh
     case 80:
     case 84:
-      datalayer.battery.info.total_capacity_Wh = 75000;
+      hwid_capacity_Wh = 75000;
       break;
     case 24:  //85kWh
     case 31:
@@ -75,7 +75,7 @@ void TeslaLegacyBattery::update_values() {
     case 69:
     case 70:
     case 86:
-      datalayer.battery.info.total_capacity_Wh = 85000;
+      hwid_capacity_Wh = 85000;
       break;
     case 68:  //90kWh
     case 71:
@@ -88,11 +88,11 @@ void TeslaLegacyBattery::update_values() {
     case 83:
     case 85:
     case 94:
-      datalayer.battery.info.total_capacity_Wh = 90000;
+      hwid_capacity_Wh = 90000;
       break;
     case 79:  //100kWh
     case 89:
-      datalayer.battery.info.total_capacity_Wh = 100000;
+      hwid_capacity_Wh = 100000;
       break;
     default:  //Unknown hwID. Raise event
       set_event(EVENT_BATTERY_VALUE_UNAVAILABLE, battery_hwID, battery_index);
@@ -109,12 +109,9 @@ void TeslaLegacyBattery::update_values() {
   TeslaBattery::hold_energy(nominal_full_hold, nominal_full_x10_received,
                             TeslaBattery::energy_x10_plausible_10bit(nominal_full_x10_received));
   datalayer_extended.tesla.nominal_full_held_x10 = nominal_full_hold.value;
-  // Total capacity: the current full energy, as the remaining energy is. Else keep the hardware ID capacity
-  // already written above (the 30 kWh default until the ID arrives). Capture it for the SOH reference.
-  const uint32_t configured_capacity_Wh = datalayer.battery.info.total_capacity_Wh;
-  if (nominal_full_hold.value > 0) {
-    datalayer.battery.info.total_capacity_Wh = nominal_full_hold.value * 100UL;
-  }
+  // Total capacity: the current full energy, as the remaining energy is. Else the hardware ID capacity.
+  datalayer.battery.info.total_capacity_Wh =
+      nominal_full_hold.value > 0 ? nominal_full_hold.value * 100UL : hwid_capacity_Wh;
 
   // Nominal energy remaining in Wh, SNA (0x7FF) and 0 (not received yet) are 0 = no data
   const uint32_t received_remaining_Wh =
@@ -132,7 +129,7 @@ void TeslaLegacyBattery::update_values() {
   // Set on every cycle, as the hardware ID capacity does. Until the ID arrives it is the 30 kWh default (the detail
   // page shows it as the capacity when new). Any plausible energy (38.0 kWh and up) over 30 kWh is above 101 %, so the
   // SOH is unknown (the inverter gets 99 %) until the ID arrives.
-  datalayer_extended.tesla.battery_beginning_of_life = configured_capacity_Wh / 100;  // 0.1 kWh
+  datalayer_extended.tesla.battery_beginning_of_life = hwid_capacity_Wh / 100;  // 0.1 kWh
   datalayer_extended.tesla.soh_estimate_known = TeslaBattery::apply_soh_estimate(
       datalayer.battery.status, nominal_full_hold.value, datalayer_extended.tesla.battery_beginning_of_life);
 
