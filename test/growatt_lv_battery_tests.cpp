@@ -466,3 +466,25 @@ TEST(GrowattLv0x319Flags, EnableBitsAloneDoNotPublishLimits) {
   EXPECT_EQ(datalayer.battery.status.max_discharge_current_dA, 0);
   EXPECT_FALSE(datalayer.system.status.battery_allows_contactor_closing);
 }
+
+// ---- Cycle count and rated capacity (0x314) ----
+
+TEST(GrowattLv0x314, BytesTwoAndThreeAreTheRatedCapacityAndBytesSixAndSevenTheCycleCount) {
+  datalayer = DataLayer();
+  GrowattLvBattery b;
+  b.handle_incoming_can_frame(Frame(0x314, {0x24, 0xEB, 0x7A, 0xA8, 0x00, 0x02, 0x01, 0x2C}));
+  b.update_values();
+  EXPECT_EQ(datalayer.battery.info.rated_capacity_cAh, 31400u);  // 0x7AA8 = 314.00 Ah
+  EXPECT_EQ(datalayer.battery.status.cycle_count, 300);
+}
+
+TEST(GrowattLv0x314, AShort0x314GivesNoCycleCountButKeepsTheCapacities) {
+  datalayer = DataLayer();
+  GrowattLvBattery b;
+  CAN_frame f = Frame(0x314, {0x24, 0xEB, 0x7A, 0xA8, 0x00, 0x02, 0x01, 0x2C});
+  f.DLC = 6;
+  b.handle_incoming_can_frame(f);
+  b.update_values();
+  EXPECT_EQ(datalayer.battery.status.cycle_count, 0);
+  EXPECT_EQ(datalayer.battery.info.rated_capacity_cAh, 31400u);
+}

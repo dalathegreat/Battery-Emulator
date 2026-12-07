@@ -78,6 +78,9 @@ void GrowattLvBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x314:  // Remaining/full capacity (0.01Ah), delta-V, cycle count
       remaining_cAh = read_u16_be(rx_frame, 0);
       full_cAh = read_u16_be(rx_frame, 2);
+      if (rx_frame.DLC >= 8) {
+        datalayer.battery.status.cycle_count = read_u16_be(rx_frame, 6);
+      }
       have_314 = true;
       break;
 
@@ -205,6 +208,10 @@ void GrowattLvBattery::update_values() {
     datalayer.battery.info.total_capacity_Wh = ((uint32_t)full_cAh * (uint32_t)pack_v_cV) / 10000;
     datalayer.battery.status.remaining_capacity_Wh = ((uint32_t)remaining_cAh * (uint32_t)pack_v_cV) / 10000;
   }
+
+  // 0x314's full capacity is the full-charge capacity in Growatt's protocol. A Seplos BMS holds it at the
+  // pack's rating; on a pack that reports a learned full-charge capacity there, that is published as the rating.
+  datalayer.battery.info.rated_capacity_cAh = full_cAh;
 
   if (have_311) {
     uint16_t cvl = cvl_dV;
