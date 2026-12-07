@@ -29,6 +29,7 @@ void update_machineryprotection(uint32_t currentMillis);
 void update_remote_limit_expiry(uint32_t currentMillis);
 void graceful_restart();
 void update_restart_progress();
+void sync_state_events();
 
 typedef enum : uint8_t { UNCHANGED = 0, STOP = 1, RESUME = 2 } EquipmentStop;
 

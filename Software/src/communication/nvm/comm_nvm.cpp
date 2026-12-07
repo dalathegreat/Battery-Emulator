@@ -10,6 +10,7 @@
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/mqtt/mqtt.h"
 #include "../../devboard/network/hostname.h"
+#include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
@@ -60,8 +61,8 @@ void init_stored_settings() {
   datalayer.system.info.equipment_stop_active = settings.getBool("EQUIPMENT_STOP", false);
   if (datalayer.system.info.equipment_stop_active) {
     DEBUG_PRINTF("Equipment stop status set in boot.");
-    set_event(EVENT_EQUIPMENT_STOP, 1);
   }
+  sync_state_events();
 
   //settings.clear();  // If this clear function is executed, no settings will be read from storage. For dev
 
