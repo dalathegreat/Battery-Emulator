@@ -38,6 +38,9 @@ struct DATALAYER_BATTERY_INFO_TYPE {
   */
   uint32_t total_capacity_Wh = 30000;
   uint32_t reported_total_capacity_Wh = 30000;
+  /** The pack's rated capacity as its BMS reports it, in 0.01 Ah, unscaled.
+   * 0 when the battery module does not report one */
+  uint32_t rated_capacity_cAh = 0;
 
   /** uint16_t */
   /** The maximum intended packvoltage, in deciVolt. 4900 = 490.0 V */
@@ -141,6 +144,8 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * insulation_resistance_available has been set by the battery integration.
    */
   uint16_t insulation_resistance_kOhm = 0;
+  /** Charge cycles the pack's own BMS reports. 0 when the battery module does not report one */
+  uint16_t cycle_count = 0;
 
   /** int16_t */
   /** Maximum temperature currently measured in the pack, in d°C. 150 = 15.0 °C */
@@ -215,8 +220,12 @@ struct DATALAYER_BATTERY_SETTINGS_TYPE {
 
   /** Maximum percentage setting. Set this value to the highest real SOC
    * you want the inverter to be able to use. At this real SOC, the inverter
-   * will "see" 100% Example 8000 = 80.0% */
+   * will "see" 100% Example 8000 = 80.0%
+   * This is the window in use: MQTT SET_SCALESOC may move it until the next reboot */
   uint16_t max_percentage = 8000;
+  /** The maximum percentage the settings page set and the saved settings hold. Only the settings
+   * page changes it, so a save never persists a value MQTT SET_SCALESOC put in max_percentage */
+  uint16_t user_set_max_percentage = 8000;
   /** The user specified maximum allowed charge rate, in deciAmpere. 300 = 30.0 A, persisted to memory 
    * Updates later on via Settings */
   uint16_t max_user_set_charge_dA = 300;
@@ -245,8 +254,12 @@ struct DATALAYER_BATTERY_SETTINGS_TYPE {
 
   /** Minimum percentage setting. Set this value to the lowest real SOC
    * you want the inverter to be able to use. At this real SOC, the inverter
-   * will "see" 0% , Example 2000 = 20.0% */
+   * will "see" 0% , Example 2000 = 20.0%
+   * This is the window in use: MQTT SET_SCALESOC may move it until the next reboot */
   int16_t min_percentage = 2000;
+  /** The minimum percentage the settings page set and the saved settings hold, see
+   * user_set_max_percentage */
+  int16_t user_set_min_percentage = 2000;
 
   /** Sofar CAN Battery ID (0-15) used to parallel multiple packs */
   uint8_t sofar_user_specified_battery_id = 0;
