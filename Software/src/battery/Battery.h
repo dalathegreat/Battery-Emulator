@@ -64,11 +64,17 @@ enum class BatteryType {
   GrowattLv = 57,
   StellantisProOne = 58,
   BYDBatteryBoxPremium = 59,
+  StellantisEcmpV2 = 60,
+  FiskerOcean = 61,
   Highest
 };
 
 extern std::vector<BatteryType> supported_battery_types();
 extern const char* name_for_battery_type(BatteryType type);
+// Whether a battery talks RS485 rather than CAN, without constructing it - the
+// constructors register transmitters and receivers, so probing one is not free.
+// The settings page uses this to offer only interfaces the battery can use.
+extern bool battery_type_uses_rs485(BatteryType type);
 extern const char* name_for_chemistry(battery_chemistry_enum chem);
 extern const char* name_for_comm_interface(comm_interface comm);
 
@@ -174,6 +180,16 @@ class Battery {
   // Battery reports insulation/isolation resistance via
   // datalayer status insulation_resistance_kOhm
   virtual bool supports_insulation_resistance() { return false; }
+
+  /* False while the battery's BMS has yet to allow its contactors to close, as a Nissan LEAF LBC
+     signals with LB_FRLYON. The GPIO contactor control waits for it before closing anything for this
+     pack. Batteries without such a signal always allow it. */
+  virtual bool contactors_may_close() { return true; }
+
+  /* True for a battery whose BMS is told about each relay as it closes, and that starts over as if they had
+     opened when a BMS reset cuts its power with them kept closed (Nissan LEAF). The contactor control then
+     shows them closing again with the timing of a cold start, see datalayer reported_*. */
+  virtual bool bms_follows_relays() { return false; }
 
   virtual BatteryHtmlRenderer& get_status_renderer() { return defaultRenderer; }
 
