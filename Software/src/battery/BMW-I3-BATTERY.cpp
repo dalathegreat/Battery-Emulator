@@ -345,7 +345,7 @@ void BmwI3Battery::calculate_soc_havrla() {
   if (!cell_minmax_valid) {
     // Cell min/max not known yet; fall back to pack average
     cell_v_mV = avg_mV;
-  } else if (avg_mV > 3800) {
+  } else if (avg_mV > 3900) {
     cell_v_mV = cell_max;  // Near full, the most charged cell decides
   } else {
     cell_v_mV = cell_min;  // Near empty, the most discharged cell decides
@@ -636,12 +636,12 @@ void BmwI3Battery::update_values() {  //This function maps all the values fetche
     // Enable: always use Havrla voltage-based SOC, reported in whole percent
     datalayer_battery->status.real_soc = update_soc_report_whole_percent(soc_havrla_pptt);
   } else if (user_selected_bmw_i3_soc_havrla == 1) {
-    // Auto: use Havrla if it differs from BMS SOC by more than 3% (300 pptt), reported in whole percent
+    // Auto: use Havrla if it differs from BMS SOC by more than 5% (500 pptt), reported in whole percent
     uint16_t bms_soc = battery_display_SOC * 50;
     int32_t diff = (int32_t)soc_havrla_pptt - (int32_t)bms_soc;
     if (diff < 0)
       diff = -diff;
-    datalayer_battery->status.real_soc = update_soc_report_whole_percent((diff > 300) ? soc_havrla_pptt : bms_soc);
+    datalayer_battery->status.real_soc = update_soc_report_whole_percent((diff > 500) ? soc_havrla_pptt : bms_soc);
   } else {
     // Disable: use BMS SOC
     datalayer_battery->status.real_soc = (battery_display_SOC * 50);
