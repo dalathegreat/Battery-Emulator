@@ -23,7 +23,11 @@
 #include "../../lib/bblanchon-ArduinoJson/ArduinoJson.h"
 #include "../../shunt/QNHCK2-16.h"
 #include "../../shunt/Shunt.h"
+#ifdef HW_UNIFIED_S3
+#include <LittleFS.h>
+#endif
 #include "../espnow/espnow.h"
+#include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"
 #include "../network/local_peer.h"
@@ -32,12 +36,14 @@
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
 #include "../utils/millis64.h"
+#include "../utils/system_clock.h"
 #include "../utils/time_format.h"
 #include "../utils/timer.h"
 #include "../utils/version.h"
 #include "../wifi/wifi.h"
 #include "esp_task_wdt.h"
 #include "favicon.h"
+#include "hardware_html.h"
 #include "help_js.h"
 #include "html_escape.h"
 #if !defined(SMALL_FLASH_DEVICE) && __has_include("help_json_autogen.h")
@@ -264,6 +270,84 @@ void canReplayTask(void* param) {
 
   isReplayRunning = false;  // Mark replay as stopped
   vTaskDelete(NULL);
+}
+
+#ifdef HW_UNIFIED_S3
+// Accumulates one uploaded board configuration. Uploads are handled one chunk at
+// a time and one at a time overall, so a single buffer is enough; it is capped
+// so that a large file cannot exhaust the heap before we reject it.
+static struct BoardConfigUpload {
+  std::string buffer;
+  std::vector<ConfigIssue> issues;
+  bool accepted = false;
+  bool overflowed = false;
+
+  void reset() {
+    buffer.clear();
+    buffer.reserve(4096);
+    issues.clear();
+    accepted = false;
+    overflowed = false;
+  }
+
+  void append(const uint8_t* data, size_t len) {
+    if (overflowed || buffer.length() + len > BOARD_CONFIG_MAX_BYTES) {
+      overflowed = true;
+      buffer.clear();
+      return;
+    }
+    buffer.append(reinterpret_cast<const char*>(data), len);
+  }
+} board_upload;
+#endif  // HW_UNIFIED_S3
+
+/* A percentage typed into the settings page, such as "80.5", in integer-percent x 100 and rounded
+   to the 0.1 % steps the page shows and the settings are saved in. False for an empty or
+   non-numeric value, or one outside lowest..highest. String::toFloat() took either for 0 %, and
+   truncating toFloat() * 100 stored 80.2 as 80.19 %, which the save then cut to 80.1 %. */
+static bool parse_soc_percentage(const String& text, int32_t lowest, int32_t highest, int32_t& percentage) {
+  const char* begin = text.c_str();
+  char* end = nullptr;
+  const double percent = strtod(begin, &end);
+  if (end == begin) {
+    return false;
+  }
+  while (*end == ' ') {
+    end++;
+  }
+  // NaN fails both comparisons. The ends are whole 0.1 % steps, so rounding stays within them
+  if (*end != '\0' || !(percent * 100.0 >= lowest && percent * 100.0 <= highest)) {
+    return false;
+  }
+  const double tenths = percent * 10.0;
+  percentage = (int32_t)(tenths < 0 ? tenths - 0.5 : tenths + 0.5) * 10;  // Half away from zero
+  return true;
+}
+
+/* An edit of one end of the SOC window from the settings page. Refused unless it parses and
+   leaves a usable window with the other end, both the one in use and the saved one, which differ
+   while MQTT SET_SCALESOC has moved the window. Applied to both only with apply set, so that the
+   same check serves as the route's validator. */
+static bool edit_soc_window_end(const String& text, bool max_end, bool apply) {
+  DATALAYER_BATTERY_SETTINGS_TYPE& battery_settings = datalayer.battery_settings;
+  int32_t percentage = 0;
+  if (!parse_soc_percentage(text, max_end ? SOC_MAX_PERCENTAGE_LOWEST : SOC_MIN_PERCENTAGE_LOWEST,
+                            max_end ? SOC_MAX_PERCENTAGE_HIGHEST : SOC_MIN_PERCENTAGE_HIGHEST, percentage)) {
+    return false;
+  }
+  const int32_t min_in_use = max_end ? battery_settings.min_percentage : percentage;
+  const int32_t max_in_use = max_end ? percentage : battery_settings.max_percentage;
+  const int32_t min_saved = max_end ? battery_settings.user_set_min_percentage : percentage;
+  const int32_t max_saved = max_end ? percentage : battery_settings.user_set_max_percentage;
+  if (!soc_window_valid(min_in_use, max_in_use) || !soc_window_valid(min_saved, max_saved)) {
+    return false;
+  }
+  if (apply && max_end) {
+    battery_settings.max_percentage = battery_settings.user_set_max_percentage = (uint16_t)percentage;
+  } else if (apply) {
+    battery_settings.min_percentage = battery_settings.user_set_min_percentage = (int16_t)percentage;
+  }
+  return true;
 }
 
 void def_route_with_auth(const char* uri, AsyncWebServer& serv, WebRequestMethodComposite method,
@@ -580,24 +664,28 @@ void init_webserver() {
     BatteryEmulatorSettingsStore settings;
     settings.clearAll();
     erase_phy_cal_data();
+#ifdef HW_UNIFIED_S3
+    erase_board_config();
+#endif
     LOG_SET_NEXT_SEVERITY(5);  // notice
     logging.println("Factory reset performed from the web interface.");
     request->send(200, "text/html", "OK");
   });
 
   const char* boolSettingNames[] = {
-      "DBLBTR",       "CNTCTRL",       "CNTCTRLDBL", "PWMCNTCTRL",   "PERBMSRESET",   "STATICIP",       "REMBMSRESET",
-      "EXTPRECHARGE", "USBENABLED",    "CANLOGUSB",  "WEBENABLED",   "WIFIAPENABLED", "MQTTENABLED",    "NOINVDISC",
-      "HADISC",       "MQTTCELLV",     "GTWRHD",     "DIGITALHVIL",  "PERFPROFILE",   "INTERLOCKREQ",   "SOCESTIMATED",
-      "PYLONOFFSET",  "PYLONORDER",    "DEYEBYD",    "NCCONTACTOR",  "TRIBTR",        "CNTCTRLTRI",     "ESPNOWENABLED",
-      "PRIMOGEN24",   "LOWPASSFILTER", "WEBAUTH",    "SLOWCANINV",   "CHGTAPERSOC",   "MEASURECPUTEMP", "SYSLOGEN",
-      "PERBMSDEFSOC", "PERBMSSKIPBAL", "INVOFFGRID", "CHGESTIMATED", "MQTTHEAP",      "HADISCFWU",      "INVACCREB",
-      "LEAFAUTOOFS",  "PARHEADROOM",
+      "DBLBTR",        "CNTCTRL",      "CNTCTRLDBL",   "PWMCNTCTRL",     "PERBMSRESET", "STATICIP",
+      "REMBMSRESET",   "EXTPRECHARGE", "USBENABLED",   "CANLOGUSB",      "WEBENABLED",  "WIFIAPENABLED",
+      "MQTTENABLED",   "NOINVDISC",    "HADISC",       "MQTTCELLV",      "GTWRHD",      "DIGITALHVIL",
+      "PERFPROFILE",   "INTERLOCKREQ", "SOCESTIMATED", "PYLONOFFSET",    "PYLONORDER",  "DEYEBYD",
+      "NCCONTACTOR",   "TRIBTR",       "CNTCTRLTRI",   "ESPNOWENABLED",  "PRIMOGEN24",  "LOWPASSFILTER",
+      "WEBAUTH",       "SLOWCANINV",   "CHGTAPERSOC",  "MEASURECPUTEMP", "SYSLOGEN",    "PERBMSDEFSOC",
+      "PERBMSSKIPBAL", "INVOFFGRID",   "CHGESTIMATED", "MQTTHEAP",       "HADISCFWU",   "INVACCREB",
+      "LEAFAUTOOFS",   "PARHEADROOM",  "VOLVOINSPECT",
 #ifndef SMALL_FLASH_DEVICE
       "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
 #ifdef SDCARD
-      "SDLOGENABLED", "CANLOGSD",
+      "SDLOGENABLED",  "CANLOGSD",
 #endif  // SDCARD
   };
 
@@ -610,13 +698,17 @@ void init_webserver() {
       "DALYPWR0C",     "GPIOOPT5",      "GPIOOPT6",   "INVICNT",    "FOXESSTYPE",   "FOXESSSUBTYPE", "FOXESSMODULES",
       "CHGTAPERSTART", "CHGTAPERFLOOR", "SYSLOGPORT", "SYSLOGFAC",  "PERBMSRESETH", "DISPMODE",
 #ifndef SMALL_FLASH_DEVICE
-      "CTVNOM",        "CTANOM",        "QNHIPN",     "QNHVO",      "BMWI3SOCHAVR",
+      "CTVNOM",        "CTANOM",        "QNHIPN",     "QNHVO",      "BMWI3SOCHAVR", "BMWI3ENDCHGW",  "BMWI3RAMPMV",
 #endif  // SMALL_FLASH_DEVICE
   };
 
-  const char* stringSettingNames[] = {"APPASSWORD", "HOSTNAME",    "MQTTSERVER", "MQTTUSER",  "MQTTPASSWORD",
-                                      "HTTPUSER",   "HTTPPASS",    "LOCALIP",    "GATEWAY",   "SUBNET",
-                                      "DNS",        "HADISCTOPIC", "SYSLOGIP",   "ESPNOWMACS"};
+  const char* stringSettingNames[] = {
+      "APPASSWORD", "HOSTNAME", "MQTTSERVER", "MQTTUSER", "MQTTPASSWORD", "HTTPUSER", "HTTPPASS",
+      "LOCALIP",    "GATEWAY",  "SUBNET",     "DNS",      "HADISCTOPIC",  "SYSLOGIP", "ESPNOWMACS",
+#ifndef SMALL_FLASH_DEVICE
+      "GIVSERIAL",
+#endif  // SMALL_FLASH_DEVICE
+  };
 
   // Balancing strategy of the 1st, 2nd and 3rd Nissan LEAF pack
   const char* leafChgStaRqNames[] = {"CHGSTARQ", "CHGSTARQ2", "CHGSTARQ3"};
@@ -926,17 +1018,20 @@ void init_webserver() {
   // Route for editing Wh
   update_int_setting("/updateBatterySize", [](int value) { datalayer.battery.info.total_capacity_Wh = value; });
 
-  // Route for editing USE_SCALED_SOC
-  update_int_setting("/updateUseScaledSOC", [](int value) { datalayer.battery_settings.soc_scaling_active = value; });
+  // Route for editing USE_SCALED_SOC. Only "0" or "1": toInt() read an empty value as 0, so OK on
+  // an empty prompt used to switch the rescaling off
+  update_string_setting(
+      "/updateUseScaledSOC", [](String value) { datalayer.battery_settings.soc_scaling_active = (value == "1"); },
+      [](String value) { return value == "0" || value == "1"; });
 
   // Route for enabling recovery mode charging
   update_int_setting("/enableRecoveryMode",
                      [](int value) { datalayer.battery_settings.user_requests_forced_charging_recovery_mode = value; });
 
-  // Route for editing SOCMax
-  update_string_setting("/updateSocMax", [](String value) {
-    datalayer.battery_settings.max_percentage = static_cast<uint16_t>(value.toFloat() * 100);
-  });
+  // Route for editing SOCMax. Refused unless it leaves a usable window with the minimum
+  update_string_setting(
+      "/updateSocMax", [](String value) { edit_soc_window_end(value, true, true); },
+      [](String value) { return edit_soc_window_end(value, true, false); });
 
   // Route for pause/resume Battery emulator
   update_string("/pause", [](String value) { setBatteryPause(value == "true" || value == "1", false); });
@@ -1104,10 +1199,11 @@ void init_webserver() {
     request->send(200, "text/plain", "OK");
   });
 
-  // Route for editing SOCMin
-  update_string_setting("/updateSocMin", [](String value) {
-    datalayer.battery_settings.min_percentage = static_cast<uint16_t>(value.toFloat() * 100);
-  });
+  // Route for editing SOCMin. Refused unless it leaves a usable window with the maximum. A negative
+  // minimum used to go through a cast to uint16_t, which is undefined for a negative float
+  update_string_setting(
+      "/updateSocMin", [](String value) { edit_soc_window_end(value, false, true); },
+      [](String value) { return edit_soc_window_end(value, false, false); });
 
   // Route for editing MaxChargeA
   update_string_setting("/updateMaxChargeA", [](String value) {
@@ -1324,6 +1420,103 @@ void init_webserver() {
                       [](AsyncWebServerRequest* request) { request->send(200, "text/plain", "Debug: all OK."); });
 
   // Route to handle reboot command
+#ifdef HW_UNIFIED_S3
+  // Hardware configuration page
+  def_route_with_auth("/hardware", server, HTTP_GET, [](AsyncWebServerRequest* request) {
+    request->send(200, "text/html", hardware_html, hardware_processor);
+  });
+
+  // The active configuration, so a user can download it, change two pins and
+  // upload it back instead of writing a file from scratch.
+  def_route_with_auth("/board.json", server, HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (!LittleFS.exists(BOARD_CONFIG_PATH)) {
+      return request->send(404, "text/plain", "No board configuration stored");
+    }
+    request->send(LittleFS, BOARD_CONFIG_PATH, "application/json");
+  });
+
+  // Deliberately not under /hardware: a handler registered for a path also
+  // matches every URL below it, and the /hardware page above would answer this
+  // one instead. See AsyncCallbackWebHandler::canHandle.
+  def_route_with_auth("/boardfile", server, HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (!request->hasParam("name")) {
+      return request->send(400, "text/plain", "Missing name");
+    }
+    String name = request->getParam("name")->value();
+    if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.startsWith(".")) {
+      return request->send(400, "text/plain", "Bad name");
+    }
+    String path = "/" + name;
+    if (!LittleFS.exists(path)) {
+      return request->send(404, "text/plain", "No such file");
+    }
+    request->send(LittleFS, path, "application/json", true);
+  });
+
+  server.on(
+      "/hardware/upload", HTTP_POST,
+      [](AsyncWebServerRequest* request) {
+        if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+          return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
+        }
+        if (!board_upload.accepted) {
+          String body =
+              "<style>body{background-color:black;color:white;font-family:sans-serif}a{color:#8ab4f8}</style>"
+              "<h2>Configuration rejected</h2><p>Nothing was written; the emulator is still running the "
+              "configuration it had.</p><ul>";
+          for (const auto& issue : board_upload.issues) {
+            body += "<li>";
+            body += (issue.level == ConfigIssueLevel::Error) ? "Error: " : "Warning: ";
+            if (!issue.port.empty()) {
+              body += html_escape(issue.port.c_str()) + " &mdash; ";
+            }
+            body += html_escape(issue.text.c_str()) + "</li>";
+          }
+          body += "</ul><p><a href='/hardware' style='color:#8ab4f8'>Back</a></p>";
+          return request->send(400, "text/html", body);
+        }
+        request->send(200, "text/html",
+                      "<style>body{background-color:black;color:white;font-family:sans-serif}</style>"
+                      "<h2>Configuration stored</h2><p>Rebooting to apply it. This page will return to the main "
+                      "page in a few seconds.</p>"
+                      "<script>setTimeout(function(){window.location='/';},6000);</script>");
+        hold_pins_across_reset();
+        graceful_restart();
+      },
+      [](AsyncWebServerRequest* request, const String& filename, size_t index, uint8_t* data, size_t len, bool final) {
+        if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+          return;
+        }
+        if (index == 0) {
+          board_upload.reset();
+        }
+        board_upload.append(data, len);
+        if (!final) {
+          return;
+        }
+        // Validate in RAM first: a file that cannot be parsed never reaches flash,
+        // so a bad upload can't leave the board with no way back.
+        if (board_upload.overflowed) {
+          board_upload.issues.push_back(
+              {ConfigIssueLevel::Error, "",
+               "File is larger than the " + std::to_string(BOARD_CONFIG_MAX_BYTES) + " byte limit"});
+          return;
+        }
+        if (!validate_board_config(board_upload.buffer.c_str(), board_upload.buffer.length(), board_upload.issues)) {
+          return;
+        }
+        for (const auto& issue : board_upload.issues) {
+          if (issue.level == ConfigIssueLevel::Error) {
+            return;  // ports failed validation; let the user fix the file first
+          }
+        }
+        board_upload.accepted = store_board_config(board_upload.buffer.c_str(), board_upload.buffer.length());
+        if (!board_upload.accepted) {
+          board_upload.issues.push_back({ConfigIssueLevel::Error, "", "Could not write the file to flash"});
+        }
+      });
+#endif  // HW_UNIFIED_S3
+
   def_route_with_auth("/reboot", server, HTTP_GET, [](AsyncWebServerRequest* request) {
     request->send(200, "text/plain", "Rebooting server...");
     hold_pins_across_reset();
@@ -1714,6 +1907,11 @@ static bool render_live(CheckedHtml& content) {
 #ifdef HW_WAVESHARE
     content += " running on Waveshare ESP32-S3-RS485-CAN";
 #endif  // HW_WAVESHARE
+#ifdef HW_UNIFIED_S3
+    // esp32hal->name() reports the board the configuration names, or
+    // "Unconfigured hardware" when nothing has been loaded yet.
+    content += " running on " + html_escape(esp32hal->name());
+#endif  // HW_UNIFIED_S3
     if (datalayer.system.info.CPU_measurement_enabled) {
       content += " @ " + String(datalayer.system.info.CPU_temperature, 1) + " &deg;C";
     }
@@ -1778,6 +1976,15 @@ static bool render_live(CheckedHtml& content) {
 
     // Close the block
     content += "</div>";
+
+#ifdef HW_UNIFIED_S3
+    // Without a board config there is no battery, inverter, charger or contactor
+    // to report on, so the first card is the whole live part until one loads. The
+    // buttons are chosen by send_main_page(), since they sit in the fixed part.
+    if (!board_config.valid) {
+      return content.good();
+    }
+#endif  // HW_UNIFIED_S3
 
 #ifndef SMALL_FLASH_DEVICE
     const bool charger_in_use = charger != nullptr;
@@ -2001,6 +2208,15 @@ static bool render_live(CheckedHtml& content) {
       }
     }
 
+    if (clock_valid) {
+      // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
+      // between polls. Formatting it here would pull strftime and the newlib time tables into the image.
+      char clock[64];
+      snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%llu'></span></h4>",
+               (unsigned long long)clock_utc_s());
+      content += clock;
+    }
+
     // Close the block
     content += "</div>";
 
@@ -2072,6 +2288,16 @@ h4{margin:.6em 0;line-height:1.2}
 
 static const char main_page_buttons[] =
     R"html(</div><button id='P0' hidden onclick="if(confirm('Are you sure you want to pause charging and discharging? This will set the maximum charge and discharge values to zero, preventing any further power flow.')) { PauseBattery(true); }">Pause charge/discharge</button><button id='P1' hidden onclick='PauseBattery(false)'>Resume charge/discharge</button> <button onclick="location='/update'">Perform OTA update</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/advanced'">More Battery/Cell Info</button> <button onclick="location='/canreplay'">CAN tools</button> )html";
+#ifdef HW_UNIFIED_S3
+/* Stands in for main_page_buttons (and the log button) while no board config is loaded. Only
+   what makes sense without hardware: configuring it, network settings, OTA and a reboot.
+   Whether a config is loaded only changes across a reboot, which reloads the page, so this is
+   picked once when the page is opened. The page script still shows one of each Pause and
+   Contactor pair from the live part's state; the style keeps all four hidden instead, and the
+   two <i> give it the P0/P1 it looks up, since the Pause pair is not sent at all. */
+static const char main_page_buttons_unconfigured[] =
+    R"html(</div><style>#P0,#P1,#E0,#E1{display:none!important}</style><i id='P0'></i><i id='P1'></i><button onclick="location='/hardware'">Hardware configuration</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/update'">Perform OTA update</button> )html";
+#endif  // HW_UNIFIED_S3
 static const char main_page_log_button[] = "<button onclick=\"location='/log'\">Log</button> ";
 static const char main_page_more_buttons[] =
     "<button onclick='Events()'>Events</button> <button onclick='askReboot()'>Reboot Emulator</button> ";
@@ -2107,6 +2333,9 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
      briefly as acknowledgement. Not when it lands on a link, a button or a help text of its own,
      or ends a text selection, and not within 1 s of the last request, so tapping away cannot
      hammer the emulator. A tap that fails is reported at once, without waiting for a second.
+   - The emulator's clock, once valid, comes in the live part as Unix seconds (data-t of #utc). It
+     is shown as "2026-11-18 08:08:21 UTC", and ticks on by the browser's clock until the next poll
+     brings it anew.
    Plain ES5, so a browser too old for fetch() still parses it and falls back to reloading. The
    page does without COMMON_JAVASCRIPT: its reboot() would navigate away after a fixed delay. */
 static const char main_page_end[] =
@@ -2118,8 +2347,9 @@ function send(u,f){var x=new XMLHttpRequest();x.onload=function(){if(f)f();tick(
 function PauseBattery(p){send('/pause?value='+p)}
 function estop(s){send('/equipmentStop?value='+s)}
 function askReboot(){if(confirm('Are you sure you want to reboot the emulator? NOTE: If emulator is handling contactors, they will open during reboot!'))send('/reboot',function(){R=1})}
-var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0;
-function state(){var s=g('S');if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
+var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0,O=0;
+function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOString().replace('T',' ').slice(0,19)+' UTC'}
+function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
@@ -2136,7 +2366,7 @@ else L.style.opacity='';return 5000}).then(end,end)}
 L.onclick=N.onclick=function(e){var t=e.target;if(t.closest&&t.closest('a,button,[onclick],.hb')||String(getSelection())||new Date-M<1000)return;
 F=F||1;X=0;L.style.opacity=.7;tick()};
 document.addEventListener('visibilitychange',tick);
-B=state();later(B?15000:5000);
+B=state();later(B?15000:5000);setInterval(clk,1000);
 </script>)html" MAIN_PAGE_UPDATE_CHECK INDEX_HTML_FOOTER;
 
 // Shown in place of the live part when there is not enough memory to render it. The page retries
@@ -2254,13 +2484,20 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
     } else {
       add_part(page, main_page_low_memory);
     }
-    add_part(page, main_page_buttons);
-    if (datalayer.system.info.web_logging_active
+#ifdef HW_UNIFIED_S3
+    if (!board_config.valid) {
+      add_part(page, main_page_buttons_unconfigured);
+    } else
+#endif  // HW_UNIFIED_S3
+    {
+      add_part(page, main_page_buttons);
+      if (datalayer.system.info.web_logging_active
 #ifdef SDCARD
-        || datalayer.system.info.SD_logging_active
+          || datalayer.system.info.SD_logging_active
 #endif
-    ) {
-      add_part(page, main_page_log_button);
+      ) {
+        add_part(page, main_page_log_button);
+      }
     }
     add_part(page, main_page_more_buttons);
     if (webserver_auth) {

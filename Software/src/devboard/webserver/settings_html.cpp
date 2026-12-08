@@ -7,11 +7,14 @@
 #endif  // SMALL_FLASH_DEVICE
 #include "../../communication/can/comm_can.h"
 #include "../../communication/nvm/comm_nvm.h"
+#include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../display/display_modes.h"
+#include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
 #include "html_escape.h"
+#include "hw_settings_filter.h"
 #include "index_html.h"
 #include "src/battery/BATTERIES.h"
 #include "src/inverter/INVERTERS.h"
@@ -91,6 +94,29 @@ String options_for_enum(TEnum selected, Func name_for_type) {
   return options;
 }
 
+#ifdef HW_UNIFIED_S3
+// Like options_for_enum_with_none(), with the ports the board config does not
+// enable on the integrations that need them, in a data-needs attribute, for the
+// note PORT_NOTE_SCRIPT shows under the list while one of them is selected.
+template <typename TEnum, typename Func>
+String options_for_board(TEnum selected, Func name_for_type, TEnum noneValue) {
+  String options;
+  TEnum none = noneValue;
+  auto values = enum_values_and_names<TEnum>(name_for_type, &none);
+  for (const auto& [name, type] : values) {
+    options += ("<option value=\"" + String(static_cast<int>(type)) + "\"" + (selected == type ? " selected" : ""));
+    const String needs = missing_ports(type);
+    if (needs.length()) {
+      options += " data-needs=\"" + needs + "\"";
+    }
+    options += ">";
+    options += name;
+    options += "</option>";
+  }
+  return options;
+}
+#endif
+
 template <typename TMap>
 String options_from_map(int selected, const TMap& value_name_map) {
   String options;
@@ -128,7 +154,7 @@ static const std::map<int, String> bms_reset_intervals = {{24, "24h"}, {48, "48h
 
 #ifndef SMALL_FLASH_DEVICE
 static const std::map<int, String> bmw_i3_soc_havrla_modes = {{0, "Disable (use BMS SOC)"},
-                                                              {1, "Auto (use Havrla if &gt;3% difference)"},
+                                                              {1, "Auto (use Havrla if &gt;5% difference)"},
                                                               {2, "Enable (always use Havrla)"}};
 #endif  // SMALL_FLASH_DEVICE
 
@@ -307,6 +333,19 @@ static String shunt_option_css(const char* attr, bool (*supported)(ShuntType, En
   return css;
 }
 
+/* One end of the SOC window in use, with the saved one beside it while something else holds it: a
+   remote override (MQTT SET_SCALESOC) until the next reboot, or a battery override (the BYD Atto 3
+   lifting the top for a full charge) until that charge has ended. */
+static String soc_percentage_text(int32_t in_use, int32_t saved, const char* by) {
+  String text(in_use / 100.0f, 1);
+  if (in_use != saved) {
+    text += " (";
+    text += by;
+    text += " override, saved " + String(saved / 100.0f, 1) + ")";
+  }
+  return text;
+}
+
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings);
 
 String settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
@@ -314,13 +353,94 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   // get any additional escaping.
 
   if (var == "BATTTYPE") {
+#ifdef HW_UNIFIED_S3
+    return options_for_board((BatteryType)settings.getUInt("BATTTYPE", (int)BatteryType::None), name_for_battery_type,
+                             BatteryType::None);
+#else
     return options_for_enum_with_none((BatteryType)settings.getUInt("BATTTYPE", (int)BatteryType::None),
                                       name_for_battery_type, BatteryType::None);
+#endif
   }
   if (var == "BATTCOMM") {
     return options_for_enum((comm_interface)settings.getUInt("BATTCOMM", (int)comm_interface::CanNative),
                             name_for_comm_interface);
   }
+  if (var == "HWCFGCSS") {
+#ifdef HW_UNIFIED_S3
+    // Battery, inverter, charger and integration settings all describe hardware
+    // the emulator cannot reach until a board config names its pins. Hiding them
+    // in CSS keeps one copy of the form rather than a second cut-down template.
+    if (!board_config.valid) {
+      return ".needs-hw { display: none; }";
+    }
+    return unavailable_settings_css();
+#else
+    return "";
+#endif
+  }
+
+  if (var == "IFACEFILTER") {
+#ifdef HW_UNIFIED_S3
+    // Offer only the interfaces the selected battery or inverter can use: the
+    // RS485 transceiver for RS485 and Modbus drivers, the CAN buses for the rest.
+    // Runs in the browser so it follows the dropdown before anything is saved.
+    // Option values are comm_interface: 1 Modbus and 2 RS485 share the RS485
+    // transceiver, 3 and up are CAN buses.
+    String rs_batteries, rs_inverters;
+    for (int i = 0; i < (int)BatteryType::Highest; i++) {
+      if (battery_type_uses_rs485((BatteryType)i)) {
+        rs_batteries += (rs_batteries.length() ? "," : "") + String(i);
+      }
+    }
+    for (int i = 0; i < (int)InverterProtocolType::Highest; i++) {
+      if (inverter_type_uses_rs485((InverterProtocolType)i)) {
+        rs_inverters += (rs_inverters.length() ? "," : "") + String(i);
+      }
+    }
+    // No charger or shunt driver uses RS485 today, so theirs are empty lists and
+    // their selectors offer only CAN buses. One that does would need a
+    // classification like battery_type_uses_rs485().
+    return "function fitIf(t,rs,names){var v=+t.value,wantRs=rs.indexOf(v)>=0;"
+           "names.forEach(function(n){var s=document.querySelector('select[name='+n+']');if(!s)return;"
+           "var first=null;for(var i=0;i<s.options.length;i++){var o=s.options[i],isRs=(o.value==1||o.value==2),"
+           "ok=(v==0)||(isRs==wantRs);o.hidden=o.disabled=!ok;if(ok&&!first)first=o;}"
+           "var cur=s.options[s.selectedIndex];if(cur&&cur.disabled&&first){s.value=first.value;"
+           "s.dispatchEvent(new Event('change'));}});}"
+           "function bindIf(type,rs,names){var t=document.querySelector('select[name='+type+']');if(!t)return;"
+           "var f=function(){fitIf(t,rs,names);};t.addEventListener('change',f);f();}"
+           "bindIf('battery',[" +
+           rs_batteries +
+           "],['BATTCOMM','BATT2COMM','BATT3COMM']);"
+           "bindIf('inverter',[" +
+           rs_inverters +
+           "],['INVCOMM']);"
+           "bindIf('charger',[],['CHGCOMM']);"
+           "bindIf('shunttype',[],['SHUNTCOMM']);";
+#else
+    return "";
+#endif
+  }
+
+  if (var == "HWCFGBTN") {
+#ifdef HW_UNIFIED_S3
+    return "<button onclick=\"window.location.href='/hardware'\">Hardware configuration</button>";
+#else
+    return "";
+#endif
+  }
+
+  if (var == "HWCFGNOTICE") {
+#ifdef HW_UNIFIED_S3
+    if (!board_config.valid) {
+      return "<div>"
+             "<p>No hardware configuration is loaded, only the network and web interface settings are shown. "
+             "<a href=\"/hardware\" style=\"color:#8ab4f8\">Upload a board configuration</a> to unlock the rest.</p>"
+             "</div>";
+    }
+#endif
+    return "";
+  }
+
   if (var == "BTRCAPCSS") {
     return capability_css("if-dblcapable", battery_supports_double) +
            capability_css("if-tricapable", battery_supports_triple) +
@@ -331,9 +451,14 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                             name_for_chemistry);
   }
   if (var == "INVTYPE") {
+#ifdef HW_UNIFIED_S3
+    return options_for_board((InverterProtocolType)settings.getUInt("INVTYPE", (int)InverterProtocolType::None),
+                             name_for_inverter_type, InverterProtocolType::None);
+#else
     return options_for_enum_with_none(
         (InverterProtocolType)settings.getUInt("INVTYPE", (int)InverterProtocolType::None), name_for_inverter_type,
         InverterProtocolType::None);
+#endif
   }
   if (var == "INVCOMM") {
     return options_for_enum((comm_interface)settings.getUInt("INVCOMM", (int)comm_interface::CanNative),
@@ -384,6 +509,18 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
     // Out-of-range values boot as Disable (see init_stored_settings()), so show them that way.
     uint32_t mode = settings.getUInt("BMWI3SOCHAVR", 0);
     return options_from_map(mode > 2 ? 0 : mode, bmw_i3_soc_havrla_modes);
+  }
+
+  if (var == "BMWI3ENDCHGW") {
+    // Out-of-range values boot as 400 W (see init_stored_settings()), so show them that way.
+    uint32_t power_W = settings.getUInt("BMWI3ENDCHGW", 400);
+    return String((power_W < 100 || power_W > 5000) ? 400 : power_W);
+  }
+
+  if (var == "BMWI3RAMPMV") {
+    // Out-of-range values boot as 0 mV (see init_stored_settings()), so show them that way.
+    uint32_t shift_mV = settings.getUInt("BMWI3RAMPMV", 0);
+    return String(shift_mV > 10 ? 0 : shift_mV);
   }
 #endif  // SMALL_FLASH_DEVICE
 
@@ -510,6 +647,28 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   return html_escape(raw_settings_processor(var, settings));
 }
 
+#ifdef HW_UNIFIED_S3
+// Puts the name the board config gave a bus in front of the generic description,
+// "CAN_1 (CAN)", so the interface card reads like the dropdowns. Anything with no
+// configured port behind it (a battery that brings its own, an ADC sensor) is
+// returned as it is.
+static String board_named(const char* generic) {
+  comm_interface comm;
+  if (!interface_for_description(generic, comm)) {
+    return generic;
+  }
+  const char* name = board_config.name_for_interface(comm);
+  if (*name == '\0' || strcmp(name, generic) == 0) {
+    return generic;
+  }
+  return String(name) + " (" + generic + ")";
+}
+#else
+static const char* board_named(const char* generic) {
+  return generic;
+}
+#endif  // HW_UNIFIED_S3
+
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
   // All of these returned values are raw un-escaped UTF-8 strings.
 
@@ -521,9 +680,15 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return default_hostname();
   }
 
+  if (var == "BATTERYNUM") {
+    if (battery2 || battery3) {
+      return " 1";
+    }
+  }
+
   if (var == "BATTERYINTF") {
     if (battery) {
-      return battery->interface_name();
+      return board_named(battery->interface_name());
     }
   }
 
@@ -561,7 +726,19 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "BATTERY2INTF") {
     if (battery2) {
-      return battery2->interface_name();
+      return board_named(battery2->interface_name());
+    }
+  }
+
+  if (var == "BATTERY3CLASS") {
+    if (!battery3) {
+      return "hidden";
+    }
+  }
+
+  if (var == "BATTERY3INTF") {
+    if (battery3) {
+      return battery3->interface_name();
     }
   }
 
@@ -585,13 +762,13 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "INVINTF") {
     if (inverter) {
-      return inverter->interface_name();
+      return board_named(inverter->interface_name());
     }
   }
 
   if (var == "SHUNTINTF") {
     if (shunt) {
-      return shunt->interface_name();
+      return board_named(shunt->interface_name());
     }
   }
 
@@ -937,11 +1114,14 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "SOC_MAX_PERCENTAGE") {
-    return String(datalayer.battery_settings.max_percentage / 100.0f, 1);
+    // A lifted top is the maximum in use, whatever MQTT may have set beneath it
+    return soc_percentage_text(soc_window_top(), datalayer.battery_settings.user_set_max_percentage,
+                               datalayer.battery_settings.soc_window_top_lifted ? "battery" : "remote");
   }
 
   if (var == "SOC_MIN_PERCENTAGE") {
-    return String(datalayer.battery_settings.min_percentage / 100.0f, 1);
+    return soc_percentage_text(datalayer.battery_settings.min_percentage,
+                               datalayer.battery_settings.user_set_min_percentage, "remote");
   }
 
   if (var == "CHARGE_VOLTAGE") {
@@ -960,12 +1140,9 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return datalayer.battery_settings.user_set_voltage_limits_active ? "active" : "inactive";
   }
 
-  if (var == "SOC_SCALING_CLASS") {
-    return datalayer.battery_settings.soc_scaling_active ? "active" : "inactiveSoc";
-  }
-
+  // The button names what pressing it does
   if (var == "SOC_SCALING") {
-    return datalayer.battery_settings.soc_scaling_active ? TRUE_CHAR_CODE : FALSE_CHAR_CODE;
+    return datalayer.battery_settings.soc_scaling_active ? "Disable" : "Enable";
   }
 
   if (var == "MANUAL_BALANCING_CLASS") {
@@ -981,18 +1158,14 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "VOLTAGE_LIMITS") {
-    if (datalayer.battery_settings.user_set_voltage_limits_active) {
-      return TRUE_CHAR_CODE;
-    } else {
-      return FALSE_CHAR_CODE;
-    }
+    return datalayer.battery_settings.user_set_voltage_limits_active ? "Disable" : "Enable";
   }
 
   if (var == "BALANCING_CLASS") {
     return datalayer.battery_settings.user_requests_balancing ? "active" : "inactive";
   }
 
-  if (var == "BALANCING_MAX_TIME") {
+  if (var == "BAL_MAX_TIME") {
     return String(datalayer.battery_settings.balancing_max_time_ms / 60000.0f, 1);
   }
 
@@ -1015,6 +1188,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "BMS_RESET_CLASS") {
+#ifdef HW_UNIFIED_S3
+    // Neither reset method does anything without a bms_power port to cut.
+    if (!board_config.has_bms_power()) {
+      return "hidden";
+    }
+#endif
     // The off time and the reset button apply to both reset methods, so they show when either
     // "Periodic BMS Power reset" or "Allow remote BMS Power reset" is enabled, as saved.
     return (settings.getBool("PERBMSRESET") || settings.getBool("REMBMSRESET")) ? "" : "hidden";
@@ -1128,6 +1307,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("INVACCREB") ? "checked" : "";
   }
 
+#ifndef SMALL_FLASH_DEVICE
+  if (var == "GIVSERIAL") {
+    return settings.getString("GIVSERIAL");
+  }
+#endif  // SMALL_FLASH_DEVICE
+
   if (var == "INVWDT") {
     // Not editable: the value comes from the inverter (register 402) and is only kept in NVM so it
     // survives a reboot. "(default)" marks the value we start from when no inverter has changed it.
@@ -1136,17 +1321,6 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
       watchdog += " (default)";
     }
     return watchdog;
-  }
-
-  if (var == "INVUTC") {
-    if (inverter_modbus_utc_epoch_s == 0) {
-      return "not yet received";
-    }
-    // Emitted as raw epoch seconds and turned into a date by the page. Formatting it here would pull
-    // strftime and the newlib time conversion tables into the image for the sake of one label.
-    char epoch[21];
-    snprintf(epoch, sizeof(epoch), "%llu", (unsigned long long)inverter_modbus_utc_epoch_s);
-    return String(epoch);
   }
 
   if (var == "PRECHGMS") {
@@ -1167,6 +1341,10 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "LEAFAUTOOFS") {
     return settings.getBool("LEAFAUTOOFS", true) ? "checked" : "";
+  }
+
+  if (var == "VOLVOINSPECT") {
+    return settings.getBool("VOLVOINSPECT") ? "checked" : "";
   }
 
   if (var == "DIGITALHVIL") {
@@ -1389,7 +1567,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
     )rawliteral"
 #define CHARGER_CARD_HTML \
   R"rawliteral(
-     <div style='background-color: #FF6E00; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%CHARGER_CLASS%">
+     <div style='background-color: #FF6E00; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%CHARGER_CLASS% needs-hw">
 
       <h4>
         Charger HVDC Enabled: <span class="%CHG_HV_CLASS%">%CHG_HV%</span>
@@ -1515,7 +1693,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
-// BMW i3 SOC Havrla selector, left out on small flash devices together with the calculation
+// BMW i3 SOC Havrla selector, end-of-charge power and charge ramp shift, left out on small flash devices together with the calculation
 #define BMWI3_SOCHAVR_SETTING_HTML \
   R"rawliteral(
         <div class="if-bmw-i3">
@@ -1525,9 +1703,35 @@ String qnhck_zero_text(uint16_t zero_mV) {
           %BMWI3SOCHAVR%
           </select>
         </div>
+        <div class="if-bmw-i3">
+          <label for='BMWI3ENDCHGW'>End-of-charge power, watt: </label>
+          <input type='number' name='BMWI3ENDCHGW' id='BMWI3ENDCHGW' value="%BMWI3ENDCHGW%"
+            min="100" max="5000" step="1"
+            title="Charge power the highest cell voltage ramp ends at near full (about 400 W = 1 A)" />
+        </div>
+        <div class="if-bmw-i3">
+          <label for='BMWI3RAMPMV'>Charge ramp shift, mV: </label>
+          <input type='number' name='BMWI3RAMPMV' id='BMWI3RAMPMV' value="%BMWI3RAMPMV%"
+            min="0" max="10" step="1"
+            title="Moves the highest cell voltage charge ramp up so full power is kept longer. The ramp end never goes above the max cell voltage - 10 mV" />
+        </div>
 )rawliteral"
 #else
 #define BMWI3_SOCHAVR_SETTING_HTML ""
+#endif  // SMALL_FLASH_DEVICE
+
+#ifndef SMALL_FLASH_DEVICE
+// GivEnergy LV battery serial, left out on small flash devices together with the protocol
+#define GIVENERGY_LV_SETTING_HTML \
+  R"rawliteral(
+        <div class="if-givenergy">
+        <label>GivEnergy, battery serial: </label>
+        <input type='text' name='GIVSERIAL' value="%GIVSERIAL%" pattern="[A-Za-z0-9]{10}"
+        placeholder="EM2026G001" />
+        </div>
+)rawliteral"
+#else
+#define GIVENERGY_LV_SETTING_HTML ""
 #endif  // SMALL_FLASH_DEVICE
 
 #define SYSLOG_SETTING_HTML \
@@ -1548,6 +1752,49 @@ String qnhck_zero_text(uint16_t zero_mV) {
               min="0" max="23" step="1" />
         </div>
   )rawliteral"
+
+#ifdef HW_UNIFIED_S3
+// While the selected battery or inverter needs ports the board config does not
+// enable (the data-needs attribute options_for_board() gives its option), a note
+// under its list names them, with a link to the Hardware configuration page. It
+// looks like a help text, tinted to stand out. help.js moves the list into a
+// wrapper and expects an open help text right after that wrapper, so the note
+// goes below the help text.
+#define PORT_NOTE_SCRIPT \
+  R"rawliteral(
+          ['battery', 'inverter'].forEach(function(name) {
+            var s = document.querySelector('select[name=' + name + ']');
+            if (!s) return;
+            var note = document.createElement('div'), at = s.parentNode.className == 'hw' ? s.parentNode : s;
+            note.style.cssText = 'grid-column:1/-1;margin:0 0 6px;padding:8px 10px;border-radius:8px;' +
+              'background:#4d3d14;color:#ffe8a8;font-size:.9em;line-height:1.4;text-align:left';
+            if (at.nextElementSibling && at.nextElementSibling.className == 'hb') at = at.nextElementSibling;
+            at.after(note);
+            function show() {
+              var o = s.options[s.selectedIndex], ports = o && o.dataset.needs ? o.dataset.needs.split(' ') : [];
+              note.style.display = ports.length ? '' : 'none';
+              note.textContent = '';
+              if (!ports.length) return;
+              note.append(o.textContent + ' needs the ');
+              ports.forEach(function(p, i) {
+                var c = document.createElement('code');
+                c.textContent = p;
+                if (i) note.append(i < ports.length - 1 ? ', ' : ' and ');
+                note.append(c);
+              });
+              var a = document.createElement('a');
+              a.href = '/hardware';
+              a.textContent = 'Hardware configuration';
+              a.style.color = '#ffd54f';
+              note.append(ports.length > 1 ? ' ports. Enable them in the ' : ' port. Enable it in the ', a, '.');
+            }
+            s.addEventListener('change', show);
+            show();
+          });
+)rawliteral"
+#else
+#define PORT_NOTE_SCRIPT ""
+#endif
 
 #define SETTINGS_HTML_SCRIPTS \
   R"rawliteral(
@@ -1572,7 +1819,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
       }
     }
 
-    function editComplete(){if(this.status==200){window.location.reload();}}
+    function editComplete(){if(this.status==200){window.location.reload();}else{alert(this.responseText||'Invalid input');}}
 
     function editError(){alert('Invalid input');}
         function editRecoveryMode(){var value=prompt('Extremely dangerous option. Emergency charge allows recovery for a severely undercharged battery. Limit charge power to avoid cell rupture and possible fire. Start 30min recovery process? (0 = No, 1 = Yes):');
@@ -1584,18 +1831,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
         XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateBatterySize?value='+value,true);xhr.send();}else{
           alert('Invalid value. Please enter a value between 1 and 400000.');}}}
 
-        function editUseScaledSOC(){var value=prompt('Extends battery life by rescaling the SOC within the configured minimum and maximum percentage. Should SOC scaling be applied? (0 = No, 1 = Yes):');
-          if(value!==null){if(value==0||value==1){var xhr=new 
-        XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateUseScaledSOC?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between 0 and 1.');}}}
+        function editToggle(b,r,n){if(confirm('Are you sure you want to '+b.textContent.toLowerCase()+' '+n+'?')){var xhr=new
+        XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET',r+'?value='+(b.textContent=='Enable'?1:0),true);xhr.send();}}
     
-        function editSocMax(){var value=prompt('Inverter will see fully charged (100pct)SOC when this value is reached. Enter new maximum SOC value that battery will charge to (50.0-100.0):');if(value!==null){if(value>=50&&value<=100){var xhr=new 
+        function editSocMax(){var value=prompt('Inverter will see fully charged (100pct)SOC when this value is reached. Enter new maximum SOC value that battery will charge to (50.0-100.0):');if(value!==null){if(value.trim()!==''&&value>=50&&value<=100){var xhr=new
         XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateSocMax?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between 50.0 and 100.0');}}}
     
 
 
         function editSocMin(){
           var value=prompt('Inverter will see completely discharged (0pct)SOC when this value is reached. Advanced users can set to negative values. Enter new minimum SOC value that battery will discharge to (-10.0to50.0):');
-          if(value!==null){if(value>=-10&&value<=50){var xhr=new 
+          if(value!==null){if(value.trim()!==''&&value>=-10&&value<=50){var xhr=new
         XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateSocMin?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between -10 and 50.0');}}}
     
         function editMaxChargeA(){var value=prompt('Some inverters needs to be artificially limited. Enter new maximum charge current in A (0-1000.0):');if(value!==null){if(value>=0&&value<=1000){var xhr=new 
@@ -1603,9 +1849,6 @@ String qnhck_zero_text(uint16_t zero_mV) {
     
         function editMaxDischargeA(){var value=prompt('Some inverters needs to be artificially limited. Enter new maximum discharge current in A (0-1000.0):');if(value!==null){if(value>=0&&value<=1000){var xhr=new 
         XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateMaxDischargeA?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between 0 and 1000.0');}}}
-    
-        function editUseVoltageLimit(){var value=prompt('Enable this option to manually restrict charge/discharge to a specific voltage set below. If disabled the emulator automatically determines this based on battery limits. Restrict manually? (0 = No, 1 = Yes):');if(value!==null){if(value==0||value==1){var xhr=new 
-        XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateUseVoltageLimit?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between 0 and 1.');}}}
     
         function editMaxChargeVoltage(){var value=prompt('Some inverters needs to be artificially limited. Enter new voltage setpoint batttery should charge to (0-1000.0):');if(value!==null){if(value>=0&&value<=1000){var 
         xhr=new XMLHttpRequest();xhr.onload=editComplete;xhr.onerror=editError;xhr.open('GET','/updateMaxChargeVoltage?value='+value,true);xhr.send();}else{alert('Invalid value. Please enter a value between 0 and 1000.0');}}}
@@ -1662,9 +1905,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
             sel.addEventListener('change', syncShunt);
           });
           syncShunt();
-
-          var iu=document.getElementById('invutc'),ie=iu?+iu.textContent:0;
-          if(ie>0&&ie<4e12){iu.textContent=new Date(ie*1000).toISOString().replace('T',' ').slice(0,19);}
+          %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT R"rawliteral(
     </script>
 )rawliteral"
 
@@ -1680,6 +1921,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
     .hidden {
       display: none;
     }
+    %HWCFGCSS%
     .active {
       color: white;
     }
@@ -1762,6 +2004,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     form .if-bmw-i3 { display: none; }
     form[data-battery="2"] .if-bmw-i3 {
+      display: contents;
+    }
+
+    form .if-volvo-spa { display: none; }
+    form[data-battery="35"] .if-volvo-spa, form[data-battery="36"] .if-volvo-spa {
       display: contents;
     }
 
@@ -1864,6 +2111,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: contents;
     }
 
+    form .if-invreboot { display: none; }
+    form[data-inverter="3"] .if-invreboot,
+    form[data-inverter="27"] .if-invreboot {
+      display: contents;
+    }
+
+    form .if-givenergy { display: none; }
+    form[data-inverter="27"] .if-givenergy {
+      display: contents;
+    }
+
     form .if-pylon { display: none; }
     form[data-battery="22"] .if-pylon,
     form[data-inverter="10"] .if-pylon {
@@ -1940,10 +2198,10 @@ String qnhck_zero_text(uint16_t zero_mV) {
     </style>
 )rawliteral"
 
-#define SETTINGS_HTML_BODY          \
+#define SETTINGS_HTML_BODY \
   R"rawliteral(
-  )rawliteral" INDEX_HTML_NAV_START \
-  R"rawliteral(<button onclick="askFactoryReset()">Factory reset</button>)rawliteral" INDEX_HTML_NAV_END R"rawliteral(
+  )rawliteral" INDEX_HTML_NAV_START R"rawliteral(%HWCFGBTN%)rawliteral" INDEX_HTML_NAV_END R"rawliteral(
+  %HWCFGNOTICE%
 
   <script>
   function validateWebAuthPassword() {
@@ -2120,7 +2378,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
         </div>
 
-        <div class="settings-card">
+        <div class="settings-card needs-hw">
         <h3>Battery config</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
@@ -2135,6 +2393,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
             <label for='interlock'>Interlock required: </label>
             <input type='checkbox' name='INTERLOCKREQ' id='interlock' value='on' %INTERLOCKREQ% />
+        </div>
+
+        <div class="if-volvo-spa">
+            <label for='VOLVOINSPECT'>Inspection mode (never close contactors, keep DTCs): </label>
+            <input type='checkbox' name='VOLVOINSPECT' id='VOLVOINSPECT' value='on' %VOLVOINSPECT% />
         </div>
 
         <div class="if-daly">
@@ -2286,7 +2549,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
         </div>
 
-        <div class="settings-card">
+        <div class="settings-card needs-hw">
       <h3>Inverter config</h3>
       <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
@@ -2324,16 +2587,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <input type='checkbox' name='DEYEBYD' value='on' %DEYEBYD% />
         </div>
 
-        <div class="if-bydmodbus">
+        <div class="if-invreboot">
         <label>Accept reboot command from inverter: </label>
         <input type='checkbox' name='INVACCREB' value='on' %INVACCREB% />
-
+        </div>
+)rawliteral" GIVENERGY_LV_SETTING_HTML R"rawliteral(
+        <div class="if-bydmodbus">
         <label>Fronius Primo, 450V maxvoltage cap: </label>
         <input type='checkbox' name='PRIMOGEN24' value='on' %PRIMOGEN24% />
 
         <label>WatchDog Timeout: </label><span class='settings-value'>%INVWDT%</span>
-
-        <label>Inverter time (UTC): </label><span class='settings-value' id='invutc'>%INVUTC%</span>
         </div>
 
         <div class="if-pylonish">
@@ -2417,7 +2680,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
         </div>
 
-        <div class="settings-card">
+        <div class="settings-card needs-hw">
         <h3>Optional components config</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 )rawliteral" CHARGER_SETTINGS_HTML R"rawliteral(
@@ -2435,8 +2698,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
         </div>
 
-        <div class="settings-card">
-        <h3>Hardware config</h3>
+        <div class="settings-card needs-hw">
+        <h3>Hardware settings</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
         <label>Equipment stop button: </label><select name='EQSTOP'>
@@ -2531,7 +2794,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
         </div>
 
-        <div class="settings-card">
+        <div class="settings-card needs-hw">
         <h3>Integration settings</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
@@ -2587,7 +2850,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
         </div>
 
-        <div class="settings-card">
+        <div class="settings-card needs-hw">
         <h3>Debug options</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
@@ -2636,11 +2899,13 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </form>
     </div>
 
-    <div style='background-color: #333; padding: 10px; margin-bottom: 10px; border-radius: 50px'>
+    <div style='background-color: #333; padding: 10px; margin-bottom: 10px; border-radius: 50px' class="needs-hw">
 
-      <h4>Battery interface: <span id='Battery'>%BATTERYINTF%</span></h4>
+      <h4>Battery%BATTERYNUM% interface: <span id='Battery'>%BATTERYINTF%</span></h4>
 
-      <h4 class="%BATTERY2CLASS%">Battery interface: <span id='Battery2'>%BATTERY2INTF%</span></h4>
+      <h4 class="%BATTERY2CLASS%">Battery 2 interface: <span id='Battery2'>%BATTERY2INTF%</span></h4>
+
+      <h4 class="%BATTERY3CLASS%">Battery 3 interface: <span id='Battery3'>%BATTERY3INTF%</span></h4>
 
       <h4 class="%INVCLASS%">Inverter interface: <span id='Inverter'>%INVINTF%</span></h4>
 
@@ -2648,11 +2913,11 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     </div>
 
-    <div style='background-color: #2D3F2F; padding: 10px; margin-bottom: 10px;border-radius: 50px'>
+    <div style='background-color: #2D3F2F; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="needs-hw">
 
       <h4 class='%BATTERY_WH_CLASS%' data-h=battwh>Battery capacity: <span id='BATTERY_WH_MAX'>%BATTERY_WH_MAX% Wh </span> <button onclick='editWh()'>Edit</button></h4>
 
-      <h4 data-h=socscale>Rescale SOC: <span id='BATTERY_USE_SCALED_SOC'>%SOC_SCALING%</span> <button onclick='editUseScaledSOC()'>Edit</button></h4>
+      <h4 data-h=socscale>Rescale SOC: <button onclick='editToggle(this,"/updateUseScaledSOC","Rescale SOC")'>%SOC_SCALING%</button></h4>
 
       <h4 class='%SOC_SCALING_ACTIVE_CLASS%'><span>SOC max percentage: %SOC_MAX_PERCENTAGE%</span> <button onclick='editSocMax()'>Edit</button></h4>
 
@@ -2662,9 +2927,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
       <h4 data-h=maxdchga>Max discharge current: %MAX_DISCHARGE_SPEED% A </span><button onclick='editMaxDischargeA()'>Edit</button></h4>
 
-      <h4 data-h=vlimits>Manual charge voltage limits: <span id='BATTERY_USE_VOLTAGE_LIMITS'>
-        <span class='%VOLTAGE_LIMITS_CLASS%'>%VOLTAGE_LIMITS%</span>
-                </span> <button onclick='editUseVoltageLimit()'>Edit</button></h4>
+      <h4 data-h=vlimits>Manual charge voltage limits: <button onclick='editToggle(this,"/updateUseVoltageLimit","manual charge voltage limits")'>%VOLTAGE_LIMITS%</button></h4>
 
       <h4 class='%VOLTAGE_LIMITS_ACTIVE_CLASS%'>Target charge voltage: %CHARGE_VOLTAGE% V </span> <button onclick='editMaxChargeVoltage()'>Edit</button></h4>
 
@@ -2680,7 +2943,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     <!--if (battery && battery->supports_manual_balancing()) {-->
       
-    <div style='background-color: #303E47; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%MANUAL_BAL_CLASS%">
+    <div style='background-color: #303E47; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%MANUAL_BAL_CLASS% needs-hw">
 
           <h4>Manual LFP balancing: <span id='TSL_BAL_ACT'><span class="%MANUAL_BALANCING_CLASS%">%MANUAL_BALANCING%</span>
           </span> <button onclick='editTeslaBalAct()'>Edit</button></h4>
@@ -2699,6 +2962,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
 )rawliteral" CHARGER_CARD_HTML R"rawliteral(
     
   </div>
+
+  <button onclick="askFactoryReset()">Factory reset</button>
 
 )rawliteral"
 

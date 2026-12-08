@@ -6,9 +6,13 @@
 #include "../../charger/CanCharger.h"
 #endif  // SMALL_FLASH_DEVICE
 #include "../../communication/can/comm_can.h"
+#include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/display/display_modes.h"
 #include "../../devboard/mqtt/mqtt.h"
+#ifdef HW_UNIFIED_S3
+#include "../../devboard/hal/board_config.h"
+#endif
 #include "../../devboard/network/hostname.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
@@ -79,14 +83,27 @@ void init_stored_settings() {
     datalayer.battery2.info.total_capacity_Wh = temp;
     datalayer.battery3.info.total_capacity_Wh = temp;
   }
-  temp = settings.getUInt("MAXPERCENTAGE", false);
-  if (temp != 0) {
-    datalayer.battery_settings.max_percentage = temp * 10;  // Multiply by 10 for backwards compatibility
+  /* The saved SOC window, held to the same limits as an edit on the settings page: an end that is
+     missing or outside them keeps its default, and so does a minimum that is not below the
+     maximum. Saved in 0.1 % steps for backwards compatibility, hence the * 10. */
+  const uint32_t saved_max = settings.getUInt("MAXPERCENTAGE", 0);
+  if (saved_max >= (uint32_t)(SOC_MAX_PERCENTAGE_LOWEST / 10) &&
+      saved_max <= (uint32_t)(SOC_MAX_PERCENTAGE_HIGHEST / 10)) {
+    datalayer.battery_settings.max_percentage = (uint16_t)(saved_max * 10);
   }
-  int32_t temp2 = settings.getInt("MINPERCENTAGE", false);
-  if (temp2 <= 500 && temp2 >= -100) {
-    datalayer.battery_settings.min_percentage = temp2 * 10;  // Multiply by 10 for backwards compatibility
+  int32_t saved_min = settings.getInt("MINPERCENTAGE", INT32_MIN);
+  if (saved_min == INT32_MIN && settings.settingExists("MINPERCENTAGE")) {
+    /* Saved unsigned until negative minimums came in (October 2025). getInt() cannot read such an
+       entry, so an install that has not changed its minimum since got 0 % at every boot */
+    saved_min = (int32_t)settings.getUInt("MINPERCENTAGE", 0);
   }
+  if (saved_min >= SOC_MIN_PERCENTAGE_LOWEST / 10 && saved_min <= SOC_MIN_PERCENTAGE_HIGHEST / 10 &&
+      soc_window_valid(saved_min * 10, datalayer.battery_settings.max_percentage)) {
+    datalayer.battery_settings.min_percentage = (int16_t)(saved_min * 10);
+  }
+  // The window in use starts out as the saved one. MQTT SET_SCALESOC moves only the one in use
+  datalayer.battery_settings.user_set_max_percentage = datalayer.battery_settings.max_percentage;
+  datalayer.battery_settings.user_set_min_percentage = datalayer.battery_settings.min_percentage;
   datalayer.battery_settings.max_user_set_charge_dA =
       settings.getUInt("MAXCHARGEAMP", datalayer.battery_settings.max_user_set_charge_dA);
   datalayer.battery_settings.max_user_set_discharge_dA =
@@ -158,6 +175,7 @@ void init_stored_settings() {
     user_selected_LEAF_chg_sta_rq[pack] = request > 2 ? 0 : request;
   }
   user_selected_LEAF_auto_current_offset = settings.getBool("LEAFAUTOOFS", true);
+  user_selected_volvo_inspection_mode = settings.getBool("VOLVOINSPECT", false);
   user_selected_daly_power_per_percent = settings.getUInt("DALYPWRPCT", 50);
   user_selected_daly_power_per_dV = settings.getUInt("DALYPWRDV", 50);
   user_selected_daly_power_per_dV_start = settings.getUInt("DALYDVSTART", 20);
@@ -171,6 +189,16 @@ void init_stored_settings() {
   if (user_selected_bmw_i3_soc_havrla > 2) {
     user_selected_bmw_i3_soc_havrla = 0;
   }
+  uint32_t bmw_i3_end_charge_power_W = settings.getUInt("BMWI3ENDCHGW", 400);
+  if (bmw_i3_end_charge_power_W < 100 || bmw_i3_end_charge_power_W > 5000) {
+    bmw_i3_end_charge_power_W = 400;
+  }
+  user_selected_bmw_i3_end_charge_power_W = (uint16_t)bmw_i3_end_charge_power_W;
+  uint32_t bmw_i3_charge_ramp_shift_mV = settings.getUInt("BMWI3RAMPMV", 0);
+  if (bmw_i3_charge_ramp_shift_mV > 10) {
+    bmw_i3_charge_ramp_shift_mV = 0;
+  }
+  user_selected_bmw_i3_charge_ramp_shift_mV = (uint8_t)bmw_i3_charge_ramp_shift_mV;
 #endif  // SMALL_FLASH_DEVICE
   user_selected_tesla_GTW_country = settings.getUInt("GTWCOUNTRY", user_selected_tesla_GTW_country);
   user_selected_tesla_GTW_rightHandDrive = settings.getBool("GTWRHD", user_selected_tesla_GTW_rightHandDrive);
@@ -179,6 +207,9 @@ void init_stored_settings() {
   user_selected_tesla_GTW_packEnergy = settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy);
   user_selected_primo_gen24 = settings.getBool("PRIMOGEN24", false);
   user_selected_accept_inverter_reboot = settings.getBool("INVACCREB", false);
+#ifndef SMALL_FLASH_DEVICE
+  user_selected_givenergy_lv_serial = settings.getString("GIVSERIAL").c_str();
+#endif  // SMALL_FLASH_DEVICE
   // Watchdog period the inverter last told us about, or the default if it never has
   inverter_modbus_watchdog_timeout_s = settings.getUInt("INVWDTMO", MODBUS_INV_WATCHDOG_DEFAULT_S);
 
@@ -262,6 +293,23 @@ void init_stored_settings() {
   precharge_inverter_normally_open_contactor = settings.getBool("NOINVDISC", false);
   precharge_max_precharge_time_before_fault = settings.getUInt("MAXPRETIME", 15000);
   Precharge_max_PWM_Freq = settings.getUInt("MAXPREFREQ", 34000);
+
+#ifdef HW_UNIFIED_S3
+  // The settings page hides a setting the board config gives no port to, and keeps its
+  // saved value for when the port comes back. Until then the value is ignored, rather
+  // than starting a feature that can only fail for want of its pins.
+  if (!board_config.has_equipment_stop()) {
+    equipment_stop_behavior = STOP_BUTTON_BEHAVIOR::NOT_CONNECTED;
+  }
+  contactor_control_enabled = contactor_control_enabled && board_config.has_contactors();
+  contactor_control_enabled_double_battery =
+      contactor_control_enabled_double_battery && board_config.has_second_battery_contactors();
+  contactor_control_enabled_triple_battery =
+      contactor_control_enabled_triple_battery && board_config.has_third_battery_contactors();
+  periodic_bms_reset = periodic_bms_reset && board_config.has_bms_power();
+  remote_bms_reset = remote_bms_reset && board_config.has_bms_power();
+  precharge_control_enabled = precharge_control_enabled && board_config.has_precharge_control();
+#endif
 
   datalayer.system.info.performance_measurement_active = settings.getBool("PERFPROFILE", false);
   datalayer.system.info.CAN_usb_logging_active = settings.getBool("CANLOGUSB", false);
@@ -425,8 +473,10 @@ void store_settings() {
 
   settings.saveUInt("BATTERY_WH_MAX", datalayer.battery.info.total_capacity_Wh);
   settings.saveBool("USE_SCALED_SOC", datalayer.battery_settings.soc_scaling_active);
-  settings.saveUInt("MAXPERCENTAGE", datalayer.battery_settings.max_percentage / 10);
-  settings.saveInt("MINPERCENTAGE", datalayer.battery_settings.min_percentage / 10);
+  // The saved window, not the one in use: that may hold an MQTT SET_SCALESOC value, which must
+  // not outlive a reboot just because some other setting was saved meanwhile
+  settings.saveUInt("MAXPERCENTAGE", datalayer.battery_settings.user_set_max_percentage / 10);
+  settings.saveInt("MINPERCENTAGE", datalayer.battery_settings.user_set_min_percentage / 10);
   settings.saveUInt("MAXCHARGEAMP", datalayer.battery_settings.max_user_set_charge_dA);
   settings.saveUInt("MAXDISCHARGEAMP", datalayer.battery_settings.max_user_set_discharge_dA);
   settings.saveBool("USEVOLTLIMITS", datalayer.battery_settings.user_set_voltage_limits_active);
