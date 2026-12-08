@@ -35,8 +35,11 @@ inline constexpr uint8_t SSD130X_INIT_SEQUENCE[] = {
     0x40,
     0xa4,  // resume RAM content
     0xa6,  // normal (not inverted)
-    0xaf,  // display on
+           // Display stays off. RAM is undefined after power-on, so display.cpp
+           // turns the panel on only after the first page is drawn.
 };
+
+inline constexpr uint8_t SSD130X_DISPLAY_ON = 0xaf;
 
 /* Prefer 0x3C; use 0x3D when only the address-jumper ACK is present.
    Returns 0 if neither address ACKs. */
