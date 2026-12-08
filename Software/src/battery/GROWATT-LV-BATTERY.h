@@ -12,8 +12,8 @@
 //  - This implementation behaves as the PCS (inverter) side of the link.
 //  - It sends the PCS->BMS keepalive (0x301) at 1 Hz; the real hardware
 //    enables charge/discharge within 2-4s of seeing this frame.
-//  - It parses BMS->PCS frames (0x311-0x314, 0x315-0x318, 0x319) and
-//    populates the datalayer.
+//  - It parses BMS->PCS frames (0x311-0x314, 0x315-0x318, 0x319, 0x322)
+//    and populates the datalayer.
 //
 // Byte layout and bit positions below were confirmed against a real
 // GBLI6532 (2-pack system) paired with a genuine Growatt SPH6000 inverter,
@@ -21,9 +21,17 @@
 // is based on (github.com/schmellic/growatt2solis). Notably:
 //  - 0x311 byte 7 bits 5/6 are the charge/discharge-enable bits, and are
 //    authoritative: a real idle->discharge->charge capture showed them
-//    track live BMS state correctly, while 0x319's own enable bits (byte 0
-//    bits 5/6) stayed constant throughout, including during a real ~10A
-//    discharge. 0x319's bits are used only before the first 0x311 arrives.
+//    track live BMS state correctly.
+//  - 0x319 byte 0 is read as the protocol's Table 5 gives it, which comes
+//    from the spec and not from that capture: bit 7 charge enable, bit 6
+//    discharge enable, bits 5 and 4 the force-charge requests. The capture
+//    showed bits 5 and 6 staying constant throughout, including during a
+//    real ~10A discharge. That is what Table 5 predicts for the
+//    force-charge request and discharge enable on a pack that is neither
+//    nearly empty nor blocked. 0x311 stays authoritative because it also
+//    carries the limits these bits gate and is the frame the aliveness
+//    check follows; 0x319's enable bits are used only before the first
+//    0x311 arrives.
 //  - 0x312 byte 4 is the live parallel pack count, confirmed against a real
 //    2-pack system reporting exactly 2x the single-pack current ceiling.
 //  - 0x313 bytes 0-1 (pack voltage) are 0.01V, not 0.1V - confirmed by
@@ -62,6 +70,12 @@ class GrowattLvBattery : public CanBattery {
   void transmit_can(unsigned long currentMillis) override;
 
   static constexpr const char* Name = "Growatt LV (GBLI-series) battery via CAN, 500kbit/s";
+
+  // The parsed enable and force-charge flags, read-only
+  bool charge_enabled() const { return charge_en; }
+  bool discharge_enabled() const { return discharge_en; }
+  bool force_charge_1_requested() const { return force_chg_1; }
+  bool force_charge_2_requested() const { return force_chg_2; }
 
  private:
   // GBLI6532 datasheet: 5kW / 104.2A max charge/discharge per pack. A real
@@ -142,13 +156,20 @@ class GrowattLvBattery : public CanBattery {
 
   bool charge_en = false;
   bool discharge_en = false;
-  bool force_chg_1 = false;
-  bool force_chg_2 = false;
+  bool force_chg_1 = false;  // 0x319 byte 0 bit 5: request force charge I
+  bool force_chg_2 = false;  // 0x319 byte 0 bit 4: request force charge II (NULL per spec)
 
   // 0x319 bytes 1-4: fallback max/min cell voltage (1 mV), used only when no
   // per-cell frame (0x315-0x318) has populated a cell - see update_values().
   uint16_t max_cell_mV_319 = 0;
   uint16_t min_cell_mV_319 = 0;
+
+  // 0x322 bytes 0-3: the highest and lowest cell temperatures (0.1 degC)
+  int16_t temp_max_dC_322 = 0;
+  int16_t temp_min_dC_322 = 0;
+  bool have_322 = false;
+  // uint32_t for the same reason as last_311_millis.
+  uint32_t last_322_millis = 0;
 };
 
 #endif

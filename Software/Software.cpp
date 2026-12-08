@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "HardwareSerial.h"
+#include "esp_rom_sys.h"  // esp_rom_get_reset_reason()
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -21,8 +22,10 @@
 #include "src/datalayer/datalayer.h"
 #include "src/devboard/display/display.h"
 #include "src/devboard/espnow/espnow.h"
+#include "src/devboard/hal/board_config.h"
 #include "src/devboard/mqtt/mqtt.h"
 #include "src/devboard/safety/parallel_safety.h"
+#include "src/devboard/safety/restart_core_reset.h"
 #include "src/devboard/safety/safety.h"
 #include "src/devboard/sdcard/sdcard.h"
 #include "src/devboard/utils/events.h"
@@ -30,6 +33,7 @@
 #include "src/devboard/utils/logging.h"
 #include "src/devboard/utils/ota_confirm_gate.h"
 #include "src/devboard/utils/ota_rollback.h"
+#include "src/devboard/utils/system_clock.h"
 #include "src/devboard/utils/time_meas.h"
 #include "src/devboard/utils/timer.h"
 #include "src/devboard/utils/types.h"
@@ -41,12 +45,18 @@
 #include "src/inverter/INVERTERS.h"
 
 #if !defined(HW_LILYGO) && !defined(HW_LILYGO2CAN) && !defined(HW_STARK) && !defined(HW_3LB) && !defined(HW_BECOM) && \
-    !defined(HW_WAVESHARE) && !defined(HW_DEVKIT) && !defined(HW_DFROBOT_EDGE101)
+    !defined(HW_WAVESHARE) && !defined(HW_DEVKIT) && !defined(HW_DFROBOT_EDGE101) && !defined(HW_UNIFIED_S3)
 #error You must select a target hardware!
 #endif
 
-// The current software version, shown on webserver
-const char* version_number = BUILD_VERSION;
+/* The current software version, shown on webserver.
+   Kept as the image's custom app description, at a fixed offset right after esp_app_desc_t,
+   so a later build can read it back from this image's slot (see ota_rollback.h). */
+static const struct {
+  uint32_t magic;
+  char version[sizeof(BUILD_VERSION)];
+} build_version_record __attribute__((section(".rodata_custom_desc"))) = {OTA_BUILD_VERSION_MAGIC, BUILD_VERSION};
+const char* version_number = build_version_record.version;
 
 // Interval timers. Time values are uint32_t on purpose: that is the width
 // millis() actually has on the target, so the wrap arithmetic is identical on
@@ -82,7 +92,7 @@ void init_serial() {
   // availableForWrite() report ring-buffer space rather than raw FIFO space.
   Serial.setTxBufferSize(1024);
   Serial.begin(115200);
-#if (HW_LILYGO2CAN || HW_BECOM || HW_WAVESHARE)
+#if (HW_LILYGO2CAN || HW_BECOM || HW_WAVESHARE || HW_UNIFIED_S3)
   // Wait up to 100ms for Serial to be available. On the ESP32S3 Serial is
   // provided by the USB controller, so will only work if the board is connected
   // to a computer.
@@ -140,7 +150,13 @@ void logging_loop(void*) {
   bool sd_initialized = false;
 
   init_logging_buffers();
+#ifdef HW_UNIFIED_S3
+  // Without an sdcard port in the board config there is no card to set up,
+  // which is no fault, so the SD init failure event stays down.
+  sd_initialized = esp32hal->SD_CS_PIN() != GPIO_NUM_NC && init_sdcard();
+#else
   sd_initialized = init_sdcard();
+#endif
 
   // If the SD failed to init (delete the buffers and disable SD logging)
   if (!sd_initialized) {
@@ -499,7 +515,9 @@ void check_reset_reason() {
       set_event(EVENT_RESET_TASK_WDT, reason);
       break;
     case ESP_RST_WDT:  //Reset due to other watchdogs
-      set_event(EVENT_RESET_WDT, reason);
+      // Hardware reason as data, it tells which one: 16 RTC watchdog, whole chip with RTC; 9 RTC watchdog,
+      // digital core only; 13 RTC watchdog, CPU only; 18 super watchdog
+      set_event(EVENT_RESET_WDT, (int16_t)esp_rom_get_reset_reason(0));
       break;
     case ESP_RST_DEEPSLEEP:  //Reset after exiting deep sleep mode
       set_event(EVENT_RESET_DEEPSLEEP, reason);
@@ -692,6 +710,10 @@ void setup() {
     }
   }
 
+  // Before the connectivity task starts Wi-Fi: this shutdown handler never returns, so it has to run after
+  // the one Wi-Fi adds, and esp_restart() runs them newest first
+  register_restart_core_reset();
+
   /* AFTER init_stored_settings(), because that is what turns the log sinks on.
      Reported earlier, the warning line went nowhere: web, USB, syslog and SD
      logging are all switched on from stored settings, so a rollback report made
@@ -701,6 +723,9 @@ void setup() {
      which is what the placement was for: reading settings is the one step that
      has to come first. */
   report_ota_rollback();
+
+  // Before the web server and the inverter can read the clock, and after the log sinks are on
+  clock_restore();
 
   // AP-button recovery must always run
   xTaskCreatePinnedToCore((TaskFunction_t)&connectivity_loop, "connectivity_loop", 4096, NULL, TASK_CONNECTIVITY_PRIO,
@@ -715,50 +740,63 @@ void setup() {
   }
 #endif  // SDCARD
 
-  init_contactors(esp_reset_reason() == ESP_RST_POWERON);
+#ifdef HW_UNIFIED_S3
+  // Minimal mode: with no board config there are no pins to drive, and every init
+  // below would allocate pins the configuration never named. Skipping the block
+  // keeps one clear log line instead of a screenful of GPIO_NOT_DEFINED events.
+  if (board_config.valid) {
+#endif
+    init_contactors(esp_reset_reason() == ESP_RST_POWERON);
 
-  // Release any pins latched across the reboot. MUST run after init_contactors(), which
-  // re-drives held pins (e.g. BMS_POWER HIGH) to their intended level while still latched;
-  // releasing then hands that level to the pad with no glitch. Runs unconditionally so a
-  // stale hold from a previous session is always cleared. No-op on boards without hold pins.
-  release_pins_across_reset();
+    // Release any pins latched across the reboot. MUST run after init_contactors(), which
+    // re-drives held pins (e.g. BMS_POWER HIGH) to their intended level while still latched;
+    // releasing then hands that level to the pad with no glitch. Runs unconditionally so a
+    // stale hold from a previous session is always cleared. No-op on boards without hold pins.
+    release_pins_across_reset();
 
-  init_precharge_control();
+    init_precharge_control();
 
-  init_rs485();
+    init_rs485();
 
 #ifndef SMALL_FLASH_DEVICE
-  setup_charger();
+    setup_charger();
 #endif  // SMALL_FLASH_DEVICE
-  setup_inverter();
-  setup_battery();
+    setup_inverter();
+    setup_battery();
 
-  /* Some battery types mandate the SOC-based charge power taper. Enforce at
-     runtime regardless of stored settings, and restrict the start SOC to
-     50-85% (band 1500-5000 pptt) for them. The settings UI reflects this by
-     rendering the checkbox checked and disabled. */
-  if (battery && battery->mandatory_charge_taper()) {
-    if (!charge_taper_soc) {
-      charge_taper_soc = true;
-      logging.println("Charge power tapering based on SOC is mandatory for this battery type, enabling");
+    /* Some battery types mandate the SOC-based charge power taper. Enforce at
+       runtime regardless of stored settings, and restrict the start SOC to
+       50-85% (band 1500-5000 pptt) for them. The settings UI reflects this by
+       rendering the checkbox checked and disabled. */
+    if (battery && battery->mandatory_charge_taper()) {
+      if (!charge_taper_soc) {
+        charge_taper_soc = true;
+        logging.println("Charge power tapering based on SOC is mandatory for this battery type, enabling");
+      }
+      if (charge_taper_band_pptt < 1500) {
+        charge_taper_band_pptt = 1500;  // Start SOC capped at 85% for mandatory-taper batteries
+        logging.println("Charge taper start SOC limited to 85% for this battery type");
+      } else if (charge_taper_band_pptt > 5000) {
+        charge_taper_band_pptt = 5000;  // Start SOC raised to 50% minimum
+      }
     }
-    if (charge_taper_band_pptt < 1500) {
-      charge_taper_band_pptt = 1500;  // Start SOC capped at 85% for mandatory-taper batteries
-      logging.println("Charge taper start SOC limited to 85% for this battery type");
-    } else if (charge_taper_band_pptt > 5000) {
-      charge_taper_band_pptt = 5000;  // Start SOC raised to 50% minimum
-    }
+
+    setup_shunt();
+
+    // Init CAN only after any CAN receivers have had a chance to register.
+    init_CAN();
+
+    init_equipment_stop_button();
+#ifdef HW_UNIFIED_S3
+  } else {
+    logging.println("No hardware configuration loaded - upload one from the web UI to enable the rest");
   }
+#endif
 
-  setup_shunt();
-
-  // Init CAN only after any CAN receivers have had a chance to register.
-  init_CAN();
-
-  init_equipment_stop_button();
-
+#ifndef HW_UNIFIED_S3
   // BOOT button at runtime is used as an input for various things
   pinMode(0, INPUT_PULLUP);
+#endif
 
   check_reset_reason();
 
