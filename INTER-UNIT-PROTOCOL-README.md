@@ -234,7 +234,7 @@ Only sent if the node is connected to WiFi.
 At startup the controller holds all contactors **open** for 20 seconds regardless of node state.  
 This gives all nodes time to announce their voltage before the inverter begins charging or discharging, preventing inrush current from large voltage differences between packs.
 
-When the grace period ends and the packs do not match, the pack with the **highest voltage** closes first (ties: lowest node ID). A discharge always pulls the bus down to the lower packs, so they join on the next discharge; a charge cap below 100% would otherwise keep a higher pack out. The same rule applies whenever no pack is closed. A pack that cannot close (fault, stale data, failed joins) is skipped.
+When the grace period ends, the pack with the **highest voltage** closes together with every pack within 1.5 V of it (`VOLTAGE_DIFF_THRESHOLD_dV`). If all packs match, they all close together. The lower packs wait and join by prejoin: a discharge always pulls the bus down to them, while starting from a lower pack a charge cap below 100% could keep a higher pack out. The same rule applies whenever no pack is closed. A pack that cannot close (fault, stale data, failed joins) is skipped.
 
 ---
 

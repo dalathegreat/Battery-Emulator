@@ -75,6 +75,14 @@ class ControllerCan : public CanReceiver, public Transmitter {
   /** True if the node could be the first to close on an empty bus: it passes every gate of
    *  check_node_voltage_safety() and would not be revoked right away by the fault/stale checks. */
   bool can_close_first(uint8_t node_idx) const;
+  /** Highest voltage among the nodes that can close first; 0 if there is none. */
+  uint16_t highest_close_first_voltage_dV() const;
+  /** True if the node belongs to the group that closes on an empty bus: it can close first and is
+   *  within VOLTAGE_DIFF_THRESHOLD_dV of the highest such node. Starting from the highest pack, a
+   *  discharge always pulls the bus down to the lower packs, so they join by prejoin; starting
+   *  from a lower one, the higher packs could only join once the bus is charged up to them,
+   *  which may never happen with a charge cap below 100%. */
+  bool in_close_first_group(uint8_t node_idx, uint16_t highest_dV) const;
 
   unsigned long _last_heartbeat_ms = 0;
   unsigned long _next_contactor_tx_ms = 0;
