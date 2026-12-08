@@ -20,6 +20,7 @@
 #include "Arduino.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 
 #define I2C_MASTER_FREQ_HZ 400000  // 400 kHz; reliable for SSD1306 and SSD1309
@@ -163,6 +164,8 @@ static uint16_t find_display_address() {
     if (attempt > 0) {
       delay(100);
     }
+    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
+    esp_task_wdt_reset();
     if (configured != 0) {
       if (i2c_master_probe(bus_handle, configured, 100) == ESP_OK) {
         return configured;
@@ -240,6 +243,8 @@ void init_display() {
     if (attempt > 0) {
       delay(100);
     }
+    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
+    esp_task_wdt_reset();
     const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
     const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
     addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
@@ -543,11 +548,11 @@ void update_display() {
   lastUpdateMillis = currentMillis;
 
   // Turn the panel on once, after the first page is drawn.
+  // Retried on the next update if the write fails, so one missed write cannot leave the panel off.
   static bool turned_on = false;
   if (!turned_on) {
-    turned_on = true;
     const uint8_t display_on[] = {0x80, SSD130X_DISPLAY_ON};
-    i2c_write(display_on, sizeof(display_on));
+    turned_on = i2c_write(display_on, sizeof(display_on)) == ESP_OK;
   }
 }
 
