@@ -679,6 +679,13 @@ bool ControllerCan::any_node_usable() const {
   return false;
 }
 
+bool ControllerCan::can_close_first(uint8_t idx) const {
+  const BATTERY_NODE_TYPE& node = datalayer.system.battery_nodes[idx];
+  return node.online && node.voltage_dV > 0 && !node.balancing && node_identity_ok(idx) &&
+         (node.fault_flags & IU_FAULT_ERROR_MASK) == 0 && node.status_stale_seconds <= IU_STATUS_STALE_SECONDS &&
+         join_revoke_cooldown_seconds[idx] == 0 && join_failed_attempts[idx] < JOIN_MAX_ATTEMPTS;
+}
+
 /** Mimics check_interconnect_available() logic from parallel_safety.cpp */
 void ControllerCan::check_node_voltage_safety(uint8_t idx) {
   BATTERY_NODE_TYPE& node = datalayer.system.battery_nodes[idx];
@@ -760,7 +767,24 @@ void ControllerCan::check_node_voltage_safety(uint8_t idx) {
   }
 
   if (reference_voltage_dV == 0) {
-    // No reference available yet — allow this node to connect
+    // Empty bus: the pack with the HIGHEST voltage closes first (ties: lowest node ID). A discharge
+    // always pulls the bus down to the lower packs, so they join by prejoin on the next discharge.
+    // Starting from a lower pack, the higher ones could only join once the bus is charged up to
+    // them, which may never happen with a charge cap below 100%. A highest node that cannot close
+    // (fault, stale, failed joins) is not a candidate, so this cannot block the bus forever.
+    if (!node.contactor_allowed) {
+      for (uint8_t j = 0; j < MAX_BATTERY_NODES; j++) {
+        if (j == idx || !can_close_first(j)) {
+          continue;
+        }
+        const uint16_t other_dV = datalayer.system.battery_nodes[j].voltage_dV;
+        if (other_dV > node.voltage_dV || (other_dV == node.voltage_dV && j < idx)) {
+          voltage_diff_seconds[idx] = 0;
+          reset_prejoin_state(idx);
+          return;  // a higher pack closes first
+        }
+      }
+    }
     if (!node.contactor_allowed) {
       node.contactor_allowed = true;
       voltage_diff_seconds[idx] = 0;

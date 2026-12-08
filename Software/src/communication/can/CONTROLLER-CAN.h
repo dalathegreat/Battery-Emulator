@@ -72,6 +72,9 @@ class ControllerCan : public CanReceiver, public Transmitter {
   /** True only when the node has reported IDENT and its FW + battery type match.
    *  An unverified or mismatched node must never prejoin or close its contactor. */
   bool node_identity_ok(uint8_t node_idx) const;
+  /** True if the node could be the first to close on an empty bus: it passes every gate of
+   *  check_node_voltage_safety() and would not be revoked right away by the fault/stale checks. */
+  bool can_close_first(uint8_t node_idx) const;
 
   unsigned long _last_heartbeat_ms = 0;
   unsigned long _next_contactor_tx_ms = 0;
