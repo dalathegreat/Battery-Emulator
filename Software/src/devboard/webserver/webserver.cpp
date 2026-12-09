@@ -1574,7 +1574,7 @@ struct BatteryCardView {
   uint32_t max_discharge_power_W;
   int32_t active_power_W;
   uint16_t real_soc;
-  bool soc_whole_percent;
+  uint8_t soc_precision;
   uint16_t reported_soc;
   uint16_t soh_pptt;
   bool soh_available;
@@ -1606,7 +1606,7 @@ static void fill_card_view(BatteryCardView& v, const DATALAYER_BATTERY_TYPE& pac
   }
   v.active_power_W = pack_power_W(pack.status);
   v.real_soc = pack.status.real_soc;
-  v.soc_whole_percent = pack.status.soc_whole_percent;
+  v.soc_precision = pack.status.soc_precision;
   v.reported_soc = pack.status.reported_soc;
   v.soh_pptt = pack.status.soh_pptt;
   v.soh_available = pack.status.soh_available;
@@ -1629,10 +1629,14 @@ static void fill_card_view_aggregate(BatteryCardView& v) {
   v.max_discharge_power_W = a.max_discharge_power_W;
   v.active_power_W = a.active_power_W;
   v.real_soc = a.real_soc;
-  /* The aggregate follows the packs' SOC, so it only moves in whole percent when every pack does */
-  v.soc_whole_percent = datalayer.battery.status.soc_whole_percent &&
-                        (!battery2 || datalayer.battery2.status.soc_whole_percent) &&
-                        (!battery3 || datalayer.battery3.status.soc_whole_percent);
+  /* The aggregate can blend packs, so show the most decimals of any pack that is present */
+  v.soc_precision = datalayer.battery.status.soc_precision;
+  if (battery2 && datalayer.battery2.status.soc_precision > v.soc_precision) {
+    v.soc_precision = datalayer.battery2.status.soc_precision;
+  }
+  if (battery3 && datalayer.battery3.status.soc_precision > v.soc_precision) {
+    v.soc_precision = datalayer.battery3.status.soc_precision;
+  }
   v.reported_soc = a.reported_soc;
   v.soh_pptt = a.soh_pptt;
   v.soh_available = a.soh_available;
@@ -1724,13 +1728,12 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "</span></div>";
   }
 
-  /* One decimal, or none when the pack only reports whole percent. The scaled SOC is calculated, so
-     it always gets the decimal. */
+  /* As many decimals as the battery has. The scaled SOC is calculated, so it always gets one decimal. */
   char real_soc_text[8];
-  format_soc_pptt(real_soc_text, sizeof(real_soc_text), v.real_soc, v.soc_whole_percent);
+  format_soc_pptt(real_soc_text, sizeof(real_soc_text), v.real_soc, v.soc_precision);
   if (scaled) {
     char scaled_soc_text[8];
-    format_soc_pptt(scaled_soc_text, sizeof(scaled_soc_text), v.reported_soc, false);
+    format_soc_pptt(scaled_soc_text, sizeof(scaled_soc_text), v.reported_soc, 1);
     content += "<h4 style='color: white;'>Scaled SOC: " + String(scaled_soc_text) +
                "&percnt; (real: " + String(real_soc_text) + "&percnt;)</h4>";
   } else {

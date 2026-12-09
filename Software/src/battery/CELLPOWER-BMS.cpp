@@ -10,7 +10,7 @@ void CellPowerBms::update_values() {
   /* Update values from CAN */
 
   datalayer.battery.status.real_soc = battery_SOC_percentage * 100;
-  datalayer.battery.status.soc_whole_percent = true;
+  datalayer.battery.status.soc_precision = 0;
 
   datalayer.battery.status.remaining_capacity_Wh = static_cast<uint32_t>(
       (static_cast<double>(datalayer.battery.status.real_soc) / 10000) * datalayer.battery.info.total_capacity_Wh);

@@ -15,6 +15,7 @@ void RenaultZoeGen1Battery::
   datalayer_battery->status.soh_pptt = (LB_SOH * 100);  // Increase range from 99% -> 99.00%
 
   datalayer_battery->status.real_soc = (uint16_t)(LB_Display_SOC * 0.25f);  // 0.0025% per bit -> pptt (0.01% units)
+  datalayer_battery->status.soc_precision = 2;
   // Alternative: datalayer_battery->status.real_soc = (LB_SOC * 100); // Use raw BMS Chemical SOC% (0x654)
 
   datalayer_battery->status.current_dA = (((int32_t)LB_Current_raw * 10) / 4) - 5000;

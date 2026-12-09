@@ -42,6 +42,7 @@ void RenaultZoeGen2Battery::update_values() {
 
   datalayer_battery->status.soh_pptt = battery_soh;
 
+  datalayer_battery->status.soc_precision = 2;
   if (battery_soc >= 300) {
     datalayer_battery->status.real_soc = battery_soc - 300;
   } else {

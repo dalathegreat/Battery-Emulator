@@ -28,7 +28,7 @@ void ChademoBattery::update_values() {
   }
 
   datalayer.battery.status.real_soc = x102_chg_session.StateOfCharge * 100;  //Convert % to pptt
-  datalayer.battery.status.soc_whole_percent = true;
+  datalayer.battery.status.soc_precision = 0;
 
   datalayer.battery.status.max_discharge_power_W =
       (x200_discharge_limits.MaximumDischargeCurrent * x100_chg_lim.MaximumBatteryVoltage);  //In Watts, Convert A to P

@@ -42,6 +42,7 @@ void GeelySeaBattery::
 
   if (datalayer_extended.GeelySEA.soc_bms > 0) {
     datalayer.battery.status.real_soc = datalayer_extended.GeelySEA.soc_bms;
+    datalayer.battery.status.soc_precision = 2;
   }
 
   if (datalayer_extended.GeelySEA.soh_bms > 0) {

@@ -11,7 +11,7 @@
 void ImievCZeroIonBattery::
     update_values() {  //This function maps all the values fetched via CAN to the correct parameters used for modbus
   datalayer.battery.status.real_soc = (uint16_t)(BMU_SOC * 100);  //increase BMU_SOC range from 0-100 -> 100.00
-  datalayer.battery.status.soc_whole_percent = true;
+  datalayer.battery.status.soc_precision = 0;
 
   datalayer.battery.status.voltage_dV = (uint16_t)(BMU_PackVoltage * 10);  // Multiply by 10 and cast to uint16_t
 

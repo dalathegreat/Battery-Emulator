@@ -39,6 +39,7 @@ void RivianBattery::update_values() {
   } else {
     datalayer.battery.status.real_soc = battery_SOC_average;
   }
+  datalayer.battery.status.soc_precision = user_selected_use_estimated_SOC ? 1 : 2;  // voltage estimate is 0.1%
 
   //datalayer.battery.status.soh_pptt; //TODO: Find usable SOH
 
