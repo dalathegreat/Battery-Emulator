@@ -70,7 +70,11 @@ class EcmpBattery : public UdsCanBattery {
                         .DLC = 8,
                         .ID = 0x0F2,
                         .data = {0x7D, 0x00, 0x4E, 0x20, 0x00, 0x00, 0x60, 0x0D}};
-
+  CAN_frame ECMP_1E0_DISABLE_ISOLATION = {.FD = false,      //Message to disable isolaltion monitoring
+                                          .ext_ID = false,  // NOTE. Should be sent on CAN3.0 instead on CAN0.1
+                                          .DLC = 8,
+                                          .ID = 0x1E0,
+                                          .data = {0x00, 0x00, 0x00, 0x00, 0x00, 0xE1, 0x1E, 0x00}};
   CAN_frame ECMP_110 = {.FD = false,      //??? 10ms periodic (Perfectly emulated in Battery-Emulator)
                         .ext_ID = false,  // NOTE. Changes on BMS state
                         .DLC = 8,
