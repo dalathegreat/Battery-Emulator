@@ -160,3 +160,90 @@ TEST(PylonBatteryTests, DynessCapacityAbove65kWhDoesNotOverflow) {
 
   delete battery;
 }
+
+// --- Kontaktorsteuerung ueber die PCS-Befehle 0x8200 / 0x8210 ------------------
+const std::vector<CAN_frame>& get_transmitted_frames();
+void clear_transmitted_frames();
+
+namespace {
+CAN_frame find_tx(uint32_t id) {
+  for (const CAN_frame& f : get_transmitted_frames()) {
+    if (f.ID == id) {
+      return f;
+    }
+  }
+  ADD_FAILURE() << "frame id " << id << " was not transmitted";
+  return CAN_frame{};
+}
+}  // namespace
+
+// "Open Contactors" / equipment stop -> send the pack to sleep (0x8200 = 0x55),
+// and request neither charge nor discharge.
+TEST(PylonBatteryTests, EquipmentStopSleepsPackAndOpensContactor) {
+  clear_transmitted_frames();
+  datalayer.system.info.equipment_stop_active = true;
+  auto battery = new PylonBattery();
+
+  battery->transmit_can(INTERVAL_1_S);
+
+  EXPECT_EQ(find_tx(0x8200).data.u8[0], 0x55);
+  EXPECT_EQ(find_tx(0x8210).data.u8[0], 0x00);
+  EXPECT_EQ(find_tx(0x8210).data.u8[1], 0x00);
+
+  delete battery;
+  datalayer.system.info.equipment_stop_active = false;
+}
+
+// Running and inverter ready -> stay awake and request closing in BOTH directions.
+// The discharge byte used to be hardcoded to 0x00; it must now follow the request.
+TEST(PylonBatteryTests, InverterReadyRequestsCloseBothDirections) {
+  clear_transmitted_frames();
+  datalayer.system.info.equipment_stop_active = false;
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  auto battery = new PylonBattery();
+
+  battery->transmit_can(INTERVAL_1_S);
+
+  EXPECT_EQ(find_tx(0x8200).data.u8[0], 0xAA);
+  EXPECT_EQ(find_tx(0x8210).data.u8[0], 0xAA);
+  EXPECT_EQ(find_tx(0x8210).data.u8[1], 0xAA);
+
+  delete battery;
+}
+
+// Inverter not ready yet (boot-gate / precharge) -> keep the pack awake but do not
+// request contactor closing, so the BMS stays disconnected until the inverter is ready.
+TEST(PylonBatteryTests, InverterNotReadyKeepsContactorOpenButAwake) {
+  clear_transmitted_frames();
+  datalayer.system.info.equipment_stop_active = false;
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  auto battery = new PylonBattery();
+
+  battery->transmit_can(INTERVAL_1_S);
+
+  EXPECT_EQ(find_tx(0x8200).data.u8[0], 0xAA);
+  EXPECT_EQ(find_tx(0x8210).data.u8[0], 0x00);
+  EXPECT_EQ(find_tx(0x8210).data.u8[1], 0x00);
+
+  delete battery;
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+}
+
+// In a FAULT state the pack must NOT be asked to close, even if the inverter allows it
+// (matches the gate used by the other CAN battery drivers).
+TEST(PylonBatteryTests, FaultStateBlocksContactorClose) {
+  clear_transmitted_frames();
+  datalayer.system.info.equipment_stop_active = false;
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  datalayer.system.status.system_status = FAULT;
+  auto battery = new PylonBattery();
+
+  battery->transmit_can(INTERVAL_1_S);
+
+  EXPECT_EQ(find_tx(0x8200).data.u8[0], 0xAA);
+  EXPECT_EQ(find_tx(0x8210).data.u8[0], 0x00);
+  EXPECT_EQ(find_tx(0x8210).data.u8[1], 0x00);
+
+  delete battery;
+  datalayer.system.status.system_status = ACTIVE;
+}

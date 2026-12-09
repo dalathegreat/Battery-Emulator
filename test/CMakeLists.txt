@@ -188,6 +188,8 @@ add_executable(tests
     ../Software/src/inverter/FOXESS-EP-CAN.cpp
     ../Software/src/inverter/FRONIUS-MODBUS-V1.cpp
     ../Software/src/inverter/FRONIUS-MODBUS-V2.cpp
+    ../Software/src/inverter/GIVENERGY-LV-FRAMES.cpp
+    ../Software/src/inverter/GIVENERGY-LV-RS485.cpp
     ../Software/src/inverter/GROWATT-HV-CAN.cpp
     ../Software/src/inverter/GROWATT-LV-CAN.cpp
     ../Software/src/inverter/GROWATT-WIT-CAN.cpp
