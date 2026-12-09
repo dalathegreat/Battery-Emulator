@@ -139,13 +139,15 @@ static void check_pack_voltage(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
    its own events. combine_pack_limits() starts the inverter's limits from the lowest of any joined
    pack, so a zero written here stops the whole installation. That is what it has to do: every
    joined pack takes its share of whatever current the inverter pushes or pulls, so one pack with
-   a cell at its limit is enough to stop charging or discharging. The over-voltage warning clears
-   when the charge block releases, so it keeps the same hysteresis; the under-voltage warning
-   clears as soon as the lowest cell is back above its limit. The two critical events latch. */
+   a cell at its limit is enough to stop charging or discharging. Each warning clears when its
+   block releases, so it keeps the same hysteresis. The two critical events latch. */
 static void check_cell_voltages(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   // One charge latch per pack, so one pack releasing its block can never release another's
   static bool overvoltage_charge_blocked[3] = {false, false, false};
   bool& charge_blocked = overvoltage_charge_blocked[number - 1];
+  // One discharge latch per pack, for the same reason
+  static bool undervoltage_discharge_blocked[3] = {false, false, false};
+  bool& discharge_blocked = undervoltage_discharge_blocked[number - 1];
 
   // Cell overvoltage, further charging not possible. Battery might be imbalanced.
   if (pack.status.cell_max_voltage_mV >= pack.info.max_cell_voltage_mV) {
@@ -166,9 +168,13 @@ static void check_cell_voltages(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   // Cell undervoltage. Further discharge not possible. Battery might be imbalanced.
   if (pack.status.cell_min_voltage_mV <= pack.info.min_cell_voltage_mV) {
     set_event(EVENT_CELL_UNDER_VOLTAGE, 0, number);
+    discharge_blocked = true;  // Latch at the floor
+  } else if (pack.status.cell_min_voltage_mV > (pack.info.min_cell_voltage_mV + CELL_HYSTERESIS_MV)) {
+    discharge_blocked = false;                      // Release only once well above the floor
+    clear_event(EVENT_CELL_UNDER_VOLTAGE, number);  // The warning follows the block
+  }
+  if (discharge_blocked) {
     pack.status.max_discharge_power_W = 0;
-  } else {
-    clear_event(EVENT_CELL_UNDER_VOLTAGE, number);
   }
   //Cell CRITICAL undervoltage. critical latching error without automatic reset. Requires user action to inspect battery.
   if (pack.status.cell_min_voltage_mV <= (pack.info.min_cell_voltage_mV - CELL_CRITICAL_MV)) {

@@ -1,4 +1,5 @@
 #include "BATTERIES.h"
+#include <type_traits>
 #include "../datalayer/datalayer_extended.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/utils/logging.h"
@@ -24,6 +25,7 @@
 #include "ECMP-BATTERY.h"
 #include "ECMP-V2-BATTERY.h"
 #include "ENNOID-BMS.h"
+#include "FIAT-500E-BATTERY.h"
 #include "FISKER-OCEAN-BATTERY.h"
 #include "FORD-MACH-E-BATTERY.h"
 #include "FOXESS-BATTERY.h"
@@ -101,6 +103,19 @@ const char* name_for_comm_interface(comm_interface comm) {
   return esp32hal->name_for_comm_interface(comm);
 }
 
+bool battery_type_uses_rs485(BatteryType type) {
+  // Every battery not listed here is a CanBattery. Add a new RS485Battery here,
+  // or the settings page will hide the RS485 interface it needs.
+  switch (type) {
+    case BatteryType::DalyBms:
+      return true;
+    default:
+      return false;
+  }
+}
+static_assert(std::is_base_of<RS485Battery, DalyBms>::value,
+              "battery_type_uses_rs485() lists DalyBms, which no longer derives from RS485Battery");
+
 const char* name_for_battery_type(BatteryType type) {
   switch (type) {
     case BatteryType::None:
@@ -174,6 +189,8 @@ const char* name_for_battery_type(BatteryType type) {
       return Mg5Battery::Name;
     case BatteryType::StellantisEcmpV2:
       return EcmpV2Battery::Name;
+    case BatteryType::Fiat500e:
+      return Fiat500eBattery::Name;
 #endif
     case BatteryType::MgGen1:
       return MgGen1Battery::Name;
@@ -347,6 +364,8 @@ Battery* create_battery(BatteryType type) {
       return new Mg5Battery();
     case BatteryType::StellantisEcmpV2:
       return new EcmpV2Battery();
+    case BatteryType::Fiat500e:
+      return new Fiat500eBattery();
 #endif
     case BatteryType::MgGen1:
       return new MgGen1Battery();
@@ -409,6 +428,12 @@ Battery* create_battery(BatteryType type) {
 // The integrations that can be instantiated a second time on a separate
 // interface. Must match the switch in setup_battery() below.
 bool battery_supports_double(BatteryType type) {
+#ifdef HW_UNIFIED_S3
+  // The second BMW i3 pack wakes through wup2, which a battery_wakeup port may leave out.
+  if (type == BatteryType::BmwI3 && esp32hal && esp32hal->WUP_PIN2() == GPIO_NUM_NC) {
+    return false;
+  }
+#endif
   switch (type) {
     case BatteryType::BoltAmpera:
     case BatteryType::BydAtto3:
@@ -469,6 +494,7 @@ bool battery_detects_capacity(BatteryType type) {
     case BatteryType::CmpSmartCar:
 #ifndef SMALL_FLASH_DEVICE
     case BatteryType::StellantisEcmpV2:
+    case BatteryType::Fiat500e:
 #endif
     case BatteryType::FordMachE:
     case BatteryType::GeelyGeometryC:
@@ -686,6 +712,8 @@ uint8_t user_selected_LEAF_chg_sta_rq[3] = {0, 0, 0};
 bool user_selected_LEAF_auto_current_offset = true;
 /* User-selected Tesla settings */
 bool user_selected_tesla_digital_HVIL = false;
+/* User-selected Volvo SPA settings: inspection mode never closes the contactors and keeps the stored DTCs */
+bool user_selected_volvo_inspection_mode = false;
 #ifndef SMALL_FLASH_DEVICE
 uint8_t user_selected_bmw_i3_soc_havrla = 0;             // 0=disable, 1=auto, 2=enable
 uint8_t user_selected_bmw_i3_charge_ramp_shift_mV = 0;   // moves the cell voltage charge ramp up (mV)

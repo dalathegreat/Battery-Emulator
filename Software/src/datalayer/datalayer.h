@@ -38,6 +38,9 @@ struct DATALAYER_BATTERY_INFO_TYPE {
   */
   uint32_t total_capacity_Wh = 30000;
   uint32_t reported_total_capacity_Wh = 30000;
+  /** The pack's rated capacity as its BMS reports it, in 0.01 Ah, unscaled.
+   * 0 when the battery module does not report one */
+  uint32_t rated_capacity_cAh = 0;
 
   /** uint16_t */
   /** The maximum intended packvoltage, in deciVolt. 4900 = 490.0 V */
@@ -141,6 +144,8 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * insulation_resistance_available has been set by the battery integration.
    */
   uint16_t insulation_resistance_kOhm = 0;
+  /** Charge cycles the pack's own BMS reports. 0 when the battery module does not report one */
+  uint16_t cycle_count = 0;
 
   /** int16_t */
   /** Maximum temperature currently measured in the pack, in d°C. 150 = 15.0 °C */

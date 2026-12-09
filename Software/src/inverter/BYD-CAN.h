@@ -22,11 +22,11 @@ class BydCanInverter : public CanInverterProtocol {
   unsigned long inverter_timestamp = 0;
   uint16_t remaining_capacity_ah = 0;
   uint16_t fully_charged_capacity_ah = 0;
-  uint16_t inverter_voltage = 0;
+  uint16_t inverter_voltage_dV = 0;
   uint16_t inverter_SOC = 0;
   int16_t temperature_average = 0;
-  int16_t inverter_current = 0;
-  int16_t inverter_temperature = 0;
+  int16_t inverter_current_dA = 0;
+  int16_t inverter_temperature_dC = 0;
   static const uint8_t FW_MAJOR_VERSION = 0x03;
   static const uint8_t FW_MINOR_VERSION = 0x29;
   static const uint8_t VOLTAGE_OFFSET_DV = 20;
