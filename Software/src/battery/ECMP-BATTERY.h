@@ -213,6 +213,11 @@ class EcmpBattery : public UdsCanBattery {
                                                  .DLC = 3,
                                                  .ID = 0x6B4,
                                                  .data = {0x02, 0x3E, 0x00}};
+  static constexpr CAN_frame ECMP_1E0 = {.FD = false,
+                                         .ext_ID = false,
+                                         .DLC = 8,
+                                         .ID = 0x1E0,
+                                         .data = {0x00, 0x0, 0x0, 0x0, 0x0, 0xE1, 0x1E, 0x0}};
 
 #ifdef SIMULATE_ENTIRE_VEHICLE_ECMP
   static constexpr CAN_frame ECMP_0AE = {.FD = false,
