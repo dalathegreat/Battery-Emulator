@@ -10,6 +10,7 @@
 void PylonBattery::update_values() {
 
   datalayer_battery->status.real_soc = (SOC * 100);  //increase SOC range from 0-100 -> 100.00
+  datalayer_battery->status.soc_whole_percent = true;
 
   datalayer_battery->status.soh_pptt = (SOH * 100);  //Increase decimals from 100% -> 100.00%
 

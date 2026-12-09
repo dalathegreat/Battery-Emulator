@@ -66,6 +66,7 @@ void RelionBattery::update_values() {
   } else {
     datalayer_battery->status.real_soc = battery_soc * 100;
   }
+  datalayer_battery->status.soc_whole_percent = !user_selected_use_estimated_SOC;  // measured SOC is whole percent
 
   datalayer_battery->status.remaining_capacity_Wh = static_cast<uint32_t>(
       (static_cast<double>(datalayer_battery->status.real_soc) / 10000) * datalayer_battery->info.total_capacity_Wh);

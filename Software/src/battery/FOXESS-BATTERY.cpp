@@ -102,6 +102,7 @@ void FoxessBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       datalayer.battery.status.current_dA =
           (int16_t)(rx_frame.data.u8[3] << 8 | rx_frame.data.u8[2]);  //TODO: Direction right way?
       datalayer.battery.status.real_soc = (rx_frame.data.u8[4] * 100);
+      datalayer.battery.status.soc_whole_percent = true;
       datalayer.battery.status.remaining_capacity_Wh = ((rx_frame.data.u8[7] << 8 | rx_frame.data.u8[6]) * 10);
       break;
     case 0x1874:  //BMS_CellData

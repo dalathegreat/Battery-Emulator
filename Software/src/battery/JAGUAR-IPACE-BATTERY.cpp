@@ -8,6 +8,7 @@
 void JaguarIpaceBattery::update_values() {
 
   datalayer.battery.status.real_soc = HVBattAvgSOC * 100;  //Add two decimals
+  datalayer.battery.status.soc_whole_percent = true;
 
   datalayer.battery.status.soh_pptt = 9900;  //TODO: Map
 

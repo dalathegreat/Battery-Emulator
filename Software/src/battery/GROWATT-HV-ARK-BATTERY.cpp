@@ -137,6 +137,7 @@ void GrowattHvArkBattery::update_values() {
 
   // SOC/SOH scaling (0-100 -> 0-10000 / 0-10000)
   datalayer.battery.status.real_soc = (uint16_t)soc_pct * 100;
+  datalayer.battery.status.soc_whole_percent = true;
   datalayer.battery.status.soh_pptt = (uint16_t)soh_pct * 100;
 
   // Limits

@@ -29,6 +29,7 @@ void FiskerOceanBattery::update_values() {
 
   if (broadcast_soc_valid) {
     datalayer_battery->status.real_soc = broadcast_soc_percent * 100;
+    datalayer_battery->status.soc_whole_percent = true;
   }
 
   datalayer_battery->status.temperature_min_dC = cell_temperature_min_C * 10;
