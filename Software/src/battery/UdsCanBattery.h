@@ -139,6 +139,11 @@ class UdsCanBattery : public CanBattery, public IsoTp {
   virtual String get_uds_info_html() { return String(); }
   virtual const char* get_dtc_json_filename() { return ""; }
   virtual bool get_dtc_standard_code_string() { return true; }
+  // Status mask sent with ReadDTCInformation (0x19 0x02). Default 0x09 =
+  // confirmedDTC | testFailed, so only currently-asserted codes come back.
+  // A subclass can widen this (e.g. 0xFF) to also see not-completed/pending
+  // records; the HTML renderer then filters the extra noise back out.
+  virtual uint8_t get_dtc_status_mask() { return 0x09; }
 
   // The built-in generic renderer. Override to provide a fully custom page.
   virtual BatteryHtmlRenderer& get_status_renderer() override { return uds_renderer; }
