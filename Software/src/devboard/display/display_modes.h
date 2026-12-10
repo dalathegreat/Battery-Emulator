@@ -24,10 +24,10 @@ inline DisplayMode display_mode_from_raw(uint32_t raw) {
 }
 
 // How long Cycle leaves each page up: Status, then Health, then Cell bars.
-static constexpr uint32_t DISPLAY_CYCLE_PAGE_MS = 4000;
+static constexpr uint32_t DISPLAY_CYCLE_PAGE_MS = 5000;
 
 // Page for a Cycle run that has been going for elapsed_ms. Unsigned elapsed wraps safely.
-// 0 Status, 4000 Health, 8000 Cell bars, 12000 Status again.
+// 0 Status, 5000 Health, 10000 Cell bars, 15000 Status again.
 inline DisplayMode display_cycle_page(uint32_t elapsed_ms) {
   static constexpr DisplayMode pages[] = {DisplayMode::Status, DisplayMode::Health, DisplayMode::CellBars};
   const uint32_t index = (elapsed_ms / DISPLAY_CYCLE_PAGE_MS) % (sizeof(pages) / sizeof(pages[0]));

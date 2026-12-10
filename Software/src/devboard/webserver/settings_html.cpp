@@ -147,7 +147,7 @@ static const std::map<int, String> led_modes = {{0, "Classic"}, {1, "Energy Flow
 static const std::map<int, String> display_modes = {{0, "Status"},
                                                     {1, "Health"},
                                                     {2, "Cell bars"},
-                                                    {3, "Cycle (every 4 s)"}};
+                                                    {3, "Cycle (every 5 s)"}};
 
 // Periodic BMS reset interval, stored in hours.
 static const std::map<int, String> bms_reset_intervals = {{24, "24h"}, {48, "48h"}};
@@ -1454,7 +1454,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
       <select id="DISPMODE" name="DISPMODE">
         %DISPMODE%
       </select>
-      <div style="font-size:0.85em;margin-top:4px;">Cycle shows Status, Health and Cell bars in turn, 4 seconds each. Status is the default.</div>
+      <div style="font-size:0.85em;margin-top:4px;">Cycle shows Status, Health and Cell bars in turn, 5 seconds each. Status is the default.</div>
     </div>
   )rawliteral"
 #else
