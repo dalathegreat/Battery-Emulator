@@ -1438,6 +1438,8 @@ const char* getCANInterfaceName(CAN_Interface interface) {
 #ifndef SMALL_FLASH_DEVICE
 // The settings CSS shows the node ID field for form[data-inverter="28"]: update it together with the enum
 static_assert((int)InverterProtocolType::InterUnitNode == 28, "Update the .if-inter-node CSS selector");
+// The settings CSS hides battery-only fields for form[data-battery="63"]: update it together with the enum
+static_assert((int)BatteryType::InterUnitController == 63, "Update the Inter-Unit Controller CSS selectors");
 
 #define INTER_UNIT_NODE_SETTING \
   R"rawliteral(
@@ -1961,10 +1963,10 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     form .if-battery, form .if-inverter, form .if-shunt { display: contents; }
     form[data-battery="0"] .if-battery { display: none; }
-    form[data-battery="60"] .if-battery { display: none; }
+    form[data-battery="63"] .if-battery { display: none; }
 
     /* Battery/controller CAN interface select: shown for every battery type except None.
-       The Inter-Unit Controller (60) also uses can_config.battery (BATTCOMM). */
+       The Inter-Unit Controller (63) also uses can_config.battery (BATTCOMM). */
     form .if-batt-iface { display: contents; }
     form[data-battery="0"] .if-batt-iface { display: none; }
     form[data-inverter="0"] .if-inverter { display: none; }
@@ -1974,7 +1976,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
     form[data-shunttype="0"] .if-shunt { display: none; }
 
     form .if-not-inter-controller { display: contents; }
-    form[data-battery="60"] .if-not-inter-controller { display: none; }
+    form[data-battery="63"] .if-not-inter-controller { display: none; }
 
     /* Shunt types the selected battery/inverter can't use.
        Rules are generated at runtime from the shunt capability predicates. */
