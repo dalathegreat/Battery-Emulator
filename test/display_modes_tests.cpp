@@ -33,8 +33,8 @@ TEST(DisplayModeTests, KnownValuesRoundTrip) {
   EXPECT_STREQ(display_mode_name(DisplayMode::Cycle), "cycle");
 }
 
-TEST(DisplayCycleTests, PagesAdvanceEveryFourSeconds) {
-  EXPECT_EQ(DISPLAY_CYCLE_PAGE_MS, 4000u);
+TEST(DisplayCycleTests, PagesAdvanceEveryFiveSeconds) {
+  EXPECT_EQ(DISPLAY_CYCLE_PAGE_MS, 5000u);
   EXPECT_EQ(display_cycle_page(0), DisplayMode::Status);
   EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS - 1), DisplayMode::Status);
   EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS), DisplayMode::Health);
