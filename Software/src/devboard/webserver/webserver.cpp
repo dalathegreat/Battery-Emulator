@@ -2178,7 +2178,14 @@ static bool render_live(CheckedHtml& content) {
         content += "<h4 style='margin:2px 0;'>Power: " + String(power_kW, 1) + " kW</h4>";
         content += "<h4 style='margin:2px 0;'>Temp: " + String(tmin, 0) + " / " + String(tmax, 0) + " &deg;C</h4>";
         if (cell_delta_mV >= 0) {
-          content += "<h4 style='margin:2px 0;'>Cell delta: " + String(cell_delta_mV) + " mV</h4>";
+          if (s.ip_address != 0) {
+            IPAddress cellIp(s.ip_address);
+            content += "<h4 style='margin:2px 0;'><a href='http://" + cellIp.toString() +
+                       "/cellmonitor' target='_blank' style='color:white;'>Cell delta: " + String(cell_delta_mV) +
+                       " mV &#8599;</a></h4>";
+          } else {
+            content += "<h4 style='margin:2px 0;'>Cell delta: " + String(cell_delta_mV) + " mV</h4>";
+          }
         }
         content += "<h4 style='margin:2px 0;'>Remaining: " + String(s.remaining_Wh / 1000.0f, 1) + " kWh</h4>";
         content += "<h4 style='margin:2px 0;'>Max charge: " + String(chg_kW, 1) + " kW</h4>";
