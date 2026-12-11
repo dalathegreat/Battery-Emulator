@@ -870,6 +870,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("PERBMSSKIPBAL") ? "checked" : "";
   }
 
+#ifdef HW_UNIFIED_S3
+  if (var == "PSUPAUSE") {
+    return settings.getBool("PSUPAUSE", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
+
   if (var == "REMBMSRESET") {
     return settings.getBool("REMBMSRESET") ? "checked" : "";
   }
@@ -1505,6 +1511,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
   )rawliteral"
 #else
 #define GPIOOPT6_SETTING ""
+#endif
+
+#ifdef HW_UNIFIED_S3  // The power supply alarm inputs are Unified firmware ports
+#define PSUPAUSE_SETTING \
+  R"rawliteral(
+    <label>Pause operation when power supply battery is low: </label>
+    <input type='checkbox' name='PSUPAUSE' value='on' %PSUPAUSE% />
+  )rawliteral"
+#else
+#define PSUPAUSE_SETTING ""
 #endif
 
 #ifdef SDCARD
@@ -2679,6 +2695,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <label>Equipment stop button: </label><select name='EQSTOP'>
         %EQSTOP%  
         </select>
+        )rawliteral" PSUPAUSE_SETTING R"rawliteral(
 
         <label>Contactor control via GPIO: </label>
         <input type='checkbox' name='CNTCTRL' value='on' %CNTCTRL% />

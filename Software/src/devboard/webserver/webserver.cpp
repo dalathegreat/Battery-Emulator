@@ -25,6 +25,7 @@
 #include "../../shunt/Shunt.h"
 #ifdef HW_UNIFIED_S3
 #include <LittleFS.h>
+#include "../../communication/psu_monitor/comm_psu_monitor.h"
 #endif
 #include "../espnow/espnow.h"
 #include "../hal/board_config.h"
@@ -687,6 +688,9 @@ void init_webserver() {
 #ifdef SDCARD
       "SDLOGENABLED",  "CANLOGSD",
 #endif  // SDCARD
+#ifdef HW_UNIFIED_S3
+      "PSUPAUSE",
+#endif  // HW_UNIFIED_S3
   };
 
   const char* uintSettingNames[] = {
@@ -913,11 +917,12 @@ void init_webserver() {
           auto p = request->getParam(boolSetting, true);
           // The comparison default must match what the firmware boots with when the
           // key is unset, or saving that state writes nothing and the page keeps
-          // disagreeing with the firmware. Only three bools boot true: WIFIAPENABLED,
-          // LEAFAUTOOFS and GTWRHD (whose boot fallback is the driver global).
+          // disagreeing with the firmware. Only four bools boot true: WIFIAPENABLED,
+          // LEAFAUTOOFS, PSUPAUSE and GTWRHD (whose boot fallback is the driver global).
           bool default_value = false;
           if (std::string(boolSetting) == std::string("WIFIAPENABLED") ||
-              std::string(boolSetting) == std::string("LEAFAUTOOFS")) {
+              std::string(boolSetting) == std::string("LEAFAUTOOFS") ||
+              std::string(boolSetting) == std::string("PSUPAUSE")) {
             default_value = true;
           } else if (std::string(boolSetting) == std::string("GTWRHD")) {
             default_value = user_selected_tesla_GTW_rightHandDrive;
@@ -927,6 +932,12 @@ void init_webserver() {
             settings.saveBool(boolSetting, value);
           }
         }
+
+#ifdef HW_UNIFIED_S3
+        // Taken into use without a reboot, so that switching it off during an outage lets the
+        // battery be used again at once, with no restart while running on the backup battery.
+        psu_pause_on_battery_low = settings.getBool("PSUPAUSE", true);
+#endif  // HW_UNIFIED_S3
 
 #ifndef SMALL_FLASH_DEVICE
         // The QNHCK2-16's automatic calibration is on unless switched off, and only the off
@@ -1991,7 +2002,13 @@ static bool render_live(CheckedHtml& content) {
 #else
     const bool charger_in_use = false;  // Chargers are left out of the small flash devices
 #endif  // SMALL_FLASH_DEVICE
-    if (inverter || battery || charger_in_use || user_selected_shunt_type != ShuntType::None) {
+#ifdef HW_UNIFIED_S3
+    const PsuSignals& psu = psu_signals();
+    const bool psu_monitored = psu.has_ac_ok || psu.has_bat_low;
+#else
+    const bool psu_monitored = false;  // The power supply alarm inputs are Unified firmware ports
+#endif  // HW_UNIFIED_S3
+    if (inverter || battery || charger_in_use || user_selected_shunt_type != ShuntType::None || psu_monitored) {
       // Start a new block with a specific background color
       content += "<div style='background-color: #333; padding: 10px; margin-bottom: 10px; border-radius: 50px'>";
 
@@ -2029,6 +2046,21 @@ static bool render_live(CheckedHtml& content) {
 #endif  // SMALL_FLASH_DEVICE
         content += "</h4>";
       }
+
+#ifdef HW_UNIFIED_S3
+      if (psu_monitored) {
+        // Whichever of the two alarm inputs the board config enables
+        content += "<h4 style='color: white;'>Power supply: ";
+        if (psu.has_bat_low) {
+          content += psu.bat_low ? "<span style='color: red;'>Battery Low</span>" : "Battery OK";
+        }
+        if (psu.has_ac_ok) {
+          content += psu.has_bat_low ? ", " : "";
+          content += psu.ac_ok ? "on AC" : "<span style='color: red;'>on Battery</span>";
+        }
+        content += "</h4>";
+      }
+#endif  // HW_UNIFIED_S3
 
 #ifndef SMALL_FLASH_DEVICE
       if (charger) {

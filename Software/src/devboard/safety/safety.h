@@ -35,6 +35,9 @@ typedef enum : uint8_t { UNCHANGED = 0, STOP = 1, RESUME = 2 } EquipmentStop;
 //battery pause status begin
 void setBatteryPause(bool pause_battery, bool pause_CAN, EquipmentStop equipment_stop = UNCHANGED,
                      bool store_settings = true);
+// How many times a pause was requested since boot. One that paused on its own can tell from it
+// whether anyone else asked for a pause since, and leave resuming to them if so.
+uint32_t battery_pause_requests();
 void update_pause_state();
 std::string get_emulator_pause_status();
 //battery pause status end
