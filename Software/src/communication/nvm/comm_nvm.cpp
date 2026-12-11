@@ -21,6 +21,7 @@
 #include "../../shunt/Shunt.h"
 #include "../contactorcontrol/comm_contactorcontrol.h"
 #include "../equipmentstopbutton/comm_equipmentstopbutton.h"
+#include "../inverter_off_grid/comm_inverter_off_grid.h"
 #include "../precharge_control/precharge_control.h"
 
 // Keys holding the static IP configuration, as dotted-quad strings.
@@ -270,6 +271,10 @@ void init_stored_settings() {
   }
   periodic_bms_reset_defer_low_soc = settings.getBool("PERBMSDEFSOC", false);
   periodic_bms_reset_skip_balancing = settings.getBool("PERBMSSKIPBAL", false);
+#ifdef HW_UNIFIED_S3
+  // On unless switched off. Without an inverter_off_grid port there is nothing for it to act on.
+  inverter_off_grid_skip_reset = settings.getBool("OFFGRIDSKIP", true);
+#endif  // HW_UNIFIED_S3
   remote_bms_reset = settings.getBool("REMBMSRESET", false);
   datalayer.system.info.CPU_measurement_enabled = settings.getBool("MEASURECPUTEMP", false);
   datalayer.system.info.CPU_temperature_calibration_offset = settings.getInt("CPUTEMPOFFSET", 0);

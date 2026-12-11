@@ -85,6 +85,7 @@ which the firmware matches on, and an `enabled` flag.
 | `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
+| `inverter_off_grid` | `pin` | `pull`, `active_low` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
@@ -110,6 +111,17 @@ only the ones it names. On `rs485` that is `en`, `se` and `pin_5v_en`; the direc
 pin keeps `de_active_high`. Contactors running the PWM economizer get the signal
 inverted in hardware, so the duty still means the same. This is about the board, and
 separate from the NC contactor setting in the web UI, which describes the contactors.
+
+`inverter_off_grid` reads the off grid signal of an inverter with a full backup
+function - the 12 or 24 V output it drives while it runs the house off grid, such as
+IO 0 of the Fronius GEN24 - through an optocoupler. It raises the `INVERTER_OFF_GRID`
+event, and with the settings page's "Skip reset when inverter goes off grid" on, the
+default, skips the periodic and MQTT BMS resets and behaves as with "Inverter run
+entirely offgrid" ticked until the inverter is back on grid. Without the port the
+setting is left out. The input counts as off grid while it reads high, with the
+optocoupler's transistor between 3.3 V and the input: `pull` defaults to `down` and
+`active_low` to `false`. For an optocoupler that pulls the input to GND instead, set
+`pull` to `up` and `active_low` to `true`.
 
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.

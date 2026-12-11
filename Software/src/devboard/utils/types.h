@@ -197,7 +197,9 @@ extern GPIOOPT6 user_selected_gpioopt6;
 /* The system runs standalone, so events reporting the absence of a
  * grid-tied inverter are not faults. Owned core-side because the core
  * events engine is what consumes it; any inverter can be run offgrid, so it
- * describes the installation rather than a protocol capability. */
+ * describes the installation rather than a protocol capability. The Unified
+ * firmware also applies its behaviour while the inverter reports running off
+ * grid, see inverter_off_grid_takeover(), so read the two together. */
 extern bool user_selected_inverter_offgrid;
 
 #endif

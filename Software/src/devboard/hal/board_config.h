@@ -148,6 +148,12 @@ struct BoardConfig {
   uint8_t sma_enable_pull = INPUT;  // pinMode() for the input
   bool sma_enable_active_low = false;
 
+  // The inverter's off grid signal, usually its 12 or 24 V backup output through an optocoupler.
+  // Off grid while the input reads high, or low with active_low.
+  gpio_num_t inverter_off_grid = GPIO_NUM_NC;
+  uint8_t inverter_off_grid_pull = INPUT_PULLDOWN;  // pinMode() for the input
+  bool inverter_off_grid_active_low = false;
+
   // Native CAN
   gpio_num_t can_tx = GPIO_NUM_NC;
   gpio_num_t can_rx = GPIO_NUM_NC;
@@ -226,6 +232,7 @@ struct BoardConfig {
   bool has_bms_power() const { return bms_power != GPIO_NUM_NC; }
   bool has_precharge_control() const { return hia4v1 != GPIO_NUM_NC; }
   bool has_sma_enable() const { return sma_enable != GPIO_NUM_NC; }
+  bool has_inverter_off_grid() const { return inverter_off_grid != GPIO_NUM_NC; }
   bool has_equipment_stop() const { return equipment_stop != GPIO_NUM_NC; }
   bool has_battery_wakeup() const { return wup1 != GPIO_NUM_NC; }
   bool has_chademo() const { return chademo_2 != GPIO_NUM_NC; }

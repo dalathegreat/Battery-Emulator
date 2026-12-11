@@ -229,6 +229,7 @@
   XX(EVENT_MODBUS_INVERTER_MISSING)          \
   XX(EVENT_MODBUS_INVERTER_DETECTED)         \
   XX(EVENT_NO_ENABLE_DETECTED)               \
+  XX(EVENT_INVERTER_OFF_GRID)                \
   XX(EVENT_ERROR_OPEN_CONTACTOR)             \
   XX(EVENT_UNKNOWN_EVENT_SET)                \
   XX(EVENT_OTA_UPDATE)                       \
@@ -352,6 +353,10 @@ void clear_event(EVENTS_ENUM_TYPE event);
 // Suppress a CAN interface's buffer-full / bus-error events for duration_ms from now.
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms);
 void reset_all_events();
+/* Works out the overall event level and the system status again from the active events. For when
+   the level an active event counts at has changed - the offgrid downgrade switching on or off -
+   rather than an event being set or cleared, which do this themselves. */
+void refresh_event_level();
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event);
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event);
