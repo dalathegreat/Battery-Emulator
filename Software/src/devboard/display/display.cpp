@@ -20,6 +20,7 @@
 #include "Arduino.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 
 #define I2C_MASTER_FREQ_HZ 400000  // 400 kHz; reliable for SSD1306 and SSD1309
@@ -158,20 +159,32 @@ static void clear() {
 // look. 0, having logged where it looked, when none does.
 static uint16_t find_display_address() {
   const uint16_t configured = board_config.display_address;
-  if (configured != 0) {
-    if (i2c_master_probe(bus_handle, configured, 100) != ESP_OK) {
-      logging.printf("Failed to find I2C Display at 0x%02X\n", configured);
-      return 0;
+  // After power-on the panel can miss the first probe, so retry for up to ~2 s.
+  for (int attempt = 0; attempt < 20; attempt++) {
+    if (attempt > 0) {
+      delay(100);
     }
-    return configured;
+    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
+    esp_task_wdt_reset();
+    if (configured != 0) {
+      if (i2c_master_probe(bus_handle, configured, 100) == ESP_OK) {
+        return configured;
+      }
+      continue;
+    }
+    const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
+    const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
+    const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
+    if (addr != 0) {
+      return addr;
+    }
   }
-  const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
-  const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
-  const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
-  if (addr == 0) {
+  if (configured != 0) {
+    logging.printf("Failed to find I2C Display at 0x%02X\n", configured);
+  } else {
     logging.printf("Failed to find I2C Display at 0x3C/0x3D\n");
   }
-  return addr;
+  return 0;
 }
 #endif
 
@@ -224,9 +237,18 @@ void init_display() {
   }
 #else
   // Common OLED addresses: 0x3C default, 0x3D if the address jumper is set.
-  const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
-  const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
-  const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
+  // After power-on the panel can miss the first probe, so retry for up to ~2 s.
+  uint16_t addr = 0;
+  for (int attempt = 0; addr == 0 && attempt < 20; attempt++) {
+    if (attempt > 0) {
+      delay(100);
+    }
+    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
+    esp_task_wdt_reset();
+    const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
+    const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
+    addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
+  }
   if (addr == 0) {
     logging.printf("Failed to find I2C Display at 0x3C/0x3D\n");
     return;
@@ -269,6 +291,7 @@ void init_display() {
 #endif
 
   clear();
+  // Left off until update_display() has drawn the first page.
   display_initialized = true;
 
   // Count configured batteries
@@ -479,11 +502,13 @@ void update_display() {
     return;
   }
 
-  // We update the display every 500ms
+  // We update the display every 500ms. The first page is drawn right away.
   auto currentMillis = millis();
-  if (currentMillis - lastUpdateMillis < 500) {
+  static bool painted = false;
+  if (painted && currentMillis - lastUpdateMillis < 500) {
     return;
   }
+  painted = true;
 
   // We cycle through several pages of battery data
   const int NUM_PAGES = 4;
@@ -521,6 +546,14 @@ void update_display() {
     phase = 0;
   }
   lastUpdateMillis = currentMillis;
+
+  // Turn the panel on once, after the first page is drawn.
+  // Retried on the next update if the write fails, so one missed write cannot leave the panel off.
+  static bool turned_on = false;
+  if (!turned_on) {
+    const uint8_t display_on[] = {0x80, SSD130X_DISPLAY_ON};
+    turned_on = i2c_write(display_on, sizeof(display_on)) == ESP_OK;
+  }
 }
 
 #endif  // SMALL_FLASH_DEVICE
