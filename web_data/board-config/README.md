@@ -96,20 +96,20 @@ which the firmware matches on, and an `enabled` flag.
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
 | `current_sensor_adc` | `pin` | |
 | `sdcard` | `cs` | `bus` |
-| `psu_ac_ok` | `pin` | `pull`, `active_low` |
-| `psu_bat_low` | `pin` | `pull`, `active_low` |
+| `powersupply_ac_ok` | `pin` | `pull`, `active_low` |
+| `powersupply_bat_low` | `pin` | `pull`, `active_low` |
 
 `pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
 board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
 inputs have an external resistor on main's boards, and to `up` for `longpress_reset`,
-`psu_ac_ok` and `psu_bat_low`. `active_low` on `sma_enable` means the inverter allows
-the contactors to close by pulling the input low.
+`powersupply_ac_ok` and `powersupply_bat_low`. `active_low` on `sma_enable` means the
+inverter allows the contactors to close by pulling the input low.
 
-`psu_ac_ok` and `psu_bat_low` read the "AC OK" and "Bat. Low" alarm outputs of a power
-supply with a backup battery, such as the Mean Well DRC-40A. They raise the
-`SUPPLY_AC_FAULT` and `SUPPLY_BATTERY_LOW` warnings, and with `psu_bat_low` the
-settings page offers to pause charge and discharge while the backup battery is low
-without mains. Their `active_low` defaults to `true`: the signal is asserted - AC
+`powersupply_ac_ok` and `powersupply_bat_low` read the "AC OK" and "Bat. Low" alarm
+outputs of a power supply with a backup battery, such as the Mean Well DRC-40A. They
+raise the `SUPPLY_AC_FAULT` and `SUPPLY_BATTERY_LOW` warnings, and with
+`powersupply_bat_low` the settings page offers to pause charge and discharge while the
+backup battery is low without mains. Their `active_low` defaults to `true`: the signal is asserted - AC
 present, battery low - while the input reads low, which is what the DRC series' open
 collector or relay contact does against the default pull-up. Set it to `false` for a
 supply whose output works the other way round.
@@ -160,8 +160,8 @@ whose port no enabled port provides, with the fields beneath it - equipment stop
 (`statusled`), SD logging (`sdcard`), the QNHCK2-16 and Custom Clamp current
 measurements (`current_sensor_adc`, the `ct` pin of `chademo`), the double battery
 option of the BMW i3 (the `wup2` pin of `battery_wakeup`), and the pause on a low
-power supply battery (`psu_bat_low`). A value saved for a missing port is kept but
-ignored until the port is back.
+power supply battery (`powersupply_bat_low`). A value saved for a missing port is kept
+but ignored until the port is back.
 
 The battery and inverter lists offer every integration, but some cannot run without a
 port: BMW i3 and CMP Smart Car need `battery_wakeup`, CHAdeMO needs `chademo` and

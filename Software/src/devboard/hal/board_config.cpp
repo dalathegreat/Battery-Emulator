@@ -218,8 +218,8 @@ const RequiredPins kRequiredPins[] = {
     {"chademo", {"pin2", "pin4", "pin7", "pin10", "lock"}},
     {"current_sensor_adc", {"pin"}},
     {"sdcard", {"cs"}},
-    {"psu_ac_ok", {"pin"}},
-    {"psu_bat_low", {"pin"}},
+    {"powersupply_ac_ok", {"pin"}},
+    {"powersupply_bat_low", {"pin"}},
 };
 
 // The finding for the required pins a port leaves out, such as "tx and rx are
@@ -953,14 +953,14 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.sd_cs = cs;
         bus_users.push_back({BusUser::Kind::Sd, cfg.rows.size() - 1, name, port["bus"] | ""});
 
-      } else if (strcmp(type, "psu_ac_ok") == 0 || strcmp(type, "psu_bat_low") == 0) {
+      } else if (strcmp(type, "powersupply_ac_ok") == 0 || strcmp(type, "powersupply_bat_low") == 0) {
         // The power supply's open collector or relay contact pulls the input low while it
         // signals, as the Mean Well DRC series does, so the chip's pull-up and active low suit
         // it as wired. A supply that signals the other way round sets active_low to false.
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
         if (v.port_failed())
           return false;
-        PsuInput& input = strcmp(type, "psu_ac_ok") == 0 ? cfg.psu_ac_ok : cfg.psu_bat_low;
+        PsuInput& input = strcmp(type, "powersupply_ac_ok") == 0 ? cfg.psu_ac_ok : cfg.psu_bat_low;
         input.pin = pin;
         input.pull = pull_mode(port, "up", name, issues);
         input.active_low = port["active_low"] | true;
@@ -1017,8 +1017,8 @@ const std::vector<const char*>& known_port_types() {
                                                  "chademo",
                                                  "current_sensor_adc",
                                                  "sdcard",
-                                                 "psu_ac_ok",
-                                                 "psu_bat_low"};
+                                                 "powersupply_ac_ok",
+                                                 "powersupply_bat_low"};
   return types;
 }
 

@@ -213,10 +213,10 @@
           "$ref": "#/definitions/port_sdcard"
         },
         {
-          "$ref": "#/definitions/port_psu_ac_ok"
+          "$ref": "#/definitions/port_powersupply_ac_ok"
         },
         {
-          "$ref": "#/definitions/port_psu_bat_low"
+          "$ref": "#/definitions/port_powersupply_bat_low"
         }
       ]
     },
@@ -1251,7 +1251,7 @@
         }
       }
     },
-    "port_psu_ac_ok": {
+    "port_powersupply_ac_ok": {
       "title": "Power supply AC OK input",
       "description": "The \"AC OK\" alarm output of a power supply with a backup battery, such as the Mean Well DRC-40A. Raises the SUPPLY_AC_FAULT warning while mains is missing, and lets the pause on a low backup battery wait for mains to come back.",
       "type": "object",
@@ -1263,7 +1263,7 @@
       ],
       "properties": {
         "type": {
-          "const": "psu_ac_ok"
+          "const": "powersupply_ac_ok"
         },
         "name": {
           "type": "string",
@@ -1305,7 +1305,7 @@
         }
       }
     },
-    "port_psu_bat_low": {
+    "port_powersupply_bat_low": {
       "title": "Power supply Bat. Low input",
       "description": "The \"Bat. Low\" alarm output of a power supply with a backup battery, such as the Mean Well DRC-40A. Raises the SUPPLY_BATTERY_LOW warning, and with it the settings page offers to pause charge and discharge while the backup battery is low and mains is missing.",
       "type": "object",
@@ -1317,7 +1317,7 @@
       ],
       "properties": {
         "type": {
-          "const": "psu_bat_low"
+          "const": "powersupply_bat_low"
         },
         "name": {
           "type": "string",

@@ -311,7 +311,7 @@ void init_stored_settings() {
   periodic_bms_reset = periodic_bms_reset && board_config.has_bms_power();
   remote_bms_reset = remote_bms_reset && board_config.has_bms_power();
   precharge_control_enabled = precharge_control_enabled && board_config.has_precharge_control();
-  // On unless switched off. Without a psu_bat_low port it has nothing to act on.
+  // On unless switched off. Without a powersupply_bat_low port it has nothing to act on.
   psu_pause_on_battery_low = settings.getBool("PSUPAUSE", true);
 #endif
 
