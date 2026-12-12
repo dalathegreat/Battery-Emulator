@@ -114,9 +114,14 @@ TEST(StatusFormatTests, PowerRowSignsAndRanges) {
   EXPECT_STREQ(field, " +0.5A      +3W");
   format_power_row(field, -999, -99999, 0);
   EXPECT_STREQ(field, " -99.9A -99999W");
-  // Whole amps from 100 A, kW from 100 kW.
+  // Tenths stay at 100 A and up while a blank column is left before the watts.
+  format_power_row(field, -1234, -9999, 0);
+  EXPECT_STREQ(field, " -123.4A -9999W");
   format_power_row(field, -1234, -100499, 0);
-  EXPECT_STREQ(field, " -123A   -100kW");
+  EXPECT_STREQ(field, " -123.4A -100kW");
+  // Otherwise whole amps.
+  format_power_row(field, -1234, -12500, 0);
+  EXPECT_STREQ(field, " -123A  -12500W");
   format_power_row(field, 32767, 2147483647, 0);
   EXPECT_STREQ(field, " +999A   +999kW");
   format_power_row(field, -32768, -2147483647 - 1, 0);
@@ -126,13 +131,26 @@ TEST(StatusFormatTests, PowerRowSignsAndRanges) {
 TEST(StatusFormatTests, PowerRowWithSeveralPacks) {
   char field[STATUS_FIELD_COLS + 1];
   format_power_row(field, 123, 4850, 1);
-  EXPECT_STREQ(field, "B1 +12A  +4850W");
-  format_power_row(field, -1234, -9999, 2);
-  EXPECT_STREQ(field, "B2 -123A -9999W");
+  EXPECT_STREQ(field, "1:+12.3A +4850W");
+  format_power_row(field, 999, 9999, 1);
+  EXPECT_STREQ(field, "1:+99.9A +9999W");
+  format_power_row(field, 0, 0, 1);
+  EXPECT_STREQ(field, "1:0.0A       0W");
+  // kW from 10 kW.
+  format_power_row(field, -876, -12500, 2);
+  EXPECT_STREQ(field, "2:-87.6A  -13kW");
   format_power_row(field, 4, -10000, 3);
-  EXPECT_STREQ(field, "B3 0A     -10kW");
+  EXPECT_STREQ(field, "3:+0.4A   -10kW");
+  // 100 A and up keeps its tenths when they fit.
+  format_power_row(field, -1234, -45000, 3);
+  EXPECT_STREQ(field, "3:-123.4A -45kW");
+  format_power_row(field, -1234, -999, 2);
+  EXPECT_STREQ(field, "2:-123.4A -999W");
+  // and drops them when they don't.
+  format_power_row(field, -1234, -9999, 3);
+  EXPECT_STREQ(field, "3:-123A  -9999W");
   format_power_row(field, -32768, 2147483647, 3);
-  EXPECT_STREQ(field, "B3 -999A +999kW");
+  EXPECT_STREQ(field, "3:-999A  +999kW");
 }
 
 TEST(StatusFormatTests, CellRangeMatchesTheMockups) {

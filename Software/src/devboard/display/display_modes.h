@@ -106,28 +106,22 @@ inline const char* status_sign(int32_t value) {
   return value > 0 ? "+" : (value < 0 ? "-" : "");
 }
 
-// Top row next to the SOC.
-// One pack (battery_num 0): " +12.3A  +4850W". Amps from column 7, whole amps from 100 A;
-// watts at the right, up to 7 characters, kW from 100 kW.
-// Several packs: "B1 +12A  +4850W". Whole amps from column 9; watts up to 6 characters, kW from
-// 10 kW. Either way a blank column always separates amps from watts.
+// Several packs put the pack number and a colon, "1:", in the first two columns of the top row.
+// The display draws those two inverted.
+static constexpr size_t STATUS_PACK_LABEL_COLS = 2;
+
+// Top row next to the SOC: amps from the left, watts at the right.
+// One pack (battery_num 0): " +12.3A  +4850W". Amps from column 7, watts up to 7 characters, kW
+// from 100 kW.
+// Several packs: "1:+12.3A +4850W". Amps right after the label, watts up to 6 characters, kW
+// from 10 kW.
+// Amps keep their tenths whenever that still leaves a blank column before the watts, and only
+// then drop to whole amps ("-123A", capped at 999). The decimal drops only at 100 A and up.
 inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_dA, int32_t power_W,
                              uint8_t battery_num) {
-  char amps_text[8];
-  char watts_text[8];
+  char amps_text[12];
+  char watts_text[12];
   status_field(dest, "");
-
-  const uint32_t amps_dA = current_dA < 0 ? (uint32_t)(-(int32_t)current_dA) : (uint32_t)current_dA;
-  if (battery_num == 0 && amps_dA < 1000) {
-    snprintf(amps_text, sizeof amps_text, "%s%u.%uA", status_sign(current_dA), (unsigned)(amps_dA / 10u),
-             (unsigned)(amps_dA % 10u));
-  } else {
-    uint32_t amps = round_half_up(amps_dA, 10);
-    if (amps > 999) {
-      amps = 999;
-    }
-    snprintf(amps_text, sizeof amps_text, "%s%uA", amps == 0 ? "" : status_sign(current_dA), (unsigned)amps);
-  }
 
   const uint32_t watts = power_W < 0 ? (uint32_t)(-(int64_t)power_W) : (uint32_t)power_W;
   if (watts <= (battery_num == 0 ? 99999u : 9999u)) {
@@ -139,15 +133,30 @@ inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_d
     }
     snprintf(watts_text, sizeof watts_text, "%s%lukW", status_sign(power_W), (unsigned long)kw);
   }
-
-  if (battery_num == 0) {
-    memcpy(dest + 1, amps_text, strlen(amps_text));
-  } else {
-    dest[0] = 'B';
-    dest[1] = (char)('0' + battery_num % 10u);
-    memcpy(dest + 3, amps_text, strlen(amps_text));
-  }
   const size_t watts_len = strlen(watts_text);
+
+  const size_t amps_at = battery_num == 0 ? 1 : STATUS_PACK_LABEL_COLS;
+  const size_t amps_room = STATUS_FIELD_COLS - amps_at - 1 - watts_len;  // keeps one blank column
+  const uint32_t amps_dA = current_dA < 0 ? (uint32_t)(-(int32_t)current_dA) : (uint32_t)current_dA;
+  bool tenths = false;
+  if (amps_dA < 10000) {
+    snprintf(amps_text, sizeof amps_text, "%s%u.%uA", status_sign(current_dA), (unsigned)(amps_dA / 10u),
+             (unsigned)(amps_dA % 10u));
+    tenths = strlen(amps_text) <= amps_room;
+  }
+  if (!tenths) {
+    uint32_t amps = round_half_up(amps_dA, 10);
+    if (amps > 999) {
+      amps = 999;
+    }
+    snprintf(amps_text, sizeof amps_text, "%s%uA", amps == 0 ? "" : status_sign(current_dA), (unsigned)amps);
+  }
+
+  if (battery_num != 0) {
+    dest[0] = (char)('0' + battery_num % 10u);
+    dest[1] = ':';
+  }
+  memcpy(dest + amps_at, amps_text, strlen(amps_text));
   memcpy(dest + STATUS_FIELD_COLS - watts_len, watts_text, watts_len);
 }
 

@@ -349,7 +349,16 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
   // Top row: signed amps and watts, with the pack number when there are several
   char field[STATUS_FIELD_COLS + 1];
   format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1 ? (uint8_t)num : 0);
-  write_text(6 * 6, row++, field, false);
+  if (num_batteries > 1) {
+    // The pack number and its colon are drawn inverted
+    char label[STATUS_PACK_LABEL_COLS + 1];
+    memcpy(label, field, STATUS_PACK_LABEL_COLS);
+    label[STATUS_PACK_LABEL_COLS] = '\0';
+    write_text(6 * 6, row, label, true);
+    write_text((6 + STATUS_PACK_LABEL_COLS) * 6, row++, field + STATUS_PACK_LABEL_COLS, false);
+  } else {
+    write_text(6 * 6, row++, field, false);
+  }
 
   memset(buf, ' ', sizeof(buf));
   buf[21] = '\0';
