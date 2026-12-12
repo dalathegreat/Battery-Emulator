@@ -2243,9 +2243,9 @@ static bool render_live(CheckedHtml& content) {
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
       // between polls. Formatting it here would pull strftime and the newlib time tables into the image.
+      // %lu, not %llu: nano printf has no 64-bit formats. Unix seconds fit in 32 bits until 2106.
       char clock[64];
-      snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%llu'></span></h4>",
-               (unsigned long long)clock_utc_s());
+      snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%lu'></span></h4>", (unsigned long)clock_utc_s());
       content += clock;
     }
 
