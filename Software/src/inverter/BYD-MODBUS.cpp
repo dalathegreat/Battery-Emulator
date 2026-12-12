@@ -48,6 +48,7 @@ const BydModbusInverter::FaultMapping BydModbusInverter::FAULT_MAP[] = {
     {EVENT_RESET_EFUSE, 3, 46},                  // A restart process has been initiated: efuse, glitch, lockup
     {EVENT_CONTACTOR_WELDED, 3, 47},             // Internal hardware failure at the battery control unit (BCU)
     {EVENT_WATER_INGRESS, 3, 47},                // Internal hardware failure at the battery control unit (BCU)
+    {EVENT_SUPPLY_BATTERY_LOW, 1, 47},           // Internal hardware failure at the battery control unit (BCU)
     {EVENT_PRECHARGE_FAILURE, 1, 48},            // Precharging takes too long
     {EVENT_AUTOMATIC_PRECHARGE_FAILURE, 1, 48},  // Precharging takes too long
     {EVENT_CONTACTOR_WATCHDOG_FAILED, 3, 48},    // Precharging takes too long
