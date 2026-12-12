@@ -768,10 +768,12 @@ void MebBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           datalayer.system.status.battery_allows_contactor_closing = false;
       }
       // Pack-internal contactors: BMS_mode 1/3/4/6 are the HV-active states (same set that
-      // logs "Contactors closed" above). Guarded so the GPIO state machine wins when enabled.
-      if (!contactor_control_enabled) {
-        datalayer.system.status.dc_bus_live = (BMS_mode == 1) || (BMS_mode == 3) || (BMS_mode == 4) || (BMS_mode == 6);
-      }
+      // logs "Contactors closed" above). Report them (not used for dc_bus_live: the mapping is not
+      // proven, and a standalone inverter must not be blocked on it).
+      report_pack_contactor_state(((BMS_mode == 1) || (BMS_mode == 3) || (BMS_mode == 4) || (BMS_mode == 6))
+                                      ? PACK_CONTACTORS_CLOSED
+                                      : PACK_CONTACTORS_OPEN,
+                                  false);
       BMS_HVIL_status = (rx_frame.data.u8[2] & 0x18) >> 3;
       BMS_error_shutdown = (rx_frame.data.u8[2] & 0x20) >> 5;
       BMS_error_shutdown_request = (rx_frame.data.u8[2] & 0x40) >> 6;
@@ -940,7 +942,7 @@ void MebBattery::transmit_can(unsigned long currentMillis) {
 
     //HV request and DC/DC control lies in 0x503
 
-    if ((!datalayer.system.info.equipment_stop_active) && datalayer.system.status.inverter_allows_contactor_closing &&
+    if ((!datalayer.system.info.equipment_stop_active) && pack_may_close_contactors() &&
         datalayer.battery.status.real_bms_status != BMS_FAULT &&
         (datalayer.battery.status.real_bms_status == BMS_ACTIVE ||
          (datalayer.battery.status.real_bms_status == BMS_STANDBY &&
@@ -983,7 +985,7 @@ void MebBattery::transmit_can(unsigned long currentMillis) {
     } else if ((first_can_msg_timestamp > 0 && currentMillis - first_can_msg_timestamp > 1000 &&
                 BMS_mode != BMS_TARGET_INIT) ||
                datalayer.system.info.equipment_stop_active ||
-               !datalayer.system.status.inverter_allows_contactor_closing) {  //FAULT STATE, open contactors
+               !pack_may_close_contactors()) {  //FAULT STATE, open contactors
 
       if (datalayer.system.status.system_status != FAULT && datalayer.battery.status.real_bms_status == BMS_STANDBY &&
           !datalayer.system.info.equipment_stop_active) {

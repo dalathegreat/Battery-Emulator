@@ -612,20 +612,28 @@ void BmwI3Battery::update_values() {  //This function maps all the values fetche
     datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
     datalayer.system.status.system_status = STANDBY;
     // During balancing sleep, report contactors as open so an old engaged state is not latched.
-    datalayer.system.status.contactors_engaged = 0;
-    if (!contactor_control_enabled) {
-      datalayer.system.status.dc_bus_live = false;
-    }
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, true);
   }
 
   // Map internal balancing state to datalayer balancing_status
   if (UserRequestBalancing == NONE) {
     datalayer_battery->status.balancing_status = BALANCING_STATUS_READY;
+#ifndef SMALL_FLASH_DEVICE
+    datalayer_battery->status.offline_balancing = false;
+#endif
   } else {
     datalayer_battery->status.balancing_status = BALANCING_STATUS_ACTIVE;
+#ifndef SMALL_FLASH_DEVICE
+    datalayer_battery->status.offline_balancing = true;  // Inter-unit Controller/Node balancing is active.
+#endif
   }
 
   if (!battery_awake) {
+#ifndef SMALL_FLASH_DEVICE
+    if (datalayer_battery->status.offline_balancing) {
+      report_pack_contactor_state(PACK_CONTACTORS_OPEN, true);
+    }
+#endif
     return;
   }
 
@@ -709,26 +717,18 @@ void BmwI3Battery::update_values() {  //This function maps all the values fetche
     clear_event(EVENT_CONTACTOR_WELDED, battery_index);
   }
 
-  // Map BMW I3 DC switch status to system datalayer
+  // Report the BMW I3 DC switch status for this pack (pack 1 also sets the DC bus live).
   // battery_status_disconnecting_switch: 0=open, 1=precharge ongoing, 2=contactors engaged, 3=invalid
   switch (battery_status_disconnecting_switch) {
-    case 0:  // Contactors open
-      datalayer.system.status.contactors_engaged = 0;
-      break;
     case 1:  // Precharge ongoing
-      datalayer.system.status.contactors_engaged = 3;
+      report_pack_contactor_state(PACK_CONTACTORS_CLOSING, true);
       break;
     case 2:  // Contactors engaged
-      datalayer.system.status.contactors_engaged = 1;
+      report_pack_contactor_state(PACK_CONTACTORS_CLOSED, true);
       break;
-    default:  // Invalid signal - treat as open
-      datalayer.system.status.contactors_engaged = 0;
+    default:  // 0 = open, 3 = invalid signal - treat as open
+      report_pack_contactor_state(PACK_CONTACTORS_OPEN, true);
       break;
-  }
-  // I3 drives its own DC switch, so DC is live once its contactors report engaged.
-  // Guarded so the GPIO contactor state machine stays authoritative when enabled.
-  if (!contactor_control_enabled) {
-    datalayer.system.status.dc_bus_live = (datalayer.system.status.contactors_engaged == 1);
   }
 }
 
@@ -1119,9 +1119,9 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
       } else if (startup_counter_contactor < 160) {
         startup_counter_contactor++;
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open during startup
-      } else if (contactor_closing_allowed && !(*contactor_closing_allowed)) {
+      } else if (!own_join_gate(contactor_closing_allowed)) {
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open - master (primary battery) not ready
-      } else if (datalayer.system.status.inverter_allows_contactor_closing) {
+      } else if (pack_may_close_contactors()) {
         BMW_10B.data.u8[1] = 0x10;  // Close contactors
       } else {
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open

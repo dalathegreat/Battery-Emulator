@@ -88,6 +88,8 @@ class BydAttoBattery : public CanBattery {
   bool supports_calibrate_SOC() { return true; }
   void reset_SOC() { datalayer_bydatto->UserRequestCalibrateSOC = true; }
   bool supports_contactor_close() { return true; }
+  // Closes only while the inverter allows it and reports the 0x344 contactor feedback
+  bool reports_contactor_state() { return true; }
   void request_open_contactors() {
     contactorOpenOptional = false;
     requestContactorOpen = true;

@@ -346,6 +346,14 @@ void TeslaLegacyBattery::transmit_can(unsigned long currentMillis) {
     logging.println("INFO: Starting BMS reset sequence (Legacy)");
   }
 
+  // The keep-closed frames at the end are sent only while this is true. BMS_contactorState is decoded but
+  // its values are not known for the legacy packs, so report the commanded state, like Relion LV (not used
+  // for dc_bus_live).
+  const bool contactors_commanded_closed = stateMachineBMSReset == 0xFF && cellvoltagesRead &&
+                                           pack_may_close_contactors() &&
+                                           datalayer.system.status.system_status != FAULT;
+  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
+
   if (stateMachineBMSReset != 0xFF) {
     static unsigned long lastUDS = 0;
 
@@ -476,7 +484,7 @@ void TeslaLegacyBattery::transmit_can(unsigned long currentMillis) {
     return;  //All cellvoltages not read yet, do not proceed with contactor closing
   }
 
-  if ((datalayer.system.status.inverter_allows_contactor_closing) && (datalayer.system.status.system_status != FAULT)) {
+  if (pack_may_close_contactors() && (datalayer.system.status.system_status != FAULT)) {
     if (currentMillis - previousMillis100 >= INTERVAL_100_MS) {
       previousMillis100 = currentMillis;
 

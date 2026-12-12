@@ -10,6 +10,8 @@ class RivianBattery : public CanBattery {
   virtual void update_values();
   virtual void transmit_can(unsigned long currentMillis);
   static constexpr const char* Name = "Rivian R1T large 135kWh battery";
+  // Moves to GO mode only while pack_may_close_contactors() holds and reports the 0x06E contactor state
+  bool reports_contactor_state() { return true; }
 
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
 

@@ -22,6 +22,9 @@ class TestFakeBattery : public CanBattery, public BatteryHtmlRenderer {
 
   static constexpr const char* Name = "Fake battery for testing purposes";
 
+  // Follows pack_may_close_contactors() and reports it with report_pack_contactor_state() (see update_values)
+  bool reports_contactor_state() { return true; }
+
   virtual void setup();
   virtual void handle_incoming_can_frame(CAN_frame rx_frame);
   virtual void update_values();

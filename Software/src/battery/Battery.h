@@ -67,6 +67,7 @@ enum class BatteryType {
   StellantisEcmpV2 = 60,
   FiskerOcean = 61,
   Fiat500e = 62,
+  InterUnitController = 63,  // This node acts as Controller in a multi-unit setup
   Highest
 };
 
@@ -117,6 +118,12 @@ class Battery {
   virtual bool supports_calibrate_SOC() { return false; }
   virtual bool supports_contactor_close() { return false; }
   virtual bool supports_contactor_reset() { return false; }
+  /* True if the driver closes the pack's contactors (over CAN) only while pack_may_close_contactors()
+     holds, opens them when it no longer does, and reports the resulting state with
+     report_pack_contactor_state(). A battery node without GPIO contactor control needs this, so the
+     controller decides when the pack joins the shared DC bus. Declare it only once both halves are
+     in place. */
+  virtual bool reports_contactor_state() { return false; }
   virtual bool supports_manual_balancing() { return false; }
   virtual bool supports_real_BMS_status() { return false; }
   virtual bool supports_toggle_SOC_method() { return false; }
@@ -198,6 +205,38 @@ class Battery {
      driver cannot name its own battery in an event without this. Assigned centrally in
      setup_battery() and passed to set_event() as the third argument. */
   uint8_t battery_index = 1;
+
+  /* For drivers that close the pack's own contactors over CAN. True while this pack may close: the
+     inverter (or, on an inter-unit node, the controller) allows it. Fault and equipment-stop handling
+     stay in the driver.
+     On an inter-unit node, pack 2/3 must also join first: pack 1 reports closed and the parallel-battery
+     voltage check lets it in (battery2/3_allowed_contactor_closing), the order GPIO contactor control
+     uses. Once the pack reports closed it stays allowed while the controller allows it, so drifting
+     voltages do not cycle contactors that dislike opening. On a standalone emulator pack 2/3 follow the
+     inverter as before (drivers with their own voltage gate keep it, see own_join_gate()). Skipped when
+     GPIO contactor control switches the pack, as the relay then joins it. */
+  bool pack_may_close_contactors() const;
+
+  /* For drivers that already hold pack 2/3 open on their own copy of battery2/3_allowed_contactor_closing
+     (allowed): unchanged on a standalone emulator, while on an inter-unit node pack 2/3 leave the join
+     check to pack_may_close_contactors(). Pack 1 and a null pointer pass through as before. */
+  bool own_join_gate(const bool* allowed) const;
+
+  // True when this emulator runs as an inter-unit battery node (never on small-flash builds, which have no
+  // inter-unit support)
+  static bool running_as_node();
+
+  /* For drivers that close the pack's own contactors over CAN: publish this pack's contactor state
+     (PACK_CONTACTORS_OPEN, PACK_CONTACTORS_CLOSED or PACK_CONTACTORS_CLOSING). Pack 1 owns the system
+     contactors_engaged, pack 2/3 its own contactors_battery2/3_engaged. A pack whose battery CAN has
+     gone silent is reported open, as its last state can no longer be trusted. set_dc_bus_live: pack 1
+     also sets dc_bus_live (closed = live); pass false for a driver whose state mapping is not proven
+     enough to block a standalone inverter on it. Skipped when GPIO contactor control switches that
+     pack, as the contactor state machine then owns the fields. */
+  static const uint8_t PACK_CONTACTORS_OPEN = 0;
+  static const uint8_t PACK_CONTACTORS_CLOSED = 1;
+  static const uint8_t PACK_CONTACTORS_CLOSING = 3;  // precharge running, same value as contactors_engaged
+  void report_pack_contactor_state(uint8_t state, bool set_dc_bus_live);
 
  private:
   BatteryDefaultRenderer defaultRenderer;

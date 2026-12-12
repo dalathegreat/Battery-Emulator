@@ -566,9 +566,24 @@ void TeslaBattery::
     clear_event(EVENT_CONTACTOR_WELDED, battery_index);
   }
 
-  // Pack-internal contactors: DC bus is live only when the BMS confirms CLOSED (4).
+  // Report the BMS contactor state for this pack. OPENING (2) and WELDED (5) still count as closed:
+  // current can flow until the BMS reports OPEN.
+  switch (battery_contactor) {
+    case 2:  // OPENING
+    case 4:  // CLOSED
+    case 5:  // WELDED
+      report_pack_contactor_state(PACK_CONTACTORS_CLOSED, false);
+      break;
+    case 3:  // CLOSING
+      report_pack_contactor_state(PACK_CONTACTORS_CLOSING, false);
+      break;
+    default:  // SNA, OPEN, BLOCKED
+      report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);
+      break;
+  }
+  // Pack 1: the DC bus is live only when the BMS confirms CLOSED (4), not while opening or welded.
   // Guarded so the GPIO contactor state machine stays authoritative when enabled.
-  if (!contactor_control_enabled) {
+  if (battery_index == 1 && !contactor_control_enabled) {
     datalayer.system.status.dc_bus_live = (battery_contactor == 4);
   }
 
@@ -1170,9 +1185,9 @@ void TeslaBattery::
   datalayer_tesla->CP_alertMatrixActive[94] = CP_a095_thermalDcLimitActive;
   datalayer_tesla->CP_alertMatrixActive[95] = CP_a096_pilotWake;
 
-  //Safety checks for CAN message sending
-  if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
-      (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
+  //Safety checks for CAN message sending (pack 2 also waits for the parallel-battery voltage match)
+  if (pack_may_close_contactors() && (datalayer.system.status.system_status != FAULT) &&
+      (!datalayer.system.info.equipment_stop_active)) {
     // Carry on: 0x221 DRIVE state & reset power down timer
     vehicleState = CAR_DRIVE;
     powerDownSeconds = 9;
@@ -2488,8 +2503,7 @@ void TeslaBattery::transmit_can(unsigned long currentMillis) {
     previousMillis10 = currentMillis;
 
     if (user_selected_tesla_digital_HVIL) {  //Special Digital HVIL mode for S/X 2024+ batteries
-      if ((datalayer.system.status.inverter_allows_contactor_closing) &&
-          (datalayer.system.status.system_status != FAULT)) {
+      if (pack_may_close_contactors() && (datalayer.system.status.system_status != FAULT)) {
         TESLA_1CF_digital_hvil.data.u8[6] = ((content_1CF_digital_hvil[index_1CF] & 0xFF00) >> 8);
         TESLA_1CF_digital_hvil.data.u8[7] = (content_1CF_digital_hvil[index_1CF] & 0x00FF);
         transmit_can_frame(&TESLA_1CF_digital_hvil);

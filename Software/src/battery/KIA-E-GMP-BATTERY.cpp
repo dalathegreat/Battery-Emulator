@@ -507,8 +507,7 @@ bool KiaEGmpBattery::contactor_close_traffic_allowed() const {
   const bool knownContactorStatus =
       contactorStatus21A == CONTACTOR_STATUS_OPEN || contactorStatus21A == CONTACTOR_STATUS_PRECHARGE ||
       contactorStatus21A == CONTACTOR_STATUS_ACTIVE || contactorStatus21A == CONTACTOR_STATUS_CLOSED;
-  return datalayer.system.status.battery_allows_contactor_closing &&
-         datalayer.system.status.inverter_allows_contactor_closing &&
+  return datalayer.system.status.battery_allows_contactor_closing && pack_may_close_contactors() &&
          datalayer.system.status.system_status != FAULT && knownContactorStatus && contactorStatus21AValid &&
          millis() - contactorStatus21ALastRxMillis <= CELL_VOLTAGE_STALE_MS;
 }
@@ -517,7 +516,17 @@ void KiaEGmpBattery::update_contactor_events() {
   if (!contactorStatus21AValid ||
       millis() - contactorStatus21ALastRxMillis > CELL_VOLTAGE_STALE_MS) {
     clear_event(EVENT_CONTACTOR_OPEN, battery_index);
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);  // No fresh 0x21A: don't claim the pack is closed
     return;
+  }
+
+  // Report the 0x21A contactor status (not used for dc_bus_live)
+  if (contactorStatus21A == CONTACTOR_STATUS_CLOSED || contactorStatus21A == CONTACTOR_STATUS_ACTIVE) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSED, false);
+  } else if (contactorStatus21A == CONTACTOR_STATUS_PRECHARGE) {
+    report_pack_contactor_state(PACK_CONTACTORS_CLOSING, false);
+  } else {
+    report_pack_contactor_state(PACK_CONTACTORS_OPEN, false);
   }
 
   if (contactorStatus21A == CONTACTOR_STATUS_OPEN && contactor_close_traffic_allowed()) {
