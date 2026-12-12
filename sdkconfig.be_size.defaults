@@ -32,6 +32,7 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_LOG_DEFAULT_LEVEL_NONE=y
 # CONFIG_LOG_DEFAULT_LEVEL_WARN is not set
 # CONFIG_LOG_DEFAULT_LEVEL_INFO is not set
+# CONFIG_LOG_DEFAULT_LEVEL_ERROR is not set
 
 # No WPA2/WPA3-Enterprise (you use plain PSK). Drops the enterprise supplicant.
 # CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
@@ -68,8 +69,13 @@ CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="Software/src/lib/dummy.pem"
 # this firmware (it uses the Arduino eModbus library, not espressif/esp-modbus).
 CONFIG_FMB_MASTER_TIMEOUT_MS_RESPOND=5000
 CONFIG_FMB_MASTER_MAX_API_BLOCKING_TIME_MS=6000
-#   Nano printf drops %f support
-CONFIG_NEWLIB_NANO_FORMAT=y
+
+# Nano printf/scanf: no 64-bit integer formats (%llu, PRIu64); %f still works.
+# On ESP32/ESP32-S3 the ROM copies aren't used (ROM newlib has a 32-bit time_t),
+# so the nano code comes from the toolchain's libc_nano. tools/libc_nano_specs.py
+# adds --specs=nano.specs to the Arduino link; without it the full newlib printf
+# gets linked and this option saves nothing.
+CONFIG_LIBC_NEWLIB_NANO_FORMAT=y
 
 # -----------------------------------------------------------------------------
 # TIER 2 - larger wins, validate the affected feature after enabling.
@@ -90,6 +96,7 @@ CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
 # Remove assertion checks outright (not just the message strings). Larger flash
 # win than SILENT. Trade-off: a bug that would have cleanly asserted becomes
 # undefined behaviour instead. Switch back to _SILENT if you want the aborts.
+# Applied to the small flash envs only, see [small_flash] in platformio.ini.
 # CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y
 # CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT is not set
 
