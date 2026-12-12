@@ -260,11 +260,11 @@ bool user_selected_second_battery = false;
 bool user_selected_triple_battery = false;
 
 static BydAttoBattery* byd_battery_at(uint8_t index) {
-  if (user_selected_battery_type != BatteryType::BydAtto3 || index > 1 ||
-      (index == 1 && !user_selected_second_battery)) {
+  if (user_selected_battery_type != BatteryType::BydAtto3 || index > 2 ||
+      (index == 1 && !user_selected_second_battery) || (index == 2 && !user_selected_triple_battery)) {
     return nullptr;
   }
-  Battery* target = index == 0 ? battery : battery2;
+  Battery* target = index == 0 ? battery : (index == 1 ? battery2 : battery3);
   return target ? static_cast<BydAttoBattery*>(target) : nullptr;
 }
 
@@ -466,6 +466,7 @@ bool battery_supports_double(BatteryType type) {
 bool battery_supports_triple(BatteryType type) {
   switch (type) {
     case BatteryType::NissanLeaf:
+    case BatteryType::BydAtto3:
     case BatteryType::CmfaEv:
     case BatteryType::StellantisEcmp:
     case BatteryType::RelionBattery:
@@ -672,6 +673,9 @@ void setup_battery() {
         case BatteryType::NissanLeaf:
           battery3 =
               new NissanLeafBattery(&datalayer.battery3, &datalayer_extended.nissanleaf_3, can_config.battery_triple);
+          break;
+        case BatteryType::BydAtto3:
+          battery3 = new BydAttoBattery(&datalayer.battery3, &datalayer_extended.bydAtto3_3, can_config.battery_triple);
           break;
         case BatteryType::CmfaEv:
           battery3 = new CmfaEvBattery(&datalayer.battery3, can_config.battery_triple);
