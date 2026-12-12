@@ -85,6 +85,13 @@ struct McpPorts {
   gpio_num_t rst = GPIO_NUM_NC;  // MCP2515 only
 };
 
+// One alarm output of the power supply, read on an input pin as asserted or not.
+struct PsuInput {
+  gpio_num_t pin = GPIO_NUM_NC;
+  uint8_t pull = INPUT_PULLUP;  // pinMode() for the input
+  bool active_low = true;       // asserted while the pin reads LOW
+};
+
 // The whole board, flattened out of the JSON so that nothing downstream has to
 // know the file format. Every pin defaults to GPIO_NUM_NC, which is what the
 // HAL base class returns for an absent peripheral, so an empty config behaves
@@ -189,6 +196,11 @@ struct BoardConfig {
   // Analog current sensor (the QNHCK2-16 Hall clamp), on an ADC1 pin
   gpio_num_t current_sensor_adc = GPIO_NUM_NC;
 
+  // Alarm outputs of a power supply with a backup battery, such as the Mean Well DRC-40A's
+  // AC OK and Bat. Low. Both default to an output that pulls the input low while it signals.
+  PsuInput psu_ac_ok;    // asserted while AC mains is present
+  PsuInput psu_bat_low;  // asserted while the backup battery is low
+
   // Interfaces the file configured, with the name each port gave itself, so the
   // settings dropdowns read the way the file does rather than in generic terms.
   std::vector<comm_interface> interfaces;
@@ -230,6 +242,8 @@ struct BoardConfig {
   bool has_battery_wakeup() const { return wup1 != GPIO_NUM_NC; }
   bool has_chademo() const { return chademo_2 != GPIO_NUM_NC; }
   bool has_sd_card() const { return sd_cs != GPIO_NUM_NC; }
+  bool has_psu_ac_ok() const { return psu_ac_ok.pin != GPIO_NUM_NC; }
+  bool has_psu_bat_low() const { return psu_bat_low.pin != GPIO_NUM_NC; }
 
   bool has_errors() const;
 };
