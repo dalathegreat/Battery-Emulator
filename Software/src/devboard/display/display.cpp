@@ -350,11 +350,15 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
   char field[STATUS_FIELD_COLS + 1];
   format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1 ? (uint8_t)num : 0);
   if (num_batteries > 1) {
-    // The pack number and its colon are drawn inverted
-    char label[STATUS_PACK_LABEL_COLS + 1];
-    memcpy(label, field, STATUS_PACK_LABEL_COLS);
-    label[STATUS_PACK_LABEL_COLS] = '\0';
-    write_text(6 * 6, row, label, true);
+    // The pack number is drawn inverted, in a box one column wider than its glyph
+    char digit = field[0];
+    if (digit < ' ' || digit > '~') {
+      digit = '!';
+    }
+    uint8_t label[PACK_LABEL_PX];
+    pack_label_columns(label, font6x8_basic[digit - ' ']);
+    set_ram_pointer(6 * 6, row);
+    i2c_data(label, sizeof(label));
     write_text((6 + STATUS_PACK_LABEL_COLS) * 6, row++, field + STATUS_PACK_LABEL_COLS, false);
   } else {
     write_text(6 * 6, row++, field, false);

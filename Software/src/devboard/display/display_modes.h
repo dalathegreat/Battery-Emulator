@@ -106,14 +106,30 @@ inline const char* status_sign(int32_t value) {
   return value > 0 ? "+" : (value < 0 ? "-" : "");
 }
 
-// Several packs put the pack number and a colon, "1:", in the first two columns of the top row.
-// The display draws those two inverted.
+// Several packs put the pack number and a space, "1 ", in the first two columns of the top row.
+// The display draws the number inverted: see pack_label_columns().
 static constexpr size_t STATUS_PACK_LABEL_COLS = 2;
+static constexpr size_t PACK_LABEL_PX = STATUS_PACK_LABEL_COLS * 6;
+
+// Pixel columns for the pack label from the number's 6x8 glyph: the glyph inverted, one more
+// white column so wide digits still have white on their right, then 5 blank columns.
+// Bit 0 is the top pixel. The glyphs leave their bottom row and left column empty, so the box is
+// white there too. The top row is the screen's first, and the digits use it, so there is no
+// white row above them.
+inline void pack_label_columns(uint8_t out[PACK_LABEL_PX], const uint8_t glyph[6]) {
+  for (size_t i = 0; i < 6; i++) {
+    out[i] = (uint8_t)~glyph[i];
+  }
+  out[6] = 0xFF;
+  for (size_t i = 7; i < PACK_LABEL_PX; i++) {
+    out[i] = 0x00;
+  }
+}
 
 // Top row next to the SOC: amps from the left, watts at the right.
 // One pack (battery_num 0): " +12.3A  +4850W". Amps from column 7, watts up to 7 characters, kW
 // from 100 kW.
-// Several packs: "1:+12.3A +4850W". Amps right after the label, watts up to 6 characters, kW
+// Several packs: "1 +12.3A +4850W". Amps right after the label, watts up to 6 characters, kW
 // from 10 kW.
 // Amps keep their tenths whenever that still leaves a blank column before the watts, and only
 // then drop to whole amps ("-123A", capped at 999). The decimal drops only at 100 A and up.
@@ -154,7 +170,7 @@ inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_d
 
   if (battery_num != 0) {
     dest[0] = (char)('0' + battery_num % 10u);
-    dest[1] = ':';
+    dest[1] = ' ';
   }
   memcpy(dest + amps_at, amps_text, strlen(amps_text));
   memcpy(dest + STATUS_FIELD_COLS - watts_len, watts_text, watts_len);

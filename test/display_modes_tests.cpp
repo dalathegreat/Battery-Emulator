@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "../Software/src/devboard/display/display_modes.h"
+#include "../Software/src/devboard/display/fonts.h"
 
 namespace {
 
@@ -131,26 +132,43 @@ TEST(StatusFormatTests, PowerRowSignsAndRanges) {
 TEST(StatusFormatTests, PowerRowWithSeveralPacks) {
   char field[STATUS_FIELD_COLS + 1];
   format_power_row(field, 123, 4850, 1);
-  EXPECT_STREQ(field, "1:+12.3A +4850W");
+  EXPECT_STREQ(field, "1 +12.3A +4850W");
   format_power_row(field, 999, 9999, 1);
-  EXPECT_STREQ(field, "1:+99.9A +9999W");
+  EXPECT_STREQ(field, "1 +99.9A +9999W");
   format_power_row(field, 0, 0, 1);
-  EXPECT_STREQ(field, "1:0.0A       0W");
+  EXPECT_STREQ(field, "1 0.0A       0W");
   // kW from 10 kW.
   format_power_row(field, -876, -12500, 2);
-  EXPECT_STREQ(field, "2:-87.6A  -13kW");
+  EXPECT_STREQ(field, "2 -87.6A  -13kW");
   format_power_row(field, 4, -10000, 3);
-  EXPECT_STREQ(field, "3:+0.4A   -10kW");
+  EXPECT_STREQ(field, "3 +0.4A   -10kW");
   // 100 A and up keeps its tenths when they fit.
   format_power_row(field, -1234, -45000, 3);
-  EXPECT_STREQ(field, "3:-123.4A -45kW");
+  EXPECT_STREQ(field, "3 -123.4A -45kW");
   format_power_row(field, -1234, -999, 2);
-  EXPECT_STREQ(field, "2:-123.4A -999W");
+  EXPECT_STREQ(field, "2 -123.4A -999W");
   // and drops them when they don't.
   format_power_row(field, -1234, -9999, 3);
-  EXPECT_STREQ(field, "3:-123A  -9999W");
+  EXPECT_STREQ(field, "3 -123A  -9999W");
   format_power_row(field, -32768, 2147483647, 3);
-  EXPECT_STREQ(field, "3:-999A  +999kW");
+  EXPECT_STREQ(field, "3 -999A  +999kW");
+}
+
+TEST(StatusFormatTests, PackLabelBoxIsWhiteRightAndBelowTheDigit) {
+  for (char digit = '1'; digit <= '3'; digit++) {
+    const uint8_t* glyph = font6x8_basic[digit - ' '];
+    uint8_t px[PACK_LABEL_PX];
+    pack_label_columns(px, glyph);
+    for (size_t i = 0; i < 6; i++) {
+      EXPECT_EQ(px[i], (uint8_t)~glyph[i]) << digit << i;
+      EXPECT_TRUE(px[i] & 0x80) << digit << i;  // white bottom row
+    }
+    EXPECT_EQ(px[0], 0xFF) << digit;  // white left column
+    EXPECT_EQ(px[6], 0xFF) << digit;  // white right column, even for wide digits
+    for (size_t i = 7; i < PACK_LABEL_PX; i++) {
+      EXPECT_EQ(px[i], 0x00) << digit << i;  // the space after the box stays blank
+    }
+  }
 }
 
 TEST(StatusFormatTests, CellRangeMatchesTheMockups) {
