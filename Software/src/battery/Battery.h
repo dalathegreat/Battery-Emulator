@@ -182,6 +182,9 @@ class Battery {
   // datalayer status insulation_resistance_kOhm
   virtual bool supports_insulation_resistance() { return false; }
 
+  // Battery reports contactor temperature via datalayer status temperature_contactor.
+  virtual bool supports_contactor_temperature() { return false; }
+
   /* False while the battery's BMS has yet to allow its contactors to close, as a Nissan LEAF LBC
      signals with LB_FRLYON. The GPIO contactor control waits for it before closing anything for this
      pack. Batteries without such a signal always allow it. */
@@ -193,6 +196,10 @@ class Battery {
   virtual bool bms_follows_relays() { return false; }
 
   virtual BatteryHtmlRenderer& get_status_renderer() { return defaultRenderer; }
+
+  // Optional battery-specific rows shown on the main status card, after the
+  // shared temperature min/max row.
+  virtual String get_main_status_extra_html() { return String(); }
 
   /* Which pack this instance drives: 1, 2 or 3. The same driver code serves every pack, so a
      driver cannot name its own battery in an event without this. Assigned centrally in
