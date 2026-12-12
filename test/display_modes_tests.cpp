@@ -2,7 +2,6 @@
 #include <cstring>
 
 #include "../Software/src/devboard/display/display_modes.h"
-#include "../Software/src/devboard/display/fonts.h"
 
 namespace {
 
@@ -154,21 +153,41 @@ TEST(StatusFormatTests, PowerRowWithSeveralPacks) {
   EXPECT_STREQ(field, "3 -999A  +999kW");
 }
 
-TEST(StatusFormatTests, PackLabelBoxIsWhiteRightAndBelowTheDigit) {
-  for (char digit = '1'; digit <= '3'; digit++) {
-    const uint8_t* glyph = font6x8_basic[digit - ' '];
+TEST(StatusFormatTests, PackLabelBoxIsWhiteOnAllFourSidesWithAGapBelow) {
+  for (uint8_t digit = 0; digit < 10; digit++) {
     uint8_t px[PACK_LABEL_PX];
-    pack_label_columns(px, glyph);
-    for (size_t i = 0; i < 6; i++) {
-      EXPECT_EQ(px[i], (uint8_t)~glyph[i]) << digit << i;
-      EXPECT_TRUE(px[i] & 0x80) << digit << i;  // white bottom row
+    pack_label_columns(px, digit);
+    EXPECT_EQ(px[0], 0x7F) << (int)digit;  // white left column
+    EXPECT_EQ(px[6], 0x7F) << (int)digit;  // white right column
+    int dark = 0;
+    for (size_t i = 0; i < 7; i++) {
+      EXPECT_TRUE(px[i] & 0x01) << (int)digit << " col " << i;   // white top row
+      EXPECT_TRUE(px[i] & 0x40) << (int)digit << " col " << i;   // white bottom row of the box
+      EXPECT_FALSE(px[i] & 0x80) << (int)digit << " col " << i;  // blank row before the next text row
+      for (int bit = 1; bit < 6; bit++) {
+        dark += !(px[i] & (1 << bit));
+      }
     }
-    EXPECT_EQ(px[0], 0xFF) << digit;  // white left column
-    EXPECT_EQ(px[6], 0xFF) << digit;  // white right column, even for wide digits
+    EXPECT_GT(dark, 0) << (int)digit;  // the digit shows
     for (size_t i = 7; i < PACK_LABEL_PX; i++) {
-      EXPECT_EQ(px[i], 0x00) << digit << i;  // the space after the box stays blank
+      EXPECT_EQ(px[i], 0x00) << (int)digit << " col " << i;  // the space after the box stays blank
     }
   }
+}
+
+TEST(StatusFormatTests, PackLabelDigitsDiffer) {
+  for (uint8_t a = 0; a < 10; a++) {
+    for (uint8_t b = a + 1; b < 10; b++) {
+      EXPECT_NE(memcmp(PACK_DIGITS_5X5[a], PACK_DIGITS_5X5[b], 5), 0) << (int)a << " vs " << (int)b;
+    }
+  }
+}
+
+TEST(StatusFormatTests, PackLabelOne) {
+  uint8_t px[PACK_LABEL_PX];
+  pack_label_columns(px, 1);
+  const uint8_t expected[PACK_LABEL_PX] = {0x7F, 0x7F, 0x5B, 0x41, 0x5F, 0x7F, 0x7F, 0, 0, 0, 0, 0};
+  EXPECT_EQ(memcmp(px, expected, PACK_LABEL_PX), 0);
 }
 
 TEST(StatusFormatTests, CellRangeMatchesTheMockups) {

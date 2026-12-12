@@ -107,20 +107,35 @@ inline const char* status_sign(int32_t value) {
 }
 
 // Several packs put the pack number and a space, "1 ", in the first two columns of the top row.
-// The display draws the number inverted: see pack_label_columns().
+// The display draws the number in a white box: see pack_label_columns().
 static constexpr size_t STATUS_PACK_LABEL_COLS = 2;
 static constexpr size_t PACK_LABEL_PX = STATUS_PACK_LABEL_COLS * 6;
 
-// Pixel columns for the pack label from the number's 6x8 glyph: the glyph inverted, one more
-// white column so wide digits still have white on their right, then 5 blank columns.
-// Bit 0 is the top pixel. The glyphs leave their bottom row and left column empty, so the box is
-// white there too. The top row is the screen's first, and the digits use it, so there is no
-// white row above them.
-inline void pack_label_columns(uint8_t out[PACK_LABEL_PX], const uint8_t glyph[6]) {
-  for (size_t i = 0; i < 6; i++) {
-    out[i] = (uint8_t)~glyph[i];
+// Digits 0-9 drawn 5 wide and 5 tall for the pack label, one byte per column, bit 0 at the top.
+static constexpr uint8_t PACK_DIGITS_5X5[10][5] = {
+    {0x0E, 0x11, 0x11, 0x11, 0x0E},  // 0
+    {0x00, 0x12, 0x1F, 0x10, 0x00},  // 1
+    {0x12, 0x19, 0x15, 0x15, 0x12},  // 2
+    {0x11, 0x11, 0x15, 0x15, 0x0A},  // 3
+    {0x08, 0x0C, 0x0A, 0x1F, 0x08},  // 4
+    {0x17, 0x15, 0x15, 0x15, 0x09},  // 5
+    {0x0E, 0x15, 0x15, 0x15, 0x08},  // 6
+    {0x01, 0x11, 0x09, 0x05, 0x03},  // 7
+    {0x0A, 0x15, 0x15, 0x15, 0x0A},  // 8
+    {0x02, 0x15, 0x15, 0x15, 0x0E},  // 9
+};
+
+// Pixel columns for the pack label: a 7x7 white box with the digit cut out of it one pixel down,
+// so the box is white on all four sides. The bottom pixel row stays blank, which keeps the box
+// apart from the text row below. Then 5 blank columns for the space after it.
+static constexpr uint8_t PACK_LABEL_BOX = 0x7F;
+inline void pack_label_columns(uint8_t out[PACK_LABEL_PX], uint8_t digit) {
+  const uint8_t* glyph = PACK_DIGITS_5X5[digit % 10];
+  out[0] = PACK_LABEL_BOX;
+  for (size_t i = 0; i < 5; i++) {
+    out[1 + i] = PACK_LABEL_BOX & (uint8_t) ~(glyph[i] << 1);
   }
-  out[6] = 0xFF;
+  out[6] = PACK_LABEL_BOX;
   for (size_t i = 7; i < PACK_LABEL_PX; i++) {
     out[i] = 0x00;
   }
