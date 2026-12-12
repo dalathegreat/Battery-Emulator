@@ -133,7 +133,7 @@ inline void pack_label_columns(uint8_t out[PACK_LABEL_PX], uint8_t digit) {
   const uint8_t* glyph = PACK_DIGITS_5X5[digit % 10];
   out[0] = PACK_LABEL_BOX;
   for (size_t i = 0; i < 5; i++) {
-    out[1 + i] = PACK_LABEL_BOX & (uint8_t) ~(glyph[i] << 1);
+    out[1 + i] = (uint8_t)(PACK_LABEL_BOX & ~(glyph[i] << 1));
   }
   out[6] = PACK_LABEL_BOX;
   for (size_t i = 7; i < PACK_LABEL_PX; i++) {
