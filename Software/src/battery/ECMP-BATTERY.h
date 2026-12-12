@@ -37,6 +37,12 @@ class EcmpBattery : public UdsCanBattery {
 
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "stellantis_ecmp_dtc.json"; }
+  // Read all DTC statuses (not just confirmed/testFailed) so the isolation
+  // "inhibit" effect of our 0x1E0 plant frame is observable: it adds
+  // P0AA7-29 (fault 193) with status 0x50 (not completed this cycle), which a
+  // 0x09 mask would filter out at the BMS. The renderer hides the resulting
+  // not-completed noise again, except for P0AA7 itself.
+  uint8_t get_dtc_status_mask() override { return 0xFF; }
 
  protected:
   // Called by the UDS superclass for each successful PID query response.
@@ -213,6 +219,11 @@ class EcmpBattery : public UdsCanBattery {
                                                  .DLC = 3,
                                                  .ID = 0x6B4,
                                                  .data = {0x02, 0x3E, 0x00}};
+  static constexpr CAN_frame ECMP_1E0 = {.FD = false,
+                                         .ext_ID = false,
+                                         .DLC = 8,
+                                         .ID = 0x1E0,
+                                         .data = {0x00, 0x0, 0x0, 0x0, 0x0, 0xE1, 0x1E, 0x0}};
 
 #ifdef SIMULATE_ENTIRE_VEHICLE_ECMP
   static constexpr CAN_frame ECMP_0AE = {.FD = false,

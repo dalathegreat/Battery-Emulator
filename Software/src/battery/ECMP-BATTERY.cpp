@@ -1485,6 +1485,8 @@ void EcmpBattery::transmit_can(unsigned long currentMillis) {
     transmit_can_frame(&ECMP_351);
     transmit_can_frame(&ECMP_31D);
 #endif
+
+    transmit_can_frame(&ECMP_1E0);  //Inhibit isolation monitoring
   }
   // Send 500ms periodic CAN Message simulating the car still being attached
   if (currentMillis - previousMillis500 >= INTERVAL_500_MS) {

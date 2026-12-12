@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <WString.h>
 #include <stdio.h>
+#include <string.h>
 #include "checked_html.h"
 
 // Each battery can implement this interface to render more battery specific HTML
@@ -67,6 +68,17 @@ class BatteryHtmlRenderer {
         uint32_t code = dtc.dtc_codes[i];
         uint8_t status = dtc.dtc_status[i];
 
+        // When the poll mask is widened (ECMP, to expose the 0x1E0 isolation-
+        // inhibit effect) the BMS also returns not-completed / not-since-clear
+        // records. Show only confirmed or test-failed codes (bits 0x08/0x01),
+        // except P0AA7 on the ECMP pack, which is the isolation-inhibit marker
+        // we deliberately want visible even at status 0x50.
+        const bool is_ecmp = json_filename && strstr(json_filename, "stellantis_ecmp") != nullptr;
+        const bool isolation_inhibit_marker = is_ecmp && code == 0x0AA729;
+        if (!(status & 0x09) && !isolation_inhibit_marker) {
+          continue;
+        }
+
         char dtcStr[12];
         String matchKey;
         if (standard_code_string) {
@@ -91,6 +103,11 @@ class BatteryHtmlRenderer {
         if (status & 0x01) {
           statusStr = "Active";
           statusColor = "#ff5252";
+        }
+        if (isolation_inhibit_marker && !(status & 0x09)) {
+          // Status 0x50: test not completed this cycle / since clear.
+          statusStr = "Pending (iso inhibit)";
+          statusColor = "#58a6ff";
         }
 
         content +=
