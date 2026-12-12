@@ -651,7 +651,7 @@ void init_webserver() {
 
   // Route for clearing all events
   def_route_with_auth("/clearevents", server, HTTP_GET, [](AsyncWebServerRequest* request) {
-    reset_all_events();
+    request_reset_all_events();
     // Send back a response that includes an instant redirect to /events
     String response = "<html><body>";
     response += "<script>window.location.href = '/events';</script>";  // Instant redirect

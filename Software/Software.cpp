@@ -579,6 +579,8 @@ void core_loop(void*) {
        has. It sets a flag; loop() does the writing (ota_confirm_gate.h). */
     ota_confirm_check(currentMillis);
 
+    handle_reset_all_events_request();  // Process any clear-events requests
+
     loopPhase = 1 - loopPhase;  // Spread out slower tasks across multiple iterations
     if (currentMillis - previousMillis10ms >= INTERVAL_10_MS && loopPhase == 0) {
       if ((currentMillis - previousMillis10ms >= INTERVAL_10_MS_DELAYED) &&
