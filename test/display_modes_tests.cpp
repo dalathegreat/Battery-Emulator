@@ -234,28 +234,55 @@ TEST(CellBarTests, HeaderMatchesMock) {
   EXPECT_STREQ(line, "3.912-3.912V  0mV");
 }
 
-TEST(CellBarTests, MinimumSpanDoesNotStretchNoise) {
+// Same scale as the web cell monitor: bottom = min - 20 mV, top = max + 20 mV, 10% floor.
+TEST(CellBarTests, ScaleIsTheWebCellMonitorScale) {
   const uint16_t mv[] = {3912, 3920, 0, 3912};
   const CellScale scale = cell_voltage_scale(mv, 4);
   EXPECT_TRUE(scale.have);
   EXPECT_EQ(scale.min_mV, 3912);
   EXPECT_EQ(scale.max_mV, 3920);
-  EXPECT_EQ(scale.span_mV, CELL_BAR_MIN_SPAN_MV);
-  const uint8_t low = cell_bar_height(3912, scale);
-  const uint8_t high = cell_bar_height(3920, scale);
-  EXPECT_GT(high, low);
-  EXPECT_GE(low, CELL_BAR_MIN_PX);
-  EXPECT_LT(high, CELL_BAR_PX);
+  EXPECT_EQ(scale.span_mV, 48u);
   EXPECT_EQ(cell_bar_height(0, scale), CELL_BAR_DOT_PX);
-  EXPECT_LT(CELL_BAR_DOT_PX, low);
 }
 
-TEST(CellBarTests, ExactMinimumSpanUsesTheFullColumn) {
-  const uint16_t mv[] = {3912, 3932};
-  const CellScale scale = cell_voltage_scale(mv, 2);
-  EXPECT_EQ(scale.span_mV, 20);
-  EXPECT_EQ(cell_bar_height(3912, scale), CELL_BAR_MIN_PX);
-  EXPECT_EQ(cell_bar_height(3932, scale), CELL_BAR_PX);
+TEST(CellBarTests, HeightsMatchTheMockups) {
+  struct Case {
+    uint16_t min_mV;
+    uint16_t max_mV;
+    uint8_t low_px;
+    uint8_t high_px;
+  };
+  // NCA/NCM mid SOC, NCA/NCM low SOC, LFP.
+  const Case cases[] = {{3860, 3915, 16, 45}, {3430, 3470, 18, 43}, {3292, 3308, 24, 38}};
+  for (const Case& c : cases) {
+    const uint16_t mv[] = {c.min_mV, c.max_mV};
+    const CellScale scale = cell_voltage_scale(mv, 2);
+    EXPECT_EQ(cell_bar_height(c.min_mV, scale), c.low_px) << c.min_mV;
+    EXPECT_EQ(cell_bar_height(c.max_mV, scale), c.high_px) << c.max_mV;
+  }
+}
+
+TEST(CellBarTests, EqualCellsSitAtMidHeight) {
+  const uint16_t mv[] = {3912, 3912, 3912};
+  const CellScale scale = cell_voltage_scale(mv, 3);
+  EXPECT_EQ(scale.span_mV, 40u);
+  // 20 + 180 * 20 / 40 = 110 of 200 on the web, 30.8 of 56 here.
+  EXPECT_EQ(cell_bar_height(3912, scale), 31);
+}
+
+TEST(CellBarTests, BarsStayBetweenTheFloorAndFullHeight) {
+  for (uint16_t delta = 0; delta <= 3000; delta++) {
+    const uint16_t mv[] = {2500, (uint16_t)(2500 + delta)};
+    const CellScale scale = cell_voltage_scale(mv, 2);
+    uint8_t last = 0;
+    for (uint16_t v = 2500; v <= 2500 + delta; v++) {
+      const uint8_t h = cell_bar_height(v, scale);
+      ASSERT_GE(h, 6) << delta << " " << v;
+      ASSERT_LE(h, CELL_BAR_PX) << delta << " " << v;
+      ASSERT_GE(h, last) << delta << " " << v;
+      last = h;
+    }
+  }
 }
 
 TEST(CellBarTests, ColumnsAreCenteredWithNoGaps) {

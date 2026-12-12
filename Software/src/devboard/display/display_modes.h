@@ -219,19 +219,19 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
 }
 
 // Cell bars. One column per cell on the 56px under the text row, centered in 128.
-// A valid bar is at least 2px. A missing cell (0 mV) is a 1px dot, never a bar.
-static constexpr uint16_t CELL_BAR_MIN_SPAN_MV = 20;
+// Same scale as the web cell monitor (cellmonitor_html.cpp): bottom = lowest cell - 20 mV,
+// top = highest cell + 20 mV, linear, plus a 10% floor. Heights round to the nearest pixel.
+// A missing cell (0 mV) is a 1px dot, never a bar.
+static constexpr uint16_t CELL_BAR_PAD_MV = 20;
 static constexpr uint8_t CELL_BAR_PX = 56;
 static constexpr uint8_t CELL_BAR_DOT_PX = 1;
-static constexpr uint8_t CELL_BAR_MIN_PX = 2;
 static constexpr uint16_t CELL_BAR_MAX_CELLS = 128;
 
 struct CellScale {
   bool have = false;
   uint16_t min_mV = 0;
   uint16_t max_mV = 0;
-  uint16_t lo_mV = 0;
-  uint16_t span_mV = CELL_BAR_MIN_SPAN_MV;
+  uint32_t span_mV = 2u * CELL_BAR_PAD_MV;
 };
 
 inline CellScale cell_voltage_scale(const uint16_t* mv, uint16_t count) {
@@ -261,29 +261,25 @@ inline CellScale cell_voltage_scale(const uint16_t* mv, uint16_t count) {
   scale.have = true;
   scale.min_mV = min_mV;
   scale.max_mV = max_mV;
-  const uint16_t delta = (uint16_t)(max_mV - min_mV);
-  scale.span_mV = delta < CELL_BAR_MIN_SPAN_MV ? CELL_BAR_MIN_SPAN_MV : delta;
-  const uint16_t pad = (uint16_t)((scale.span_mV - delta) / 2u);
-  scale.lo_mV = pad > min_mV ? 0 : (uint16_t)(min_mV - pad);
+  scale.span_mV = (uint32_t)(max_mV - min_mV) + 2u * CELL_BAR_PAD_MV;
   return scale;
 }
 
+// Web: (mV - bottom) * 180 / span + 20 of 200px. Here: bar_px * (span + 9 * above) / (10 * span), rounded.
 inline uint8_t cell_bar_height(uint16_t mv, const CellScale& scale) {
   if (!scale.have || mv == 0) {
     return CELL_BAR_DOT_PX;
   }
-  const uint16_t above = mv > scale.lo_mV ? (uint16_t)(mv - scale.lo_mV) : 0;
-  uint32_t height = (uint32_t)above * (CELL_BAR_PX - CELL_BAR_MIN_PX) / scale.span_mV + CELL_BAR_MIN_PX;
-  if (height < CELL_BAR_MIN_PX) {
-    height = CELL_BAR_MIN_PX;
+  const uint32_t lifted_mV = (uint32_t)mv + CELL_BAR_PAD_MV;
+  uint32_t above = lifted_mV > scale.min_mV ? lifted_mV - scale.min_mV : 0;
+  if (above > scale.span_mV) {
+    above = scale.span_mV;
   }
-  if (height > CELL_BAR_PX) {
-    height = CELL_BAR_PX;
-  }
-  return (uint8_t)height;
+  const uint32_t den = 10u * scale.span_mV;
+  return (uint8_t)(((uint32_t)CELL_BAR_PX * (scale.span_mV + 9u * above) + den / 2u) / den);
 }
 
-// column[x] is 0 (empty padding), 1 (missing cell) or 2..56 (bar).
+// column[x] is 0 (empty padding), 1 (missing cell) or 6..56 (bar).
 // False when there is no valid cell to scale against.
 inline bool layout_cell_bars(const uint16_t* mv, uint16_t count, uint8_t column[128]) {
   memset(column, 0, 128);
