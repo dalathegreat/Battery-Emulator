@@ -15,6 +15,7 @@
 #include "src/communication/can/comm_can.h"
 #include "src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "src/communication/equipmentstopbutton/comm_equipmentstopbutton.h"
+#include "src/communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "src/communication/nvm/comm_nvm.h"
 #include "src/communication/precharge_control/precharge_control.h"
 #include "src/communication/rs485/comm_rs485.h"
@@ -587,6 +588,10 @@ void core_loop(void*) {
       }
       previousMillis10ms = currentMillis;
       START_TIME_MEASUREMENT(10ms);
+#ifdef HW_UNIFIED_S3
+      // Ahead of handle_contactors(), whose BMS reset schedule reads it
+      monitor_inverter_off_grid();
+#endif  // HW_UNIFIED_S3
       monitor_equipment_stop_button();
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
@@ -782,6 +787,10 @@ void setup() {
     }
 
     setup_shunt();
+
+#ifdef HW_UNIFIED_S3
+    init_inverter_off_grid();
+#endif  // HW_UNIFIED_S3
 
     // Init CAN only after any CAN receivers have had a chance to register.
     init_CAN();

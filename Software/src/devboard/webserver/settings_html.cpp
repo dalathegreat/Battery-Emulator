@@ -874,6 +874,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("REMBMSRESET") ? "checked" : "";
   }
 
+#ifdef HW_UNIFIED_S3
+  if (var == "OFFGRIDSKIP") {
+    return settings.getBool("OFFGRIDSKIP", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
+
   if (var == "EXTPRECHARGE") {
     return settings.getBool("EXTPRECHARGE") ? "checked" : "";
   }
@@ -1434,6 +1440,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
   return String(zero_mV / 1000.0f, 3) + (zero_mV == QNHCK_NOMINAL_ZERO_MV ? " V (default)" : " V (calibrated)");
 }
 #endif  // SMALL_FLASH_DEVICE
+
+#ifdef HW_UNIFIED_S3  // The inverter's off grid input is a Unified firmware port
+#define OFFGRIDSKIP_SETTING \
+  R"rawliteral(
+        <label>Skip reset when inverter goes off grid: </label>
+        <input type='checkbox' name='OFFGRIDSKIP' value='on' %OFFGRIDSKIP% />
+  )rawliteral"
+#else
+#define OFFGRIDSKIP_SETTING ""
+#endif  // HW_UNIFIED_S3
 
 #ifdef HW_LILYGO2CAN
 #define GPIOOPT1_SETTING \
@@ -2730,6 +2746,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
             <label>Skip reset for one period if balancing: </label>
             <input type='checkbox' name='PERBMSSKIPBAL' value='on' %PERBMSSKIPBAL% />
         </div>
+        )rawliteral" OFFGRIDSKIP_SETTING R"rawliteral(
 
         <label>External precharge via HIA4V1: </label>
         <input type='checkbox' name='EXTPRECHARGE' value='on' %EXTPRECHARGE% />

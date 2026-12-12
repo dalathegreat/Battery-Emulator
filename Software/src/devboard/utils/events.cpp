@@ -4,6 +4,9 @@
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/utils/logging.h"
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
+#endif
 
 typedef struct {
   EVENTS_STRUCT_TYPE entries[EVENT_NOF_EVENTS];
@@ -43,9 +46,21 @@ static const EVENTS_ENUM_TYPE OFFGRID_DOWNGRADED_EVENTS[] = {
     EVENT_MODBUS_INVERTER_MISSING,
 };
 
+/* The downgrade applies with "Inverter run entirely offgrid" ticked, and on the Unified firmware
+   also while the inverter reports running off grid on its inverter_off_grid input, unless "Skip
+   reset when inverter goes off grid" is switched off. Either one is enough, so the inverter
+   coming back on grid never lifts the downgrade the setting asks for. */
+static bool offgrid_downgrade_active() {
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+  return user_selected_inverter_offgrid || inverter_off_grid_takeover();
+#else
+  return user_selected_inverter_offgrid;
+#endif
+}
+
 static EVENTS_LEVEL_TYPE effective_level(EVENTS_ENUM_TYPE event) {
   EVENTS_LEVEL_TYPE level = events.entries[event].level;
-  if (!user_selected_inverter_offgrid || level <= EVENT_LEVEL_WARNING) {
+  if (!offgrid_downgrade_active() || level <= EVENT_LEVEL_WARNING) {
     return level;
   }
   for (EVENTS_ENUM_TYPE downgraded : OFFGRID_DOWNGRADED_EVENTS) {
@@ -111,6 +126,8 @@ static const uint8_t notice_events[] = {
     EVENT_BMS_RESET_REQ_SUCCESS,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT2,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT3,
+    // Grid outage - the end of it is logged as a notice where the inverter comes back on grid
+    EVENT_INVERTER_OFF_GRID,
     // Reset cause - fires exactly once per boot and answers "why did it come back".
     // The WDT/panic/lockup causes are already warning.
     EVENT_RESET_UNKNOWN,
@@ -233,6 +250,7 @@ void init_events(void) {
   events.entries[EVENT_MODBUS_INVERTER_MISSING].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_MODBUS_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_NO_ENABLE_DETECTED].level = EVENT_LEVEL_INFO;
+  events.entries[EVENT_INVERTER_OFF_GRID].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_ERROR_OPEN_CONTACTOR].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CELL_CRITICAL_UNDER_VOLTAGE, EVENT_LEVEL_ERROR);
   set_battery_event_level(EVENT_CELL_CRITICAL_OVER_VOLTAGE, EVENT_LEVEL_ERROR);
@@ -415,6 +433,11 @@ void reset_all_events() {
   update_bms_status();
 }
 
+void refresh_event_level() {
+  update_event_level();
+  update_bms_status();
+}
+
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
   events.entries[event].MQTTpublished = true;
 }
@@ -583,6 +606,13 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
              "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
     case EVENT_NO_ENABLE_DETECTED:
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
+    case EVENT_INVERTER_OFF_GRID:
+      return inverter_off_grid_skip_reset
+                 ? "Inverter is running off grid. Until it is back on grid, BMS resets from the schedule or MQTT "
+                   "are skipped, and the emulator behaves as with 'Inverter run entirely offgrid' ticked."
+                 : "Inverter is running off grid.";
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:
       return "CELL VOLTAGE CRITICALLY LOW! Not possible to continue. Inspect battery!";
     case EVENT_CELL_UNDER_VOLTAGE:

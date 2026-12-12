@@ -207,6 +207,7 @@ const RequiredPins kRequiredPins[] = {
     {"bms_power", {"pin"}},
     {"precharge_control", {"hia4v1", "inverter_disconnect"}},
     {"sma_enable", {"pin"}},
+    {"inverter_off_grid", {"pin"}},
     {"nativecan", {"tx", "rx"}},
     {"spi", {"sck", "mosi", "miso"}},
     {"mcp2515", {"cs", "int"}},
@@ -776,6 +777,17 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.sma_enable_pull = pull_mode(port, "none", name, issues);
         cfg.sma_enable_active_low = port["active_low"] | false;
 
+      } else if (strcmp(type, "inverter_off_grid") == 0) {
+        // The inverter's 12 or 24 V backup output lights an optocoupler, whose transistor pulls the
+        // input up to 3.3 V while the inverter runs off grid, so the chip's pull-down holds it low
+        // otherwise. An optocoupler pulling the input to GND instead goes with pull up and active_low.
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        if (v.port_failed())
+          return false;
+        cfg.inverter_off_grid = pin;
+        cfg.inverter_off_grid_pull = pull_mode(port, "down", name, issues);
+        cfg.inverter_off_grid_active_low = port["active_low"] | false;
+
       } else if (strcmp(type, "nativecan") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);
         gpio_num_t rx = v.take(name, "rx", pin_of(gpio, "rx"), PinRole::Input);
@@ -992,6 +1004,7 @@ const std::vector<const char*>& known_port_types() {
                                                  "bms_power",
                                                  "precharge_control",
                                                  "sma_enable",
+                                                 "inverter_off_grid",
                                                  "nativecan",
                                                  "spi",
                                                  "mcp2515",

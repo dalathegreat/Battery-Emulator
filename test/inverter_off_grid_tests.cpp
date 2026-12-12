@@ -1,0 +1,274 @@
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../Software/src/communication/inverter_off_grid/comm_inverter_off_grid.h"
+#include "../Software/src/datalayer/datalayer.h"
+#include "../Software/src/devboard/safety/safety.h"
+#include "../Software/src/devboard/utils/events.h"
+#include "../Software/src/devboard/utils/types.h"
+
+#include "Arduino.h"
+
+// The reset schedule, brought in to tell when the interval restarted
+extern uint32_t lastPowerRemovalTime;
+extern bool periodicResetDeferred;
+extern bool balancingPeriodSkipped;
+
+/* The inverter_off_grid input of the Unified firmware. The signal raises an info event, and with
+   "Skip reset when inverter goes off grid" on - the default - holds back the scheduled and MQTT
+   BMS resets and applies the "Inverter run entirely offgrid" behaviour for as long as it lasts. */
+
+namespace {
+
+const unsigned long kHourMs = 60UL * 60UL * 1000UL;
+
+// Puts everything back as the firmware boots: on grid, the setting on, offgrid unticked. The suite
+// also runs shuffled in one process, so nothing may be left for the next test to inherit.
+void restore_defaults() {
+  user_selected_inverter_offgrid = false;
+  inverter_off_grid_skip_reset = true;
+  handle_inverter_off_grid(false);
+  init_events();
+  reset_all_events();
+}
+
+class InverterOffGridTest : public ::testing::Test {
+ protected:
+  void SetUp() override { restore_defaults(); }
+  void TearDown() override { restore_defaults(); }
+};
+
+TEST_F(InverterOffGridTest, EventFollowsTheSignal) {
+  handle_inverter_off_grid(true);
+  EXPECT_TRUE(inverter_is_off_grid());
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE);
+  EXPECT_STREQ(get_event_level_string(EVENT_INVERTER_OFF_GRID), "INFO");
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_INFO) << "An info event leaves the system status alone";
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE);
+
+  handle_inverter_off_grid(true);
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->occurences, 1) << "Raised once a spell, not every pass";
+
+  handle_inverter_off_grid(false);
+  EXPECT_FALSE(inverter_is_off_grid());
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_INACTIVE) << "Clears by itself";
+}
+
+TEST_F(InverterOffGridTest, EventRaisedAgainAfterTheEventsWereCleared) {
+  handle_inverter_off_grid(true);
+  reset_all_events();
+  handle_inverter_off_grid(true);
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE);
+}
+
+// Without the downgrade, a missing inverter is an error and stops the system. Off grid with the
+// setting on it counts as with "Inverter run entirely offgrid" ticked, re-counted at once both ways.
+TEST_F(InverterOffGridTest, OffgridBehaviourAppliesWhileOffGrid) {
+  set_event(EVENT_CAN_INVERTER_MISSING, 0);
+  ASSERT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
+  ASSERT_EQ(datalayer.system.status.system_status, FAULT);
+
+  handle_inverter_off_grid(true);
+  EXPECT_TRUE(inverter_off_grid_takeover());
+  EXPECT_STREQ(get_event_level_string(EVENT_CAN_INVERTER_MISSING), "WARNING");
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING) << "Must not wait for the next event to be set or cleared";
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE);
+
+  handle_inverter_off_grid(false);
+  EXPECT_FALSE(inverter_off_grid_takeover());
+  EXPECT_STREQ(get_event_level_string(EVENT_CAN_INVERTER_MISSING), "ERROR");
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+}
+
+TEST_F(InverterOffGridTest, OffgridBehaviourCoversModbusInverters) {
+  set_event(EVENT_MODBUS_INVERTER_MISSING, 0);
+  handle_inverter_off_grid(true);
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+}
+
+// With "Inverter run entirely offgrid" ticked, the inverter coming back on grid changes nothing.
+TEST_F(InverterOffGridTest, BackOnGridKeepsTheOffgridSetting) {
+  user_selected_inverter_offgrid = true;
+  set_event(EVENT_CAN_INVERTER_MISSING, 0);
+  ASSERT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+
+  handle_inverter_off_grid(true);
+  handle_inverter_off_grid(false);
+  EXPECT_STREQ(get_event_level_string(EVENT_CAN_INVERTER_MISSING), "WARNING");
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE);
+}
+
+// The downgrade is a short allowlist, and being off grid must not widen it.
+TEST_F(InverterOffGridTest, OffGridDoesNotDowngradeOtherFaults) {
+  handle_inverter_off_grid(true);
+  set_event(EVENT_BATTERY_OVERHEAT, 0, 1);
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
+}
+
+TEST_F(InverterOffGridTest, SettingOffOnlyRaisesTheEvent) {
+  inverter_off_grid_skip_reset = false;
+  set_event(EVENT_CAN_INVERTER_MISSING, 0);
+
+  handle_inverter_off_grid(true);
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE);
+  EXPECT_FALSE(inverter_off_grid_takeover());
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
+}
+
+// The setting applies on saving, so it can be switched off in the middle of an outage.
+TEST_F(InverterOffGridTest, SwitchingTheSettingOffEndsTheTakeover) {
+  set_event(EVENT_CAN_INVERTER_MISSING, 0);
+  handle_inverter_off_grid(true);
+  ASSERT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+
+  inverter_off_grid_skip_reset = false;
+  handle_inverter_off_grid(true);
+  EXPECT_FALSE(inverter_off_grid_takeover());
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE) << "The event itself stays";
+
+  inverter_off_grid_skip_reset = true;
+  handle_inverter_off_grid(true);
+  EXPECT_TRUE(inverter_off_grid_takeover());
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+}
+
+TEST_F(InverterOffGridTest, MessageSaysWhatTheSettingDoes) {
+  handle_inverter_off_grid(true);
+  const std::string on = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
+  EXPECT_NE(on.find("off grid"), std::string::npos);
+  EXPECT_NE(on.find("skipped"), std::string::npos);
+
+  inverter_off_grid_skip_reset = false;
+  const std::string off = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
+  EXPECT_NE(off.find("off grid"), std::string::npos);
+  EXPECT_EQ(off.find("skipped"), std::string::npos);
+}
+
+/* The BMS reset side. A reset pauses the battery, which an inverter running off grid has to
+   carry the backed up loads, so the scheduled one is given up as often as it falls due. */
+class InverterOffGridResetTest : public InverterOffGridTest {
+ protected:
+  void SetUp() override {
+    InverterOffGridTest::SetUp();
+    datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
+    datalayer.system.info.equipment_stop_active = false;
+    remote_bms_reset = false;
+    periodic_bms_reset = true;
+    contactor_control_enabled = true;  // Lets a reset go straight to powered off
+    periodic_bms_reset_interval_h = 24;
+    periodic_bms_reset_defer_low_soc = false;
+    periodic_bms_reset_skip_balancing = false;
+    datalayer.battery.status.real_soc = 5000;
+    datalayer.aggregate.reported_soc = 5000;
+    datalayer.battery.status.balancing_status = BALANCING_STATUS_READY;
+    datalayer.battery2.status.balancing_status = BALANCING_STATUS_UNKNOWN;
+    datalayer.battery3.status.balancing_status = BALANCING_STATUS_UNKNOWN;
+    set_millis64(0);
+    lastPowerRemovalTime = 0;
+    periodicResetDeferred = false;
+    balancingPeriodSkipped = false;
+  }
+
+  void TearDown() override {
+    periodic_bms_reset = false;
+    remote_bms_reset = false;
+    contactor_control_enabled = false;
+    periodic_bms_reset_interval_h = 24;
+    periodic_bms_reset_defer_low_soc = false;
+    periodic_bms_reset_skip_balancing = false;
+    datalayer.battery.status.balancing_status = BALANCING_STATUS_UNKNOWN;
+    periodicResetDeferred = false;
+    balancingPeriodSkipped = false;
+    datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
+    setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
+    InverterOffGridTest::TearDown();
+  }
+};
+
+TEST_F(InverterOffGridResetTest, PeriodicResetSkippedForAsLongAsOffGrid) {
+  handle_inverter_off_grid(true);
+
+  set_millis64(25 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_EQ(lastPowerRemovalTime, 25 * kHourMs) << "The period restarts from the skip";
+
+  // Still off grid when the next one falls due: unlike balancing, there is no allowance to use up
+  set_millis64(50 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_EQ(lastPowerRemovalTime, 50 * kHourMs);
+  EXPECT_FALSE(emulator_pause_request_ON) << "A skipped reset must not pause the battery";
+
+  // Back on grid, the reset runs a full period after the last skip
+  handle_inverter_off_grid(false);
+  set_millis64(60 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  set_millis64(75 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERED_OFF);
+}
+
+TEST_F(InverterOffGridResetTest, OffGridSkipLeavesTheBalancingAllowanceAlone) {
+  periodic_bms_reset_skip_balancing = true;
+  datalayer.battery.status.balancing_status = BALANCING_STATUS_ACTIVE;
+
+  handle_inverter_off_grid(true);
+  set_millis64(25 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_FALSE(balancingPeriodSkipped);
+
+  // On grid again with balancing still active, the balancing guard gets its one period
+  handle_inverter_off_grid(false);
+  set_millis64(50 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_TRUE(balancingPeriodSkipped);
+}
+
+// Off grid wins over a deferral too, and ends it: the next try is a new one.
+TEST_F(InverterOffGridResetTest, OffGridEndsADeferral) {
+  periodic_bms_reset_defer_low_soc = true;
+  datalayer.battery.status.real_soc = 1000;
+
+  set_millis64(25 * kHourMs);
+  handle_BMSpower();
+  ASSERT_TRUE(periodicResetDeferred);
+
+  handle_inverter_off_grid(true);
+  set_millis64(26 * kHourMs);
+  datalayer.battery.status.real_soc = 5000;
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_FALSE(periodicResetDeferred);
+  EXPECT_EQ(lastPowerRemovalTime, 26 * kHourMs);
+}
+
+TEST_F(InverterOffGridResetTest, SettingOffLetsThePeriodicResetRun) {
+  inverter_off_grid_skip_reset = false;
+  handle_inverter_off_grid(true);
+
+  set_millis64(25 * kHourMs);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERED_OFF);
+}
+
+// "Perform a BMS Power reset now" on the settings page calls start_bms_reset() directly: a reset
+// asked for by hand goes ahead off grid as well.
+TEST_F(InverterOffGridResetTest, ResetStartedByHandStillRuns) {
+  periodic_bms_reset = false;
+  remote_bms_reset = true;
+  handle_inverter_off_grid(true);
+
+  start_bms_reset();
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERED_OFF);
+}
+
+}  // namespace

@@ -180,6 +180,9 @@
           "$ref": "#/definitions/port_sma_enable"
         },
         {
+          "$ref": "#/definitions/port_inverter_off_grid"
+        },
+        {
           "$ref": "#/definitions/port_nativecan"
         },
         {
@@ -669,6 +672,60 @@
             },
             "led": {
               "description": "Optional hardwired indicator LED mirroring the enable state.",
+              "$ref": "#/definitions/pin"
+            }
+          }
+        }
+      }
+    },
+    "port_inverter_off_grid": {
+      "title": "Inverter off grid input",
+      "description": "The off grid signal of an inverter with a full backup function, such as the 12 V on IO 0 of a Fronius GEN24 that locks out the grid contactors, through an optocoupler. Raises the INVERTER_OFF_GRID event, and with the settings page's \"Skip reset when inverter goes off grid\" skips the periodic and MQTT BMS resets and behaves as with \"Inverter run entirely offgrid\" ticked while the inverter is off grid.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "gpio"
+      ],
+      "properties": {
+        "type": {
+          "const": "inverter_off_grid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. \"down\" holds it low while the optocoupler's transistor, between 3.3 V and the input, is off; \"up\" for an optocoupler that pulls the input to GND; \"none\" for a board or module that fits its own resistor.",
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "none"
+          ],
+          "default": "down"
+        },
+        "active_low": {
+          "description": "False when the input reads HIGH while the inverter is off grid. True for an optocoupler that pulls the input LOW while the inverter is off grid.",
+          "type": "boolean",
+          "default": false
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pin"
+          ],
+          "properties": {
+            "pin": {
+              "description": "From the output side of the optocoupler, at 3.3 V at most. Never a pin whose boot level is sampled by the chip: the signal may be high while the board starts.",
               "$ref": "#/definitions/pin"
             }
           }
