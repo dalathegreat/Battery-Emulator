@@ -79,6 +79,7 @@ static MyTimer ota_progress_timer = MyTimer(1000);
 
 MyTimer ota_timeout_timer = MyTimer(15000);
 bool ota_active = false;
+static bool ota_battery_was_paused = false;
 
 const char get_firmware_info_html[] = R"rawliteral(%X%)rawliteral";
 
@@ -2509,6 +2510,8 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
 }
 
 void onOTAStart() {
+  ota_battery_was_paused = emulator_pause_request_ON;
+
   //try to Pause the battery
   setBatteryPause(true, false, EquipmentStop::UNCHANGED, false);
 
@@ -2549,8 +2552,10 @@ void onOTAEnd(bool success) {
   } else {
     LOG_SET_NEXT_SEVERITY(3);  // err
     logging.println("OTA update failed.");
-    // Unpause battery (preserving equipment stop if set)
-    setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
+    // Restore the pause state from before the update (preserving equipment stop if set)
+    if (!ota_battery_was_paused) {
+      setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
+    }
   }
 }
 
