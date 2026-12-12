@@ -1551,9 +1551,9 @@ void init_ElegantOTA() {
 
 String get_firmware_info_processor(const String& var) {
   if (var == "X") {
-    // Hardware names are short and BUILD_VERSION is a tag, a short sha and a branch. 1024
-    // covers a long branch name with every character escaped, which the old JsonDocument did.
-    char json[1024];
+    // Hardware names are short and BUILD_VERSION is a tag, a short sha and a branch, so the
+    // reply is normally under 100 bytes. 256 keeps this off most of the async_tcp stack.
+    char json[256];
     const int written = format_firmware_info_json(json, sizeof(json), esp32hal->name(), version_number);
     if (written < 0 || static_cast<size_t>(written) >= sizeof(json)) {
       return String();

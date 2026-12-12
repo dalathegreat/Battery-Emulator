@@ -2,10 +2,10 @@
 
 #include <stddef.h>
 
-// {"hardware":"...","firmware":"..."} for /GetFirmwareInfo.
+// {"hardware":"...","firmware":"..."} for /GetFirmwareInfo, built by hand without ArduinoJson.
 //
-// One snprintf of the two raw strings is not enough: a quote, backslash or the usual control
-// characters has to be escaped the way ArduinoJson's serializeJson does, or the bytes change.
+// A quote, backslash or the usual control characters is escaped the way ArduinoJson's
+// serializeJson does, so the bytes stay the same.
 // The result is written into the caller buffer. The return value is the length without the
 // trailing NUL, and it is >= buflen when the buffer was too small (snprintf's rule).
 inline int format_firmware_info_json(char* buf, size_t buflen, const char* hardware, const char* firmware) {
