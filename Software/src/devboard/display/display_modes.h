@@ -11,16 +11,7 @@
 enum class DisplayMode : uint8_t { Status = 0, Health = 1, CellBars = 2, Cycle = 3 };
 
 inline DisplayMode display_mode_from_raw(uint32_t raw) {
-  if (raw == static_cast<uint32_t>(DisplayMode::Health)) {
-    return DisplayMode::Health;
-  }
-  if (raw == static_cast<uint32_t>(DisplayMode::CellBars)) {
-    return DisplayMode::CellBars;
-  }
-  if (raw == static_cast<uint32_t>(DisplayMode::Cycle)) {
-    return DisplayMode::Cycle;
-  }
-  return DisplayMode::Status;
+  return raw <= 3 ? static_cast<DisplayMode>(raw) : DisplayMode::Status;
 }
 
 // How long Cycle leaves each page up: Status, then Health, then Cell bars.
@@ -32,20 +23,6 @@ inline DisplayMode display_cycle_page(uint32_t elapsed_ms) {
   static constexpr DisplayMode pages[] = {DisplayMode::Status, DisplayMode::Health, DisplayMode::CellBars};
   const uint32_t index = (elapsed_ms / DISPLAY_CYCLE_PAGE_MS) % (sizeof(pages) / sizeof(pages[0]));
   return pages[index];
-}
-
-// Boot-log token. Status keeps the name the startup diagnostics already used.
-inline const char* display_mode_name(DisplayMode mode) {
-  switch (mode) {
-    case DisplayMode::Health:
-      return "health";
-    case DisplayMode::CellBars:
-      return "cell-bars";
-    case DisplayMode::Cycle:
-      return "cycle";
-    default:
-      return "status-pages";
-  }
 }
 
 // Loaded from DISPMODE in init_stored_settings(). Default Status.
@@ -148,23 +125,13 @@ inline HealthInputs health_hold_step(HealthHold& hold, const HealthInputs& live,
     hold.saved.soc_max_x10 = live.soc_max_x10;
   }
 
-  HealthInputs shown{};
+  HealthInputs shown = hold.saved;
   shown.soc = display_hold_current(live.soc, &hold.soc_known, &hold.soc_ms, now_ms);
-  shown.soc_pptt = hold.saved.soc_pptt;
   shown.capacity = display_hold_current(live.capacity, &hold.capacity_known, &hold.capacity_ms, now_ms);
-  shown.capacity_x10 = hold.saved.capacity_x10;
   shown.soh = display_hold_current(live.soh, &hold.soh_known, &hold.soh_ms, now_ms);
-  shown.soh_current_x10 = hold.saved.soh_current_x10;
-  shown.soh_new_x10 = hold.saved.soh_new_x10;
   shown.imbalance = display_hold_current(live.imbalance, &hold.imbalance_known, &hold.imbalance_ms, now_ms);
-  shown.imbalance_mV = hold.saved.imbalance_mV;
   shown.cac = display_hold_current(live.cac, &hold.cac_known, &hold.cac_ms, now_ms);
-  shown.cac_min_x10 = hold.saved.cac_min_x10;
-  shown.cac_max_x10 = hold.saved.cac_max_x10;
-  shown.cac_avg_x10 = hold.saved.cac_avg_x10;
   shown.socimb = display_hold_current(live.socimb, &hold.socimb_known, &hold.socimb_ms, now_ms);
-  shown.soc_min_x10 = hold.saved.soc_min_x10;
-  shown.soc_max_x10 = hold.saved.soc_max_x10;
   return shown;
 }
 

@@ -325,8 +325,6 @@ void init_stored_settings() {
   syslog_port = settings.getUInt("SYSLOGPORT", 514);
   syslog_facility = settings.getUInt("SYSLOGFAC", 1);
   datalayer.battery.status.led_mode = (led_mode_enum)settings.getUInt("LEDMODE", false);
-  // Missing key and any value other than Health (1) or Cell bars (2) are Status.
-  user_selected_display_mode = display_mode_from_raw(settings.getUInt("DISPMODE", 0));
 
   //Some early integrations need manually set allowed charge/discharge power
   datalayer.battery.status.override_charge_power_W = settings.getUInt("CHGPOWER", 1000);
@@ -377,6 +375,9 @@ void init_stored_settings() {
   mqtt_password = settings.getString("MQTTPASSWORD").c_str();
 
 #ifndef SMALL_FLASH_DEVICE
+  // Missing key and any value other than Health (1), Cell bars (2) or Cycle (3) are Status.
+  user_selected_display_mode = display_mode_from_raw(settings.getUInt("DISPMODE", 0));
+
   // CHAdeMO CT Clamp settings
   ct_clamp_offset_mV = settings.getString("CTOFFSET", "-1.0").toFloat();
   ct_clamp_nominal_voltage_dV = settings.getUInt("CTVNOM", 40);

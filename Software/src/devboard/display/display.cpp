@@ -581,17 +581,21 @@ static void framebuffer_text(uint8_t* frame, int x, const char* str) {
   }
 }
 
-static void framebuffer_column(uint8_t* frame, int x, uint8_t height) {
-  for (uint8_t i = 0; i < height; i++) {
-    const int y = 63 - i;
-    frame[(y / 8) * 128 + x] |= (uint8_t)(1u << (y % 8));
-  }
-}
-
-static void write_framebuffer(const uint8_t* frame) {
+// Sends the screen one 128-byte page at a time, so no 1 KB frame is kept. Page 0 is the text row,
+// and column[x] lights the bottom column[x] pixel rows of x (bars never reach page 0).
+static void write_cell_bars(const char* text, const uint8_t* column) {
   for (int page = 0; page < 8; page++) {
+    uint8_t buf[128] = {0};
+    if (page == 0) {
+      framebuffer_text(buf, 0, text);
+    } else if (column != nullptr) {
+      for (int x = 0; x < 128; x++) {
+        const int skip = 64 - column[x] - page * 8;  // unlit rows at the top of this page
+        buf[x] = skip <= 0 ? 0xFF : skip >= 8 ? 0 : (uint8_t)(0xFF << skip);
+      }
+    }
     set_ram_pointer(0, page);
-    i2c_data(frame + page * 128, 128);
+    i2c_data(buf, sizeof(buf));
   }
 }
 
@@ -604,26 +608,15 @@ static void print_cell_bars() {
   }
   const bool draw = cell_hold_step(hold, live, datalayer.battery.status.cell_voltages_mV, count, millis());
 
-  // Static: the connectivity task stack is 4 KB, and a full frame is 1 KB.
-  static uint8_t frame[1024];
-  memset(frame, 0, sizeof frame);
   uint8_t column[128];
   const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
   char header[22];
   if (!draw || !layout_cell_bars(hold.mv, hold.count, column) ||
       !format_cell_header(header, scale.min_mV, scale.max_mV)) {
-    framebuffer_text(frame, 0, "no cell data");
-    write_framebuffer(frame);
+    write_cell_bars("no cell data", nullptr);
     return;
   }
-
-  framebuffer_text(frame, 0, header);
-  for (int x = 0; x < 128; x++) {
-    if (column[x] != 0) {
-      framebuffer_column(frame, x, column[x]);
-    }
-  }
-  write_framebuffer(frame);
+  write_cell_bars(header, column);
 }
 
 static void print_battery_health() {
