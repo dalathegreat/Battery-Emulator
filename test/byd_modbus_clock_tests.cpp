@@ -3,7 +3,7 @@
 #include <Arduino.h>  // set_millis64(), from test/emul
 
 #include "../Software/src/devboard/utils/system_clock.h"
-#include "../Software/src/inverter/BYD-MODBUS.h"
+#include "../Software/src/inverter/FRONIUS-MODBUS-V1.h"
 
 /* The inverter writes its clock into ControlData (UTC, 403-406) once an hour. Each new time sets the
    ESP32's clock, which runs on by itself in between. */

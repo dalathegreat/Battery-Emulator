@@ -34,6 +34,7 @@ enum class InverterProtocolType {
   DeyeBOS = 26,
   GivEnergyLV485 = 27,
 #endif
+  FroniusGenericStorage = 28,
   Highest
 };
 
