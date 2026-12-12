@@ -703,10 +703,10 @@ void init_webserver() {
   };
 
   const char* stringSettingNames[] = {
-      "APPASSWORD", "HOSTNAME", "MQTTSERVER", "MQTTUSER", "MQTTPASSWORD", "HTTPUSER", "HTTPPASS",
-      "LOCALIP",    "GATEWAY",  "SUBNET",     "DNS",      "HADISCTOPIC",  "SYSLOGIP", "ESPNOWMACS",
+      "APPASSWORD", "HOSTNAME",  "MQTTSERVER", "MQTTUSER", "MQTTPASSWORD", "HTTPUSER", "HTTPPASS",
+      "LOCALIP",    "GATEWAY",   "SUBNET",     "DNS",      "HADISCTOPIC",  "SYSLOGIP", "ESPNOWMACS",
 #ifndef SMALL_FLASH_DEVICE
-      "GIVSERIAL",
+      "NTPSERVER",  "GIVSERIAL",
 #endif  // SMALL_FLASH_DEVICE
   };
 
@@ -2211,6 +2211,8 @@ static bool render_live(CheckedHtml& content) {
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
       // between polls. Formatting it here would pull strftime and the newlib time tables into the image.
+      // The clock is UTC, as all time in Battery Emulator: any timezone or DST handling has to be done
+      // in the UI, by the page script, not in the firmware.
       char clock[64];
       snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%llu'></span></h4>",
                (unsigned long long)clock_utc_s());

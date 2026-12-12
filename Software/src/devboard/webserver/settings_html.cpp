@@ -12,6 +12,7 @@
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
+#include "../network/ntp.h"       // ntp_dhcp_server()
 #include "html_escape.h"
 #include "hw_settings_filter.h"
 #include "index_html.h"
@@ -958,6 +959,17 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return (WiFi.isConnected() && dns != IPAddress(0, 0, 0, 0)) ? dns.toString() : String();
   }
 
+#ifndef SMALL_FLASH_DEVICE
+  if (var == "NTPSERVER") {
+    return settings.getString("NTPSERVER");
+  }
+
+  // The server in use when the field is left empty
+  if (var == "NTPSERVERPH") {
+    return ntp_dhcp_server();
+  }
+#endif  // SMALL_FLASH_DEVICE
+
   // Emitted once per use so the regex is stored in flash a single time, not once per input field.
   if (var == "IPPATTERN") {
     return IPV4_PATTERN;
@@ -1667,6 +1679,30 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
+// NTP server, left out on small flash devices together with the time sync. There is no timezone or
+// DST setting on purpose: the clock stays UTC, and any local time is for the UI to work out
+#define NTP_SETTING_HTML \
+  R"rawliteral(
+        <label>NTP server: </label>
+        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
+        placeholder="%NTPSERVERPH%" />
+
+        <script> //Like the addresses, ticking static IP adopts the NTP server DHCP hands out, as there is no DHCP then
+        document.querySelector('input[name="STATICIP"]').addEventListener('change', function() {
+          const field = document.querySelector('input[name="NTPSERVER"]');
+          if (this.checked && !field.value) {
+            field.value = field.placeholder;
+          } else if (!this.checked && field.value == field.placeholder) {
+            field.value = '';  // Unticked before saving: it keeps following DHCP
+          }
+        });
+        </script>
+  )rawliteral"
+#else
+#define NTP_SETTING_HTML ""
+#endif  // SMALL_FLASH_DEVICE
+
+#ifndef SMALL_FLASH_DEVICE
 // BMW i3 SOC Havrla selector, end-of-charge power and charge ramp shift, left out on small flash devices together with the calculation
 #define BMWI3_SOCHAVR_SETTING_HTML \
   R"rawliteral(
@@ -2312,7 +2348,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
           });
         });
         </script>
-
+)rawliteral" NTP_SETTING_HTML R"rawliteral(
         <label>Broadcast Wi-Fi Access Point: </label>
         <input type='checkbox' name='WIFIAPENABLED' value='on' %WIFIAPENABLED% />
 

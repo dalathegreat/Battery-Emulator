@@ -1,17 +1,27 @@
 #include "system_clock.h"
 #include <stddef.h>  // offsetof()
 #include "logging.h"
+#include "millis64.h"
 
 bool clock_valid = false;
 
 static constexpr uint64_t EARLIEST_UTC_S = 1735689600;  // 2025-01-01 00:00:00 UTC
 static constexpr uint64_t US_PER_S = 1000000;
 
-/* After a restart the time is worked out again only if the inverter sent it at most this long before.
+/* After a restart the time is worked out again only if it was set at most this long before.
    The RTC counter runs on an RC oscillator, which drifts with temperature, so the error grows with
    how long it has counted alone. ESP-IDF restores the system time by itself too, but from how long
    the RTC counter says the emulator has run since power-on, which after weeks can be hours off. */
 static constexpr uint64_t RESTORE_WITHIN_US = 2 * 3600 * US_PER_S;
+
+#ifndef SMALL_FLASH_DEVICE
+bool clock_from_ntp = false;
+
+/* NTP is the more accurate, so the inverter's time is ignored for this long after NTP set the clock.
+   Without internet NTP stops setting it, and then the inverter takes over */
+static constexpr uint64_t NTP_WINS_FOR_MS = 2 * 3600 * 1000;
+static uint64_t ntp_set_ms = 0;
+#endif  // SMALL_FLASH_DEVICE
 
 /* The time the clock was last set to, and the RTC counter at that moment. On the ESP32 this is in
    RTC memory, which a restart of the firmware leaves alone. After a power cycle it holds whatever
@@ -26,8 +36,6 @@ struct ClockAnchor {
 static constexpr uint32_t ANCHOR_MAGIC = 0x434C4B31;  // "CLK1"
 
 #ifdef UNIT_TEST
-#include "millis64.h"
-
 /* The host's clock is not the tests' to set, so they get one of their own. The RTC counter is a
    1 kHz one on the emulated time: a test restarts the firmware by clearing clock_valid, and
    power-cycles it by also taking the emulated time back below where the clock was set. */
@@ -49,13 +57,17 @@ static bool write_clock(uint64_t utc_us) {
   return true;
 }
 
+static uint64_t read_clock_us() {
+  return test_clock_us + (millis64() - test_clock_set_ms) * 1000;
+}
+
 static uint64_t read_clock_s() {
-  return (test_clock_us + (millis64() - test_clock_set_ms) * 1000) / US_PER_S;
+  return read_clock_us() / US_PER_S;
 }
 #else
 #include <esp_attr.h>  // RTC_NOINIT_ATTR
 #include <soc/rtc.h>   // rtc_time_get(), rtc_clk_cal(), rtc_time_slowclk_to_us()
-#include <sys/time.h>  // settimeofday()
+#include <sys/time.h>  // settimeofday(), gettimeofday()
 #include <time.h>      // time()
 
 static RTC_NOINIT_ATTR ClockAnchor anchor;
@@ -71,6 +83,8 @@ static uint64_t rtc_ticks_to_us(uint64_t ticks) {
   return period ? rtc_time_slowclk_to_us(ticks, period) : UINT64_MAX;
 }
 
+/* The system time is set in UTC, and no TZ is ever set (no setenv("TZ"), tzset() or Arduino's
+   configTime()), so time() and gettimeofday() read UTC. Timezone and DST are for the UI to handle. */
 static bool write_clock(uint64_t utc_us) {
   struct timeval now = {};
   now.tv_sec = (time_t)(utc_us / US_PER_S);
@@ -80,6 +94,12 @@ static bool write_clock(uint64_t utc_us) {
 
 static uint64_t read_clock_s() {
   return (uint64_t)time(nullptr);
+}
+
+static uint64_t read_clock_us() {
+  struct timeval now;
+  gettimeofday(&now, nullptr);
+  return (uint64_t)now.tv_sec * US_PER_S + now.tv_usec;
 }
 #endif
 
@@ -92,11 +112,11 @@ static uint32_t anchor_checksum() {
   return hash;
 }
 
-bool clock_set_utc(uint64_t utc_s) {
-  if (utc_s < EARLIEST_UTC_S || !write_clock(utc_s * US_PER_S)) {
+static bool set_clock(uint64_t utc_us) {
+  if (!write_clock(utc_us)) {
     return false;
   }
-  anchor.utc_us = utc_s * US_PER_S;
+  anchor.utc_us = utc_us;
   anchor.rtc_ticks = rtc_ticks();
   anchor.magic = ANCHOR_MAGIC;
   anchor.checksum = anchor_checksum();
@@ -104,8 +124,38 @@ bool clock_set_utc(uint64_t utc_s) {
   return true;
 }
 
+bool clock_set_utc(uint64_t utc_s) {
+#ifndef SMALL_FLASH_DEVICE
+  if (clock_from_ntp && millis64() - ntp_set_ms < NTP_WINS_FOR_MS) {
+    return false;  // NTP wins
+  }
+#endif  // SMALL_FLASH_DEVICE
+  if (utc_s < EARLIEST_UTC_S || !set_clock(utc_s * US_PER_S)) {
+    return false;
+  }
+#ifndef SMALL_FLASH_DEVICE
+  clock_from_ntp = false;
+#endif  // SMALL_FLASH_DEVICE
+  return true;
+}
+
+#ifndef SMALL_FLASH_DEVICE
+bool clock_set_ntp_us(uint64_t utc_us) {
+  if (utc_us < EARLIEST_UTC_S * US_PER_S || !set_clock(utc_us)) {
+    return false;
+  }
+  clock_from_ntp = true;
+  ntp_set_ms = millis64();
+  return true;
+}
+#endif  // SMALL_FLASH_DEVICE
+
 uint64_t clock_utc_s() {
   return clock_valid ? read_clock_s() : 0;
+}
+
+uint64_t clock_utc_ms() {
+  return clock_valid ? read_clock_us() / 1000 : 0;
 }
 
 void clock_restore() {
@@ -121,6 +171,5 @@ void clock_restore() {
     return;
   }
   clock_valid = true;
-  logging.printf("Clock kept through the restart, %u s after the inverter last sent its time\n",
-                 (unsigned)(since_us / US_PER_S));
+  logging.printf("Clock kept through the restart, %u s after it was last set\n", (unsigned)(since_us / US_PER_S));
 }
