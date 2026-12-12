@@ -337,7 +337,7 @@ static void cpy(char* dst, const char* src) {
   }
 }
 
-static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status, int num, int page) {
+static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status, int num, StatusPage page) {
   char buf[22];
   memset(buf, ' ', sizeof(buf));
 
@@ -346,22 +346,15 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
   buf[4] = '\0';
   write_tall_text(0, row, buf, false);
 
-  if (num_batteries > 1) {
-    buf[6] = 'B';
-    buf[7] = 'a';
-    buf[8] = 't';
-    buf[9] = '0' + num;
-  }
-  printn(buf + 14, pack_power_W(status), 6);
-  buf[20] = 'W';
-  buf[21] = '\0';
-  write_text(6 * 6, row++, buf + 6, false);
+  // Top row: signed amps and watts, with the pack number when there are several
+  char field[STATUS_FIELD_COLS + 1];
+  format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1 ? (uint8_t)num : 0);
+  write_text(6 * 6, row++, field, false);
 
   memset(buf, ' ', sizeof(buf));
+  buf[21] = '\0';
 
-  if (page == 0) {
-    // First page, voltage + remaining capacity
-
+  if (page == StatusPage::VoltageEnergy) {
     print3d1(buf + 6, status.voltage_dV);
     buf[11] = 'V';
 
@@ -369,37 +362,19 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
     buf[18] = 'k';
     buf[19] = 'W';
     buf[20] = 'h';
-    buf[21] = '\0';
-  } else if (page == 1) {
-    // Second page, cell delta + current
-
-    print4(buf + 6, status.cell_max_voltage_mV - status.cell_min_voltage_mV);
-    buf[10] = 'm';
-    buf[11] = 'V';
-    buf[12] = ' ';
-    print3d1(buf + 15, pack_current_dA(status));
-    buf[20] = 'A';
-    buf[21] = '\0';
-  } else if (page == 2) {
-    // Third page, cell voltage range
-
-    print4(buf + 6, status.cell_min_voltage_mV);
-    buf[10] = 'm';
-    buf[11] = 'V';
-    buf[13] = '/';
-    print4(buf + 15, status.cell_max_voltage_mV);
-    buf[19] = 'm';
-    buf[20] = 'V';
-    buf[21] = '\0';
-  } else if (page == 3) {
-    // Foutrh page, temperature range
-
+  } else if (page == StatusPage::CellRange) {
+    format_cell_range(field, status.cell_min_voltage_mV, status.cell_max_voltage_mV);
+    memcpy(buf + 6, field, STATUS_FIELD_COLS);
+  } else if (page == StatusPage::Temperature) {
     print3d1(buf + 6, status.temperature_min_dC);
     buf[11] = 'c';
     buf[13] = '/';
     print3d1(buf + 15, status.temperature_max_dC);
     buf[20] = 'c';
-    buf[21] = '\0';
+  } else {
+    // System-wide, so shown once per round rather than for each pack
+    format_limits(field, datalayer.aggregate.max_charge_current_dA, datalayer.aggregate.max_discharge_current_dA);
+    memcpy(buf + 6, field, STATUS_FIELD_COLS);
   }
 
   write_text(6 * 6, row, buf + 6, false);
@@ -645,26 +620,16 @@ static void print_network_status(int row) {
   write_text(0, row, buf, false);
 }
 
-static void print_status_pages() {
-  // We cycle through several pages of battery data
-  const int NUM_PAGES = 4;
-  const int PAGE_TIME = 3;
-  static int phase = 0;
+static void print_status_pages(uint32_t elapsed_ms) {
+  // Each pack's pages in turn, then the system limits, STATUS_PAGE_MS each
+  const StatusSlot slot = status_page_slot(elapsed_ms, (uint32_t)num_batteries);
 
-  // Calculate total phases: NUM_PAGES per battery, PAGE_TIME seconds each
-  int total_phases = NUM_PAGES * num_batteries * PAGE_TIME * 2;  // *2 for 500ms updates
-
-  int current_phase = phase / (PAGE_TIME * 2);
-  int battery_index = current_phase % num_batteries;
-  int page = (current_phase / num_batteries) % NUM_PAGES;
-
-  // Print the battery status for current battery
-  if (battery_index == 0) {
-    print_battery_status(0, datalayer.battery.status, 1, page);
-  } else if (battery_index == 1) {
-    print_battery_status(0, datalayer.battery2.status, 2, page);
+  if (slot.battery == 0) {
+    print_battery_status(0, datalayer.battery.status, 1, slot.page);
+  } else if (slot.battery == 1) {
+    print_battery_status(0, datalayer.battery2.status, 2, slot.page);
   } else {
-    print_battery_status(0, datalayer.battery3.status, 3, page);
+    print_battery_status(0, datalayer.battery3.status, 3, slot.page);
   }
 
   write_text(0, 2, "---------------------", false);
@@ -676,11 +641,6 @@ static void print_status_pages() {
 
   // Then IP/RSSI at the bottom
   print_network_status(7);
-
-  phase++;
-  if (phase >= total_phases) {
-    phase = 0;
-  }
 }
 
 void update_display() {
@@ -703,14 +663,30 @@ void update_display() {
   } else {
     cycle_running = false;
   }
+  // Status stays up for one full round of its pages, which depends on the pack count.
   const DisplayMode mode =
-      selected == DisplayMode::Cycle ? display_cycle_page((uint32_t)(currentMillis - cycle_origin_ms)) : selected;
+      selected == DisplayMode::Cycle
+          ? display_cycle_page((uint32_t)(currentMillis - cycle_origin_ms), status_dwell_ms((uint32_t)num_batteries))
+          : selected;
 
   static DisplayMode painted = DisplayMode::Status;
   static bool have_painted = false;
   const bool page_changed = have_painted && painted != mode;
+
+  // Entering Status starts its pages from the first one, so each gets its full 3 s, and a new
+  // page is drawn when its time comes rather than on the next 500 ms tick.
+  static uint32_t status_origin_ms = 0;
+  static uint32_t status_slot_painted = 0;
+  const bool status_entered = mode == DisplayMode::Status && (!have_painted || painted != DisplayMode::Status);
+  if (status_entered) {
+    status_origin_ms = currentMillis;
+  }
+  const uint32_t status_elapsed_ms = (uint32_t)(currentMillis - status_origin_ms);
+  const uint32_t status_slot = status_elapsed_ms / STATUS_PAGE_MS;
+  const bool slot_changed = mode == DisplayMode::Status && !status_entered && status_slot != status_slot_painted;
+
   const uint32_t period_ms = mode == DisplayMode::Status ? 500 : 1000;
-  if (!page_changed && (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
+  if (!page_changed && !slot_changed && (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
     return;
   }
 
@@ -726,7 +702,8 @@ void update_display() {
   } else if (mode == DisplayMode::CellBars) {
     print_cell_bars();
   } else {
-    print_status_pages();
+    print_status_pages(status_elapsed_ms);
+    status_slot_painted = status_slot;
   }
   lastUpdateMillis = currentMillis;
 }
