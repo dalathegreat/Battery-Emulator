@@ -154,207 +154,15 @@ static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertEcuResetBlocked].mux == 2, "r
 static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertEcuResetBlocked].byte_index == 7, "reset blocked byte");
 static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertEcuResetBlocked].bit == 7, "reset blocked bit");
 
-static constexpr TeslaAlertBit kPcsAlertBits[] = {
-    {0, 0, 4},  // PCS_a001_chgHwInputOc
-    {0, 0, 5},  // PCS_a002_chgHwOutputOc
-    {0, 0, 6},  // PCS_a003_chgHwInputOv
-    {0, 0, 7},  // PCS_a004_chgHwIntBusOv
-    {0, 1, 0},  // PCS_a005_chgOutputOv
-    {0, 1, 1},  // PCS_a006_chgPrechargeFailedScr
-    {0, 1, 2},  // PCS_a007_chgPhaseTempHot
-    {0, 1, 3},  // PCS_a008_chgPhaseOverTemp
-    {0, 1, 4},  // PCS_a009_chgPfcCurrentRegulation
-    {0, 1, 5},  // PCS_a010_chgIntBusVRegulation
-    {0, 1, 6},  // PCS_a011_chgLlcCurrentRegulation
-    {0, 1, 7},  // PCS_a012_chgPfcIBandTracerFault
-    {0, 2, 0},  // PCS_a013_chgPrechargeFailedBoost
-    {0, 2, 1},  // PCS_a014_chgTempRationality
-    {0, 2, 2},  // PCS_a015_chg12vUv
-    {0, 2, 3},  // PCS_a016_chgAllPhasesFaulted
-    {0, 2, 4},  // PCS_a017_chgWallPowerRemoval
-    {0, 2, 5},  // PCS_a018_chgUnknownGridConfig
-    {0, 2, 6},  // PCS_a019_acChargePowerLimited
-    {0, 2, 7},  // PCS_a020_chgEnableLineMismatch
-    {0, 3, 0},  // PCS_a021_hvpMia
-    {0, 3, 1},  // PCS_a022_bmsMia
-    {0, 3, 2},  // PCS_a023_cpMia
-    {0, 3, 3},  // PCS_a024_vcfrontMia
-    {0, 3, 4},  // PCS_a025_cpu2Malfunction
-    {0, 3, 5},  // PCS_a026_watchdogAlarmed
-    {0, 3, 6},  // PCS_a027_chgInsufficientCooling
-    {0, 3, 7},  // PCS_a028_chgOutputUv
-    {0, 4, 0},  // PCS_a029_chgPowerRationality
-    {0, 4, 1},  // PCS_a030_canRationality
-    {0, 4, 2},  // PCS_a031_uiMia
-    {0, 4, 3},  // PCS_a032_gtwMia
-    {0, 4, 4},  // PCS_a033_hvBusUv
-    {0, 4, 5},  // PCS_a034_hvBusOv
-    {0, 4, 6},  // PCS_a035_lvBusUv
-    {0, 4, 7},  // PCS_a036_lvBusOv
-    {0, 5, 0},  // PCS_a037_resonantTankOc
-    {0, 5, 1},  // PCS_a038_claFaulted
-    {0, 5, 2},  // PCS_a039_sdModuleClkFault
-    {0, 5, 3},  // PCS_a040_dcdcMaxPowerReached
-    {0, 5, 4},  // PCS_a041_dcdcOverTemp
-    {0, 5, 5},  // PCS_a042_dcdcEnableLineMismatch
-    {0, 5, 6},  // PCS_a043_hvBusPrechargeFailure
-    {0, 5, 7},  // PCS_a044_12vSupportRegulation
-    {0, 6, 0},  // PCS_a045_hvBusLowImpedance
-    {0, 6, 1},  // PCS_a046_hvBusHighImpedence
-    {0, 6, 2},  // PCS_a047_lvBusLowImpedance
-    {0, 6, 3},  // PCS_a048_lvBusHighImpedance
-    {0, 6, 4},  // PCS_a049_dcdcTempRationality
-    {0, 6, 5},  // PCS_a050_dcdc12VsupportFaulted
-    {0, 6, 6},  // PCS_a051_chgIntBusUv
-    {0, 6, 7},  // PCS_a052_acVoltageNotPresent
-    {0, 7, 0},  // PCS_a053_chgInputVDropHigh
-    {0, 7, 1},  // PCS_a054_chgInputVDropTooHigh
-    {0, 7, 2},  // PCS_a055_chgLineImedanceHigh
-    {0, 7, 3},  // PCS_a056_chgLineImedanceTooHigh
-    {0, 7, 4},  // PCS_a057_chgInputOverFreq
-    {0, 7, 5},  // PCS_a058_chgInputUnderFreq
-    {0, 7, 6},  // PCS_a059_chgInputOvRms
-    {0, 7, 7},  // PCS_a060_chgInputOvPeak
-    {1, 0, 4},  // PCS_a061_chgVLineRationality
-    {1, 0, 5},  // PCS_a062_chgILineRationality
-    {1, 0, 6},  // PCS_a063_chgVOutRationality
-    {1, 0, 7},  // PCS_a064_chgIOutRationality
-    {1, 1, 0},  // PCS_a065_chgPllNotLocked
-    {1, 1, 1},  // PCS_a066_dcdcHvRationality
-    {1, 1, 2},  // PCS_a067_dcdcLvRationality
-    {1, 1, 3},  // PCS_a068_dcdcTankvRationality
-    {1, 1, 4},  // PCS_a069_chgPfcLineDidt
-    {1, 1, 5},  // PCS_a070_chgPfcLineDvdt
-    {1, 1, 6},  // PCS_a071_chgPfcILoopRationality
-    {1, 1, 7},  // PCS_a072_cpu2ClaStopped
-    {1, 2, 0},  // PCS_a073_unexpectedAcInputVoltage
-    {1, 2, 1},  // PCS_a074_hvBusDischargeFailure
-    {1, 2, 2},  // PCS_a075_hvBusDischargeTimeout
-    {1, 2, 3},  // PCS_a076_dcdcEnDeassertedErr
-    {1, 2, 4},  // PCS_a077_microGridEnergyLow
-    {1, 2, 5},  // PCS_a078_chgStopDcdcTooHot
-    {1, 2, 6},  // PCS_a079_eepromOperationError
-    {1, 2, 7},  // PCS_a080_damagedPhaseDetected
-    {1, 3, 0},  // PCS_a081_dcdcPchgTimeout
-    {1, 3, 1},  // PCS_a082_dcdcPchgUnsafeDiVoltage
-    {1, 3, 2},  // PCS_a083_triggerOdin
-    {1, 3, 3},  // PCS_a084_dcdcPchgStartVoltages
-    {1, 3, 4},  // PCS_a085_dcdcFetsNotSwitching
-    {1, 3, 5},  // PCS_a086_dcdcInsufficientCooling
-    {1, 3, 6},  // PCS_a087_nvramRecordStatusError
-    {1, 3, 7},  // PCS_a088_pchgParameters
-    {1, 4, 0},  // PCS_a089_hvBusDischargeIrrational
-    {1, 4, 1},  // PCS_a090_expectedAcVoltageSourceMissing
-    {1, 4, 2},  // PCS_a091_chgIntBusRationality
-    {1, 4, 3},  // PCS_a092_chgPowerLimitedByBusRipple
-    {1, 4, 4},  // PCS_a093_powerRailRationality
-    {1, 4, 5},  // PCS_a094_pcsDcdcNeedService
-};
-
-static_assert(sizeof(kPcsAlertBits) / sizeof(TeslaAlertBit) == 94, "PCS alert count");
-static_assert(alertBitsFitInFrame(kPcsAlertBits, 94), "PCS alert bit out of range");
-
-static constexpr TeslaAlertBit kCpAlertBits[] = {
-    {0, 0, 4},  // CP_a001_canRx
-    {0, 0, 5},  // CP_a002_canTx
-    {0, 0, 6},  // CP_a003_canError
-    {0, 0, 7},  // CP_a004_proximityRationality
-    {0, 1, 0},  // CP_a005_gbdcLiveDisconnect
-    {0, 1, 1},  // CP_a006_lostCommsBMS
-    {0, 1, 2},  // CP_a007_watchdog
-    {0, 1, 3},  // CP_a008_memoryError
-    {0, 1, 4},  // CP_a009_coverOpen
-    {0, 1, 5},  // CP_a010_pilotRationality
-    {0, 1, 6},  // CP_a011_eeprom
-    {0, 1, 7},  // CP_a012_ledDriver
-    {0, 2, 0},  // CP_a013_lostCommsGTW
-    {0, 2, 1},  // CP_a014_lostCommsCHG
-    {0, 2, 2},  // CP_a015_apsVov
-    {0, 2, 3},  // CP_a016_apsVuv
-    {0, 2, 4},  // CP_a017_fiveVov
-    {0, 2, 5},  // CP_a018_fiveVuv
-    {0, 2, 6},  // CP_a019_threeVov
-    {0, 2, 7},  // CP_a020_threeVuv
-    {0, 3, 0},  // CP_a021_zeroVov
-    {0, 3, 1},  // CP_a022_zeroVuv
-    {0, 3, 2},  // CP_a023_gbdcSessionFailed
-    {0, 3, 3},  // CP_a024_ledsUC
-    {0, 3, 4},  // CP_a025_ledsOC
-    {0, 3, 5},  // CP_a026_networkManagement
-    {0, 3, 6},  // CP_a027_doorSensorOutOfSpec
-    {0, 3, 7},  // CP_a028_insertEnableMismatch
-    {0, 4, 0},  // CP_a029_doorClosedProxPilot
-    {0, 4, 1},  // CP_a030_busOff
-    {0, 4, 2},  // CP_a031_doorClosedCommandedOpen
-    {0, 4, 3},  // CP_a032_doorOpenExpectedClosed
-    {0, 4, 4},  // CP_a033_spiOpen
-    {0, 4, 5},  // CP_a034_calibrationIncomplete
-    {0, 4, 6},  // CP_a035_latchMovement_1
-    {0, 4, 7},  // CP_a036_latchNotDisengaged
-    {0, 5, 0},  // CP_a037_latchNotEngaged
-    {0, 5, 1},  // CP_a038_latchNotBlocking
-    {0, 5, 2},  // CP_a039_latchMovement_2
-    {0, 5, 3},  // CP_a040_doNotUse
-    {0, 5, 4},  // CP_a041_doorSensorUnplugged
-    {0, 5, 5},  // CP_a042_doorAssemblyBroken
-    {0, 5, 6},  // CP_a043_doorPotIrrational
-    {0, 5, 7},  // CP_a044_lostCommsHVP
-    {0, 6, 0},  // CP_a045_lostCommsVCSEC
-    {0, 6, 1},  // CP_a046_lostCommsEVSE
-    {0, 6, 2},  // CP_a047_lostCommsVCFRONT
-    {0, 6, 3},  // CP_a048_lostCommsUI
-    {0, 6, 4},  // CP_a049_multipleCablesDetected
-    {0, 6, 5},  // CP_a050_latchNotConnected
-    {0, 6, 6},  // CP_a051_doorInductiveSensorMIA
-    {0, 6, 7},  // CP_a052_evseNotSupported
-    {0, 7, 0},  // CP_a053_proxLatchedNoPilot
-    {0, 7, 1},  // CP_a054_cableNotSecured
-    {0, 7, 2},  // CP_a055_chargeStoppedNoPilot
-    {0, 7, 3},  // CP_a056_proxDisconnected
-    {0, 7, 4},  // CP_a057_evseFaulted
-    {0, 7, 5},  // CP_a058_acChargingBlocked
-    {0, 7, 6},  // CP_a059_swcanError
-    {0, 7, 7},  // CP_a060_lostCommsPCS
-    {1, 0, 4},  // CP_a061_uhfReceiverMIA
-    {1, 0, 5},  // CP_a062_scOutOfService
-    {1, 0, 6},  // CP_a063_scUpdateInProgress
-    {1, 0, 7},  // CP_a064_superchargingBlocked
-    {1, 1, 0},  // CP_a065_selfTestFailed
-    {1, 1, 1},  // CP_a066_proxLatchedIdlePilot
-    {1, 1, 2},  // CP_a067_gbdcConnFault
-    {1, 1, 3},  // CP_a068_doorSensorMismatch
-    {1, 1, 4},  // CP_a069_doorInductiveSensorError
-    {1, 1, 5},  // CP_a070_doorInductiveSensorReset
-    {1, 1, 6},  // CP_a071_exiDecodeFailure
-    {1, 1, 7},  // CP_a072_v2gEvccTimeout
-    {1, 2, 0},  // CP_a073_iecComboShutdown
-    {1, 2, 1},  // CP_a074_failedToEstablishV2gComm
-    {1, 2, 2},  // CP_a075_v2gCommsFailure
-    {1, 2, 3},  // CP_a076_LDC1612errorWatchdog
-    {1, 2, 4},  // CP_a077_invalidMacAddress
-    {1, 2, 5},  // CP_a078_latchNotDisengagedCold
-    {1, 2, 6},  // CP_a079_cableNotSecuredCold
-    {1, 2, 7},  // CP_a080_taskStackOverflow
-    {1, 3, 0},  // CP_a081_swException
-    {1, 3, 1},  // CP_a082_powerOnReset
-    {1, 3, 2},  // CP_a083_watchdogTraceData
-    {1, 3, 3},  // CP_a084_proximityPeDisconnected
-    {1, 3, 4},  // CP_a085_dcPinTempFaulted
-    {1, 3, 5},  // CP_a086_dcPinTempIrrational
-    {1, 3, 6},  // CP_a087_dcTempModelFault
-    {1, 3, 7},  // CP_a088_dcTempModelDeviation
-    {1, 4, 0},  // CP_a089_plcConfigMismatch
-    {1, 4, 1},  // CP_a090_ccsEvseLowIso
-    {1, 4, 2},  // CP_a091_wrongSuperchargerHandle
-    {1, 4, 3},  // CP_a092_modemAppLoadFailed
-    {1, 4, 4},  // CP_a093_modemLoadedWithReset
-    {1, 4, 5},  // CP_a094_inductiveResetSuccessful
-    {1, 4, 6},  // CP_a095_thermalDcLimitActive
-    {1, 4, 7},  // CP_a096_pilotWake
-};
-
-static_assert(sizeof(kCpAlertBits) / sizeof(TeslaAlertBit) == 96, "CP alert count");
-static_assert(alertBitsFitInFrame(kCpAlertBits, 96), "CP alert bit out of range");
+// PCS and CP alerts are dense: mux 0 holds slots 0-59 in bits 4-63, and mux 1 continues from slot 60.
+template <size_t Count, size_t Bytes>
+void applyDenseAlertMatrix(uint8_t (&active)[Bytes], const uint8_t* data) {
+  static_assert(Bytes == (Count + 7) / 8, "alert pack size");
+  const size_t first = (data[0] & 0x0F) * 60;
+  for (size_t b = 4; b < 64 && first + b - 4 < Count; b++) {
+    teslaAlertSet(active, static_cast<int>(first + b - 4), (data[b >> 3] >> (b & 7)) & 0x01);
+  }
+}
 
 }  // namespace
 
@@ -1977,13 +1785,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x3a4: {  //932 PCS_alertMatrix
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       mux = (rx_frame.data.u8[0] & (0x0F));
-      applyAlertMatrix(datalayer_tesla->PCS_alertMatrixActive, kPcsAlertBits, rx_frame.data.u8);
+      applyDenseAlertMatrix<94>(datalayer_tesla->PCS_alertMatrixActive, rx_frame.data.u8);
       break;
     }
     case 0x31e: {  //798 CP_alertMatrix
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       mux = (rx_frame.data.u8[0] & (0x0F));
-      applyAlertMatrix(datalayer_tesla->CP_alertMatrixActive, kCpAlertBits, rx_frame.data.u8);
+      applyDenseAlertMatrix<96>(datalayer_tesla->CP_alertMatrixActive, rx_frame.data.u8);
       break;
     }
     case 0x72A:  //BMS_serialNumber
@@ -2697,7 +2505,7 @@ void TeslaBattery::printFaultCodesIfActive() {
   */
   // 0x320 BMS alerts, same text as the old calls. Index order, like PCS and CP below.
   // BMS_a138 has no line: that call did not exist.
-  static const char* bmsAlertMessage[100] = {
+  static const char* const bmsAlertMessage[100] = {
       "BMS_a001", "BMS_a017", "BMS_a018", "BMS_a019", "BMS_a021",       "BMS_a022", "BMS_a023", "BMS_a024", "BMS_a025",
       "BMS_a026", "BMS_a034", "BMS_a035", "BMS_a036", "BMS_a037",       "BMS_a039", "BMS_a041", "BMS_a042", "BMS_a043",
       "BMS_a044", "BMS_a045", "BMS_a046", "BMS_a047", "BMS_a048",       "BMS_a050", "BMS_a051", "BMS_a052", "BMS_a053",
