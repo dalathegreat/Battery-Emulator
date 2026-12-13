@@ -116,6 +116,28 @@ class BmwI3Battery : public CanBattery {
   uint32_t pack_resistance_mOhm() { return pack_resistance_uV_per_dA / 100; }
   // Voltage-based SOC estimate in pptt (0-10000)
   uint16_t SOC_havrla() { return soc_havrla_pptt; }
+
+  // Balancing history the SME keeps while the pack sleeps, read over UDS 0x22 after it wakes.
+  // The response layouts are not documented; they were worked out from reads before and after a balancing.
+  static constexpr uint8_t SYM_DID_COUNT = 3;
+  static constexpr uint8_t SYM_DATA_MAX = 48;
+  struct SymDidRead {
+    uint16_t did;
+    const char* name;
+    uint16_t length;        // payload length the SME announced, without 0x62 and the DID
+    uint8_t stored;         // payload bytes kept in data, at most SYM_DATA_MAX
+    uint8_t nrc;            // negative response code of the last answer, 0 = positive answer
+    unsigned long read_ms;  // millis() of the last answer, 0 = not answered yet
+    uint8_t data[SYM_DATA_MAX];
+    bool asked;  // a request has been sent
+  };
+  const SymDidRead& sym_read(uint8_t index) const { return sym_reads[index]; }
+  uint16_t cell_delta_mV() {
+    return datalayer_battery->status.cell_max_voltage_mV - datalayer_battery->status.cell_min_voltage_mV;
+  }
+
+  // Outcome of the last Start/Stop Balancing session, empty when there was none since startup
+  String balancing_session_text();
 #endif  // SMALL_FLASH_DEVICE
 
   // Contactor-engagement watchdog state for the web UI
@@ -162,6 +184,34 @@ class BmwI3Battery : public CanBattery {
   bool collect_uds_answer(const CAN_frame& rx_frame);
   void handle_dtc_answer();
   void handle_contactor_release_answer();
+
+  // 0xDFE2 SYMMETRIERBAND is left out: it answers 7F 22 72 after 5 s, also in the extended session.
+  // 0x6516 ST_SYM_MODUS is left out too: it only ever answered 01.
+  SymDidRead sym_reads[SYM_DID_COUNT] = {{0xDDC9, "Last balancing durations"},     // MAX_SYM_DAUER
+                                         {0xDDC6, "Balancings in pack life"},      // HISTO_SYM_DAUER
+                                         {0xDDC8, "Max SOC delta last 5 trips"}};  // SYM_DELTASOC
+  uint8_t sym_index = 0;  // entry of sym_reads being polled while cmdState is SYM_INFO
+  // Read after startup and after offline balancing ends: the history cannot change while the pack runs.
+  // A round where a read got no answer is repeated.
+  bool sym_poll_due = true;
+  unsigned long sym_round_ms = 0;  // millis() when the current round started
+  CAN_frame BMW_6F1_SYM = {.FD = false, .ext_ID = false, .DLC = 5, .ID = 0x6F1, .data = {0x07, 0x03, 0x22, 0x00, 0x00}};
+  void send_sym_request();
+  void handle_sym_response();
+
+  // Last balancing session: the SME time of the newest 0xDDC9 record at Start Balancing. A different
+  // newest record read after Stop Balancing means the pack balanced during the session.
+  enum BalancingSession : uint8_t { SESSION_NONE, SESSION_RUNNING, SESSION_ENDED };
+  BalancingSession balancing_session = SESSION_NONE;
+  bool session_ref_valid = false;
+  uint32_t session_ref_sme_time = 0;
+  unsigned long session_end_ms = 0;
+  // Cell delta at Start Balancing, and from the first min/max answer after Stop Balancing
+  // (the values at Stop are still the ones from before the battery slept). -1 = not measured.
+  int16_t session_start_delta_mV = -1;
+  int16_t session_end_delta_mV = -1;
+  const SymDidRead* last_balancings();  // the 0xDDC9 entry, if it holds at least one record
+
 #endif  // SMALL_FLASH_DEVICE
   enum BalancingState { NONE, REQUESTED, STARTING, EXECUTING };
   BalancingState UserRequestBalancing = NONE;
@@ -268,6 +318,7 @@ class BmwI3Battery : public CanBattery {
     READ_DTC,
     READ_DTC_WAIT,
     CONTACTOR_RELEASE,
+    SYM_INFO,
     OFF
   };
 

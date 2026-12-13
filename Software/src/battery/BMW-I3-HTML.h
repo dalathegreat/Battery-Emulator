@@ -19,6 +19,7 @@ class BmwI3HtmlRenderer : public BatteryHtmlRenderer {
   String get_status_html();
 #ifndef SMALL_FLASH_DEVICE
   String get_dtc_html();
+  String get_command_prefix_html(const char* identifier);
 #endif
 };
 

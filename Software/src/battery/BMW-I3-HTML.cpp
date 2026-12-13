@@ -9,6 +9,23 @@ static const char* safeArrayAccess(const char* const arr[], size_t arrSize, int 
   return "Unknown";
 }
 
+static const char* balancingText[16] = {"Not requested",
+                                        "Requested",
+                                        "Starting",
+                                        "Executing",
+                                        "4",
+                                        "5",
+                                        "6",
+                                        "7",
+                                        "8",
+                                        "9",
+                                        "10",
+                                        "11",
+                                        "12",
+                                        "13",
+                                        "14",
+                                        "15"};
+
 String BmwI3HtmlRenderer::get_status_html() {
   String content;
 #ifndef SMALL_FLASH_DEVICE
@@ -102,24 +119,10 @@ String BmwI3HtmlRenderer::get_status_html() {
                                       "Invalid Signal"};
   content +=
       "<h4>Cold shutoff valve: " + String(safeArrayAccess(valveText, 16, batt.ST_cold_shutoff_valve())) + "</h4>";
-  static const char* balancingText[16] = {"Not requested",
-                                          "Requested",
-                                          "Starting",
-                                          "Executing",
-                                          "4",
-                                          "5",
-                                          "6",
-                                          "7",
-                                          "8",
-                                          "9",
-                                          "10",
-                                          "11",
-                                          "12",
-                                          "13",
-                                          "14",
-                                          "15"};
+#ifdef SMALL_FLASH_DEVICE  // the other builds show it in the Balancing panel
   content +=
       "<h4>Balancing status: " + String(safeArrayAccess(balancingText, 16, batt.ST_balancing_status())) + "</h4>";
+#endif
   content += "<h4>Charge abort request: " + String(batt.get_abort_charging_string()) + "</h4>";
 #ifndef SMALL_FLASH_DEVICE
   content += "<h4>Internal resistance: " + String(batt.pack_resistance_mOhm()) + " m\u03a9</h4>";
@@ -144,5 +147,90 @@ String BmwI3HtmlRenderer::get_status_html() {
 // BMW codes are shown as raw 6-digit hex and matched against bmw_i3_dtc.json by their decimal code
 String BmwI3HtmlRenderer::get_dtc_html() {
   return render_dtc_section_html(batt.dtc_data(), "bmw_i3_dtc.json", false);
+}
+#endif  // SMALL_FLASH_DEVICE
+
+#ifndef SMALL_FLASH_DEVICE
+static uint32_t be32(const uint8_t* d) {
+  return ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) | ((uint32_t)d[2] << 8) | d[3];
+}
+
+static void add_duration(String& out, uint32_t seconds) {
+  if (seconds < 3600) {
+    out += String(seconds / 60) + " min";
+  } else {
+    out += String(seconds / 3600) + " h " + String((seconds % 3600) / 60) + " min";
+  }
+}
+
+// Layouts worked out by comparing reads before and after an offline balancing: one balancing added a
+// record to 0xDDC9 and 0xDDC8 and counted one up in 0xDDC6. Returns false when the answer does not fit.
+static bool decode_sym_did(String& out, uint16_t did, const uint8_t* d, uint8_t n) {
+  switch (did) {
+    case 0xDDC9: {  // 5 records, newest first: uint32 duration s, uint32 SME time s, flag
+      bool any = false;
+      for (uint8_t i = 0; i + 9 <= n; i += 9) {
+        const uint32_t seconds = be32(&d[i]);
+        if (seconds == 0 && be32(&d[i + 4]) == 0) {
+          continue;
+        }
+        out += any ? ", " : "";
+        add_duration(out, seconds);
+        any = true;
+      }
+      out += any ? "" : "none recorded";
+      return true;
+    }
+    case 0xDDC8:  // the last 5 values, newest first, 0.01 %
+      for (uint8_t i = 0; i + 2 <= n; i += 2) {
+        out += (i ? " / " : "") + String((((uint16_t)d[i] << 8) | d[i + 1]) / 100.0f, 2);
+      }
+      out += " %";
+      return true;
+    case 0xDDC6: {  // lifetime count per duration class (one uint16, then uint32): their sum
+      if (n < 2) {
+        return false;
+      }
+      uint32_t total = ((uint16_t)d[0] << 8) | d[1];
+      for (uint8_t i = 2; i + 4 <= n; i += 4) {
+        total += be32(&d[i]);
+      }
+      out += String(total);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// The balancing history gets a panel of its own, above the Start/Stop Balancing button. Read DTC,
+// which comes after it in the command list, is moved out of it into a panel of its own again.
+String BmwI3HtmlRenderer::get_command_prefix_html(const char* identifier) {
+  String content;
+  if (strcmp(identifier, "startBalancing") == 0 || strcmp(identifier, "endBalancing") == 0) {
+    content.reserve(3072);
+    content += "</div><div class='battery-panel'><h3>Balancing</h3>";
+    content += "<h4 style='margin-bottom:1.4em;'>Cell delta now: " + String(batt.cell_delta_mV()) + " mV</h4>";
+    const String session = batt.balancing_session_text();
+    if (session.length()) {
+      content += "<h4>Last balancing session: " + session + "</h4>";
+    }
+    content +=
+        "<h4>Balancing status: " + String(safeArrayAccess(balancingText, 16, batt.ST_balancing_status())) + "</h4>";
+    // Balancing history from the SME, read after startup and after offline balancing
+    for (uint8_t i = 0; i < BmwI3Battery::SYM_DID_COUNT; i++) {
+      const BmwI3Battery::SymDidRead& r = batt.sym_read(i);
+      content += "<h4>" + String(r.name) + ": ";
+      if (r.read_ms == 0) {
+        content += r.asked ? "No answer" : "Not read yet";
+      } else if (r.nrc || !decode_sym_did(content, r.did, r.data, r.stored)) {
+        content += "No data";
+      }
+      content += "</h4>";
+    }
+  } else if (strcmp(identifier, "readDTC") == 0) {
+    content += "</div><div class='battery-panel'>";
+  }
+  return content;
 }
 #endif  // SMALL_FLASH_DEVICE
