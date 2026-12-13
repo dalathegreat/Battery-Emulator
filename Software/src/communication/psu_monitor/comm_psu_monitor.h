@@ -26,7 +26,7 @@ extern bool psu_pause_on_battery_low;
    longer is. */
 void handle_psu_signals(const PsuSignals& signals);
 
-// The signals handle_psu_signals() was last given, for the main page.
+// The signals handle_psu_signals() was last given, for the main page, MQTT and ESP-NOW.
 const PsuSignals& psu_signals();
 
 #ifdef HW_UNIFIED_S3
