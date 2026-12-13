@@ -316,6 +316,122 @@ void BmwI3Battery::initiate_balancing() {
   UserRequestBalancingMillis = millis();
 }
 
+#ifndef SMALL_FLASH_DEVICE
+void BmwI3Battery::start_uds_request(const CAN_frame* request) {
+  uds_rx_active = false;
+  uds_rx_pending = false;
+  transmit_can_frame(request);
+}
+
+// Frames from 0x607 carry the tester address 0xF1 in byte 0, then a normal ISO-TP frame. Returns
+// true once a whole answer is in uds_rx, but not for 7F xx 78, which only says the answer is coming.
+bool BmwI3Battery::collect_uds_answer(const CAN_frame& rx_frame) {
+  const uint8_t* d = rx_frame.data.u8;
+  if (rx_frame.DLC < 3 || d[0] != 0xF1) {
+    return false;
+  }
+  uint8_t start;
+  switch (d[1] >> 4) {
+    case 0x0:  // Single frame
+      uds_rx_length = d[1] & 0x0F;
+      if (uds_rx_length == 0 || uds_rx_length > rx_frame.DLC - 2) {
+        return false;
+      }
+      uds_rx_received = 0;
+      uds_rx_active = false;
+      start = 2;
+      break;
+    case 0x1:  // First frame
+      uds_rx_length = ((d[1] & 0x0F) << 8) | d[2];
+      if (uds_rx_length < 7) {
+        return false;
+      }
+      uds_rx_received = 0;
+      uds_rx_active = true;
+      start = 3;
+      transmit_can_frame(&BMW_6F1_CONTINUE);  // flow control: send the rest
+      break;
+    case 0x2:  // Consecutive frame
+      if (!uds_rx_active) {
+        return false;
+      }
+      start = 2;
+      break;
+    default:
+      return false;
+  }
+  for (uint8_t i = start; i < rx_frame.DLC && uds_rx_received < uds_rx_length; i++) {
+    if (uds_rx_received < UDS_RX_MAX) {
+      uds_rx[uds_rx_received] = d[i];
+    }
+    uds_rx_received++;
+  }
+  if (uds_rx_received < uds_rx_length) {
+    return false;
+  }
+  uds_rx_active = false;
+  if (uds_rx_length >= 3 && uds_rx[0] == 0x7F && uds_rx[2] == 0x78) {
+    uds_rx_pending = true;
+    uds_pending_ms = millis();
+    return false;
+  }
+  uds_rx_pending = false;
+  return true;
+}
+
+// Answer to 19 02 09: 59 02 <availability mask>, then 3 bytes code and 1 byte status per DTC
+void BmwI3Battery::handle_dtc_answer() {
+  DATALAYER_BATTERY_DTC_TYPE& dtc = datalayer_battery->dtc;
+  dtc_answer_done = true;
+  const uint16_t kept = uds_rx_length < UDS_RX_MAX ? uds_rx_length : UDS_RX_MAX;
+  const bool valid = kept >= 3 && uds_rx[0] == 0x59 && uds_rx[1] == 0x02;
+  if (valid) {
+    crash_flag = false;
+    for (uint16_t offset = 3; offset + 3 < kept; offset += 4) {
+      const uint32_t code = ((uint32_t)uds_rx[offset] << 16) | ((uint32_t)uds_rx[offset + 1] << 8) | uds_rx[offset + 2];
+      if (code == DTC_SME_CRASH_FLAG && uds_rx[offset + 3] != 0) {
+        crash_flag = true;
+      }
+    }
+  }
+  if (!dtc_for_table) {
+    return;  // the crash flag check after startup leaves the DTC table alone
+  }
+  dtc.dtc_last_read_millis = millis();
+  if (!valid) {
+    dtc.dtc_read_failed = true;
+    return;
+  }
+  uint8_t count = 0;
+  for (uint16_t offset = 3; offset + 3 < kept && count < DATALAYER_BATTERY_DTC_TYPE::MAX_DTC_COUNT; offset += 4) {
+    const uint32_t code = ((uint32_t)uds_rx[offset] << 16) | ((uint32_t)uds_rx[offset + 1] << 8) | uds_rx[offset + 2];
+    const uint8_t status = uds_rx[offset + 3];
+    if (code == 0 && status == 0) {
+      continue;
+    }
+    dtc.dtc_codes[count] = code;
+    dtc.dtc_status[count] = status;
+    count++;
+  }
+  dtc.dtc_count = count;
+  const uint16_t reported = (uds_rx_length - 3) / 4;
+  dtc.dtc_reported_count = reported > count ? reported : count;
+  dtc.dtc_read_failed = false;
+}
+
+void BmwI3Battery::handle_contactor_release_answer() {
+  if (uds_rx_length >= 3 && uds_rx[0] == 0x7F) {
+    contactor_release_nrc_code = uds_rx[2];
+  } else if (uds_rx_length >= 4 && uds_rx[0] == 0x62 && uds_rx[1] == 0xDD && uds_rx[2] == 0x61) {
+    contactor_release = uds_rx[3];
+    contactor_release_nrc_code = 0;
+  } else {
+    return;
+  }
+  contactor_release_answer_ms = millis();
+}
+#endif  // SMALL_FLASH_DEVICE
+
 void BmwI3Battery::end_balancing() {
   UserRequestBalancing = NONE;
   UserRequestBalancingMillis = 0;
@@ -871,6 +987,20 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_ID2 = rx_frame.data.u8[0];
       break;
     case 0x607:  //BMS - responses to message requests on 0x615
+#ifndef SMALL_FLASH_DEVICE
+      if (cmdState == READ_DTC_WAIT) {
+        if (collect_uds_answer(rx_frame)) {
+          handle_dtc_answer();
+        }
+        break;
+      }
+      if (cmdState == CONTACTOR_RELEASE) {
+        if (collect_uds_answer(rx_frame)) {
+          handle_contactor_release_answer();
+        }
+        break;
+      }
+#endif
       if ((cmdState == CELL_VOLTAGE_CELLNO || cmdState == CELL_VOLTAGE_CELLNO_LAST) && (rx_frame.data.u8[0] == 0xF4)) {
         if (rx_frame.DLC == 6) {
           transmit_can_frame(&BMW_6F4_CELL_CONTINUE);  // tell battery to send the cellvoltage
@@ -1278,6 +1408,14 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         cmdState = CLEAR_DTC;
         UserRequestDTCreset = false;
       }
+#ifndef SMALL_FLASH_DEVICE
+      // A DTC read goes ahead of the normal polling, unless an SME answer is still coming
+      if (UserRequestDTCread && cmdState != OFF && cmdState != CLEAR_DTC && cmdState != READ_DTC_WAIT &&
+          !uds_answer_pending(currentMillis)) {
+        cmdState = READ_DTC;
+        UserRequestDTCread = false;
+      }
+#endif
 
       next_data = 0;
       switch (cmdState) {
@@ -1315,8 +1453,50 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
           }
           break;
         case CELL_VOLTAGE_CELLNO_LAST:
+#ifndef SMALL_FLASH_DEVICE
+          if (contactor_release_due ||
+              currentMillis - contactor_release_last_poll_ms >= CONTACTOR_RELEASE_POLL_INTERVAL_MS) {
+            contactor_release_due = false;
+            contactor_release_last_poll_ms = currentMillis;
+            start_uds_request(&BMW_6F1_CONTACTOR_RELEASE);
+            cmdState = CONTACTOR_RELEASE;
+            break;
+          }
+          if (crash_check_due) {
+            crash_check_due = false;
+            dtc_for_table = false;
+            dtc_answer_done = false;
+            start_uds_request(&BMW_6F1_READ_DTC);
+            cmdState = READ_DTC_WAIT;
+            break;
+          }
+#endif
           transmit_can_frame(&BMW_6F1_SOC);
           cmdState = SOC;
+          break;
+        case CONTACTOR_RELEASE:
+        case READ_DTC_WAIT:
+#ifndef SMALL_FLASH_DEVICE
+          if (uds_answer_pending(currentMillis)) {
+            break;  // the SME is still working on it
+          }
+          if (cmdState == READ_DTC_WAIT && !dtc_answer_done && dtc_for_table) {
+            datalayer_battery->dtc.dtc_last_read_millis = currentMillis;
+            datalayer_battery->dtc.dtc_read_failed = true;
+          }
+#endif
+          transmit_can_frame(&BMW_6F1_SOC);
+          cmdState = SOC;
+          break;
+        case READ_DTC:
+#ifndef SMALL_FLASH_DEVICE
+          dtc_for_table = true;
+          dtc_answer_done = false;
+          start_uds_request(&BMW_6F1_READ_DTC);
+          cmdState = READ_DTC_WAIT;
+#else
+          cmdState = SOC;
+#endif
           break;
         case CLEAR_DTC:
           transmit_can_frame(&BMW_6F1_CLEAR_DTC);

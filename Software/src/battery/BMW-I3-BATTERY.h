@@ -54,6 +54,21 @@ class BmwI3Battery : public CanBattery {
 
   bool supports_reset_DTC() { return true; }
   void reset_DTC() { UserRequestDTCreset = true; }
+#ifndef SMALL_FLASH_DEVICE
+  bool supports_read_DTC() { return true; }
+  void read_DTC() { UserRequestDTCread = true; }
+  DATALAYER_BATTERY_DTC_TYPE& dtc_data() { return datalayer_battery->dtc; }
+  // SME contactor release (0xDD61 SCHUETZ_FREIGABE), the bit that releases or blocks the contactors.
+  // A working pack answers 01. contactor_release_read() is false until the SME has answered.
+  bool contactor_release_read() { return contactor_release_answer_ms != 0; }
+  uint8_t contactor_release_value() { return contactor_release; }
+  // Negative response code of the last read, 0 when the SME answered with the value
+  uint8_t contactor_release_nrc() { return contactor_release_nrc_code; }
+  // DTC 21F0A3 (SME crash flag) was among the failed or confirmed DTCs of the last DTC read. Checked once
+  // after startup without filling the DTC table, and again on every Read DTC.
+  bool crash_flag_active() { return crash_flag; }
+  static constexpr uint32_t DTC_SME_CRASH_FLAG = 0x21F0A3;
+#endif  // SMALL_FLASH_DEVICE
 
   // SOC% raw battery value. Might not always reach 100%
   uint16_t SOC_raw() { return (battery_HVBatt_SOC * 10); }
@@ -114,6 +129,40 @@ class BmwI3Battery : public CanBattery {
 
  private:
   bool UserRequestDTCreset = false;
+#ifndef SMALL_FLASH_DEVICE
+  bool UserRequestDTCread = false;
+  bool dtc_answer_done = false;
+  bool dtc_for_table = false;   // the running DTC read is the user's, not the crash flag check
+  bool crash_check_due = true;  // one DTC read after startup, only to look for the crash flag
+  bool crash_flag = false;
+
+  uint8_t contactor_release = 0;
+  uint8_t contactor_release_nrc_code = 0;
+  unsigned long contactor_release_answer_ms = 0;
+  bool contactor_release_due = true;  // read after startup, then every 5 minutes
+  unsigned long contactor_release_last_poll_ms = 0;
+  static constexpr unsigned long CONTACTOR_RELEASE_POLL_INTERVAL_MS = 300000;
+
+  // ISO-TP reassembly of the SME's answers on 0x607 to our requests (tester address 0xF1). The
+  // buffer holds a 19 02 answer with MAX_DTC_COUNT codes; longer answers are counted, not kept.
+  static constexpr uint16_t UDS_RX_MAX = 3 + 4 * DATALAYER_BATTERY_DTC_TYPE::MAX_DTC_COUNT;
+  uint8_t uds_rx[UDS_RX_MAX];
+  uint16_t uds_rx_length = 0;    // length the SME announced
+  uint16_t uds_rx_received = 0;  // bytes received, only the first UDS_RX_MAX are kept
+  bool uds_rx_active = false;    // a multi-frame answer is being collected
+  // The SME answered 7F xx 78 (answer coming). It ignores new requests until the real answer, which
+  // can take up to 5 s, so polling waits for it, at most UDS_PENDING_TIMEOUT_MS.
+  bool uds_rx_pending = false;
+  unsigned long uds_pending_ms = 0;
+  static constexpr unsigned long UDS_PENDING_TIMEOUT_MS = 6000;
+  bool uds_answer_pending(unsigned long currentMillis) {
+    return uds_rx_pending && currentMillis - uds_pending_ms < UDS_PENDING_TIMEOUT_MS;
+  }
+  void start_uds_request(const CAN_frame* request);
+  bool collect_uds_answer(const CAN_frame& rx_frame);
+  void handle_dtc_answer();
+  void handle_contactor_release_answer();
+#endif  // SMALL_FLASH_DEVICE
   enum BalancingState { NONE, REQUESTED, STARTING, EXECUTING };
   BalancingState UserRequestBalancing = NONE;
   unsigned long UserRequestBalancingMillis = 0;
@@ -216,6 +265,9 @@ class BmwI3Battery : public CanBattery {
     CELL_VOLTAGE_CELLNO,
     CELL_VOLTAGE_CELLNO_LAST,
     CLEAR_DTC,
+    READ_DTC,
+    READ_DTC_WAIT,
+    CONTACTOR_RELEASE,
     OFF
   };
 
@@ -404,6 +456,17 @@ class BmwI3Battery : public CanBattery {
                                                  .DLC = 4,
                                                  .ID = 0x6F1,
                                                  .data = {0x07, 0x30, 0x00, 0x02}};
+  // DTCs failed now or confirmed. Mask FF also lists the SME's whole history (225 codes on a test pack).
+  static constexpr CAN_frame BMW_6F1_READ_DTC = {.FD = false,
+                                                 .ext_ID = false,
+                                                 .DLC = 5,
+                                                 .ID = 0x6F1,
+                                                 .data = {0x07, 0x03, 0x19, 0x02, 0x09}};
+  static constexpr CAN_frame BMW_6F1_CONTACTOR_RELEASE = {.FD = false,
+                                                          .ext_ID = false,
+                                                          .DLC = 5,
+                                                          .ID = 0x6F1,
+                                                          .data = {0x07, 0x03, 0x22, 0xDD, 0x61}};
   static constexpr CAN_frame BMW_6F1_CLEAR_DTC = {.FD = false,
                                                   .ext_ID = false,
                                                   .DLC = 6,

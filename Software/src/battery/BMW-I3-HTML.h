@@ -17,6 +17,9 @@ class BmwI3HtmlRenderer : public BatteryHtmlRenderer {
   bool renders_own_battery_data() { return true; }
 
   String get_status_html();
+#ifndef SMALL_FLASH_DEVICE
+  String get_dtc_html();
+#endif
 };
 
 #endif
