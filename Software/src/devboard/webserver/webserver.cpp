@@ -2220,17 +2220,18 @@ static bool render_live(CheckedHtml& content) {
     }
 
 #ifdef HW_UNIFIED_S3
-    // Whichever of the two alarm inputs the board config enables, colored like the contactor state
+    // Whichever of the two alarm inputs the board config enables, colored like the contactor state:
+    // where the power comes from first, then the backup battery's state
     const PsuSignals& psu = psu_signals();
     if (psu.has_ac_ok || psu.has_bat_low) {
       content += "<h4>Power supply: ";
-      if (psu.has_bat_low) {
-        content += psu.bat_low ? "Battery <span style='color: red;'>Low</span>"
-                               : "Battery <span style='color: green;'>OK</span>";
-      }
       if (psu.has_ac_ok) {
-        content += psu.has_bat_low ? ", on " : "on ";
+        content += "on ";
         content += psu.ac_ok ? "<span style='color: green;'>AC</span>" : "<span style='color: red;'>Battery</span>";
+      }
+      if (psu.has_bat_low) {
+        content += psu.has_ac_ok ? ", Battery " : "Battery ";
+        content += psu.bat_low ? "<span style='color: red;'>Low</span>" : "<span style='color: green;'>OK</span>";
       }
       content += "</h4>";
     }
