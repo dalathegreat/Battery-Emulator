@@ -181,17 +181,38 @@ void Kia64FDBattery::set_voltage_minmax_limits() {
 
 void Kia64FDBattery::update_values() {
 
-  if (user_selected_use_estimated_SOC) {
-    // Use the simplified pack-based SOC estimation with proper compensation
-    datalayer_battery->status.real_soc =
-        estimateSOC(batteryVoltage, datalayer_battery->info.number_of_cells, batteryAmps);
+  // Always compute the estimated SOC, it is our safe reference/fallback
+  uint16_t soc_estimated = estimateSOC(batteryVoltage, datalayer_battery->info.number_of_cells, batteryAmps);
 
-    // For comparison or fallback, we can still calculate from min/max cell voltages
-    SOC_estimated_lowest = estimateSOCFromCell(CellVoltMin_mV);
-    SOC_estimated_highest = estimateSOCFromCell(CellVoltMax_mV);
+  // For comparison or fallback, we can still calculate from min/max cell voltages
+  SOC_estimated_lowest = estimateSOCFromCell(CellVoltMin_mV);
+  SOC_estimated_highest = estimateSOCFromCell(CellVoltMax_mV);
+
+  // Battery-reported SOC, scaled 0-100.0 -> 0-100.00
+  uint16_t soc_from_battery = SOC_Display * 10;
+
+  // Divergence check only matters when the user is trusting the battery SOC
+  if (!user_selected_use_estimated_SOC && !soc_fallback_latched) {
+    uint16_t diff =
+        (soc_from_battery > soc_estimated) ? (soc_from_battery - soc_estimated) : (soc_estimated - soc_from_battery);
+
+    if (diff > SOC_DIVERGENCE_THRESHOLD_PPTT) {
+      if (soc_divergence_counter < SOC_DIVERGENCE_DEBOUNCE_CYCLES) {
+        soc_divergence_counter++;
+      }
+      if (soc_divergence_counter >= SOC_DIVERGENCE_DEBOUNCE_CYCLES) {
+        soc_fallback_latched = true;  // Stay on estimated from now on
+        set_event(EVENT_BATTERY_VALUE_UNAVAILABLE, diff);
+      }
+    } else {
+      soc_divergence_counter = 0;  // Divergence went away, reset debounce
+    }
+  }
+
+  if (user_selected_use_estimated_SOC || soc_fallback_latched) {
+    datalayer_battery->status.real_soc = soc_estimated;
   } else {
-    //Use the SOC from the battery directly
-    datalayer_battery->status.real_soc = (SOC_Display * 10);  //increase SOC range from 0-100.0 -> 100.00
+    datalayer_battery->status.real_soc = soc_from_battery;
   }
 
   datalayer_battery->status.soh_pptt = (batterySOH * 10);  //Increase decimals from 100.0% -> 100.00%
