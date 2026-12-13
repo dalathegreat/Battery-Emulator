@@ -96,11 +96,6 @@ void PylonLV485InverterProtocol::receive() {
     } else if (!rx_buffer.empty()) {
       rx_buffer += byte;
       if (byte == '\r') {
-        incoming_message_counter = RS485_HEALTHY;
-        if (!inverter_detected) {
-          inverter_detected = true;
-          set_event(EVENT_MODBUS_INVERTER_DETECTED, 1);
-        }
         // logging.printf("RX: Frame received (%u bytes): %s\n", rx_buffer.length(), rx_buffer.c_str());
         route_frame_request(rx_buffer);
         rx_buffer.clear();
@@ -114,6 +109,13 @@ void PylonLV485InverterProtocol::route_frame_request(const std::string& frame_st
   if (frame_str.length() < 18) {
     // logging.printf("RX: Frame too short (%u bytes)\n", frame_str.length());
     return;
+  }
+
+  // Only a whole request is the inverter, not a fragment or line noise
+  incoming_message_counter = RS485_HEALTHY;
+  if (!inverter_detected) {
+    inverter_detected = true;
+    set_event(EVENT_MODBUS_INVERTER_DETECTED, 1);
   }
 
   // Extract command (CID2) from positions 7-8. These are the real Pylontech
