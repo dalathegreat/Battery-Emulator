@@ -203,8 +203,7 @@ static bool decode_sym_did(String& out, uint16_t did, const uint8_t* d, uint8_t 
   }
 }
 
-// The balancing history gets a panel of its own, above the Start/Stop Balancing button. Read DTC,
-// which comes after it in the command list, is moved out of it into a panel of its own again.
+// The balancing history gets a panel of its own, above the Start/Stop Balancing button.
 String BmwI3HtmlRenderer::get_command_prefix_html(const char* identifier) {
   String content;
   if (strcmp(identifier, "startBalancing") == 0 || strcmp(identifier, "endBalancing") == 0) {
@@ -228,8 +227,6 @@ String BmwI3HtmlRenderer::get_command_prefix_html(const char* identifier) {
       }
       content += "</h4>";
     }
-  } else if (strcmp(identifier, "readDTC") == 0) {
-    content += "</div><div class='battery-panel'>";
   } else if (strcmp(identifier, "socCalibration") == 0) {
     content += "</div><div class='battery-panel'><h3>SOC calibration</h3>";
     content += "<h4>SOC raw: " + String(batt.SOC_raw() / 100.0, 2) + " %</h4>";

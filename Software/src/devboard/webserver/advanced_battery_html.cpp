@@ -36,6 +36,9 @@ std::vector<BatteryCommand> battery_commands = {
      [](Battery* b) { return b && b->supports_reset_NVROL(); }, [](Battery* b) { b->reset_NVROL(); }},
     {"resetContactor", "Perform contactor reset", "reset contactors?",
      [](Battery* b) { return b && b->supports_contactor_reset(); }, [](Battery* b) { b->reset_contactor(); }},
+    // Read DTC left of Erase DTC, so both stay under the DTC table
+    {"readDTC", "Read DTC", nullptr, [](Battery* b) { return b && b->supports_read_DTC(); },
+     [](Battery* b) { b->read_DTC(); }, true},
     {"resetDTC", "Erase DTC", "erase DTCs?", [](Battery* b) { return b && b->supports_reset_DTC(); },
      [](Battery* b) { b->reset_DTC(); }, true},
     {"startBalancing", "Balancing",
@@ -59,8 +62,6 @@ std::vector<BatteryCommand> battery_commands = {
      [](Battery* b) { return b && b->supports_balancing_request(); }, [](Battery* b) { b->end_balancing(); }},
     {"isolationTest", "Isolation Test", "start an isolation test?",
      [](Battery* b) { return b && b->supports_isolation_test(); }, [](Battery* b) { b->request_isolation_test(); }},
-    {"readDTC", "Read DTC", nullptr, [](Battery* b) { return b && b->supports_read_DTC(); },
-     [](Battery* b) { b->read_DTC(); }, true},
     {"resetBECM", "Restart BECM module", "restart BECM??", [](Battery* b) { return b && b->supports_reset_BECM(); },
      [](Battery* b) { b->reset_BECM(); }},
     {"contactorClose", "Close Contactors", "a contactor close request?",
