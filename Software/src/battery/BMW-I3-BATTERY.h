@@ -68,6 +68,14 @@ class BmwI3Battery : public CanBattery {
   // after startup without filling the DTC table, and again on every Read DTC.
   bool crash_flag_active() { return crash_flag; }
   static constexpr uint32_t DTC_SME_CRASH_FLAG = 0x21F0A3;
+
+  // SOC Calibration button: power to 0 W, contactors open, then the SME recalibrates its SOC from the
+  // cell rest voltage (2E DD 78 01, SOC_REKALIBRIERUNG). Raw SOC 0xDDC4 is read before and after.
+  bool supports_soc_recalibration() { return true; }
+  void start_soc_recalibration() { soc_cal_requested = true; }
+  bool soc_calibration_running() { return soc_cal_step != CAL_IDLE && soc_cal_step < CAL_DONE; }
+  // Progress or outcome of the last SOC calibration, empty when there was none since startup
+  String soc_calibration_text();
 #endif  // SMALL_FLASH_DEVICE
 
   // SOC% raw battery value. Might not always reach 100%
@@ -212,6 +220,50 @@ class BmwI3Battery : public CanBattery {
   int16_t session_end_delta_mV = -1;
   const SymDidRead* last_balancings();  // the 0xDDC9 entry, if it holds at least one record
 
+  // SOC calibration, run from transmit_can(). The steps keep this order: the code compares them.
+  enum SocCalStep : uint8_t {
+    CAL_IDLE,
+    CAL_STOP_POWER,   // power limits 0 W, wait for the current to drop
+    CAL_OPENING,      // 0x10B open, wait for the SME to report open contactors
+    CAL_SETTLE,       // let the voltage settle
+    CAL_READ_BEFORE,  // 22 DD C4
+    CAL_WRITE,        // 2E DD 78 01
+    CAL_WAIT,         // give the SME time to recalibrate
+    CAL_READ_AFTER,   // 22 DD C4
+    CAL_DONE,
+    CAL_FAILED
+  };
+  enum SocCalFailure : uint8_t {
+    CAL_FAIL_NONE,
+    CAL_FAIL_BALANCING,
+    CAL_FAIL_NOT_OPEN,
+    CAL_FAIL_REFUSED,
+    CAL_FAIL_NO_ANSWER,
+    CAL_FAIL_READ
+  };
+  static constexpr unsigned long SOC_CAL_STOP_POWER_MAX_MS = 10000;
+  static constexpr int16_t SOC_CAL_IDLE_CURRENT_DA = 10;  // 1 A
+  static constexpr unsigned long SOC_CAL_OPEN_TIMEOUT_MS = 30000;
+  static constexpr unsigned long SOC_CAL_SETTLE_MS = 5000;
+  static constexpr unsigned long SOC_CAL_WAIT_MS = 30000;
+  volatile bool soc_cal_requested = false;  // set by the button, taken by transmit_can()
+  volatile SocCalStep soc_cal_step = CAL_IDLE;
+  volatile SocCalFailure soc_cal_failure = CAL_FAIL_NONE;
+  uint8_t soc_cal_nrc = 0;      // negative response code behind CAL_FAIL_REFUSED / CAL_FAIL_READ
+  int32_t soc_cal_before = -1;  // raw SOC 0xDDC4 in 0.01 %, -1 = not read
+  int32_t soc_cal_after = -1;
+  unsigned long soc_cal_step_ms = 0;
+  bool soc_cal_answered = false;     // the SME answered the request of the current SOC_CAL slot
+  uint8_t soc_cal_resume_state = 0;  // CmdState where polling goes on after the SOC_CAL slot
+  bool soc_cal_holds_contactors_open() { return soc_cal_step >= CAL_OPENING && soc_cal_step <= CAL_READ_AFTER; }
+  bool soc_cal_wants_uds() {
+    return soc_cal_step == CAL_READ_BEFORE || soc_cal_step == CAL_WRITE || soc_cal_step == CAL_READ_AFTER;
+  }
+  void soc_cal_set_step(SocCalStep step);
+  void soc_cal_fail(SocCalFailure failure);
+  void run_soc_calibration(unsigned long currentMillis);
+  void handle_soc_cal_answer();
+
 #endif  // SMALL_FLASH_DEVICE
   enum BalancingState { NONE, REQUESTED, STARTING, EXECUTING };
   BalancingState UserRequestBalancing = NONE;
@@ -319,6 +371,7 @@ class BmwI3Battery : public CanBattery {
     READ_DTC_WAIT,
     CONTACTOR_RELEASE,
     SYM_INFO,
+    SOC_CAL,  // a SOC calibration request takes one slot, then polling goes on where it was
     OFF
   };
 
@@ -518,6 +571,16 @@ class BmwI3Battery : public CanBattery {
                                                           .DLC = 5,
                                                           .ID = 0x6F1,
                                                           .data = {0x07, 0x03, 0x22, 0xDD, 0x61}};
+  static constexpr CAN_frame BMW_6F1_SOC_RECAL = {.FD = false,
+                                                  .ext_ID = false,
+                                                  .DLC = 6,
+                                                  .ID = 0x6F1,
+                                                  .data = {0x07, 0x04, 0x2E, 0xDD, 0x78, 0x01}};
+  static constexpr CAN_frame BMW_6F1_SOC_RAW = {.FD = false,
+                                                .ext_ID = false,
+                                                .DLC = 5,
+                                                .ID = 0x6F1,
+                                                .data = {0x07, 0x03, 0x22, 0xDD, 0xC4}};
   static constexpr CAN_frame BMW_6F1_CLEAR_DTC = {.FD = false,
                                                   .ext_ID = false,
                                                   .DLC = 6,

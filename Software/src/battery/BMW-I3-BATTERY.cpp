@@ -520,6 +520,151 @@ void BmwI3Battery::handle_sym_response() {
   r.read_ms = millis();
 }
 
+void BmwI3Battery::soc_cal_set_step(SocCalStep step) {
+  soc_cal_step = step;
+  soc_cal_step_ms = millis();
+}
+
+void BmwI3Battery::soc_cal_fail(SocCalFailure failure) {
+  soc_cal_failure = failure;
+  soc_cal_set_step(CAL_FAILED);
+}
+
+// Timed steps of the SOC calibration. The UDS steps are sent from the 640 ms polling slot.
+void BmwI3Battery::run_soc_calibration(unsigned long currentMillis) {
+  if (soc_cal_requested) {
+    soc_cal_requested = false;
+    if (!soc_calibration_running()) {
+      soc_cal_failure = CAL_FAIL_NONE;
+      soc_cal_nrc = 0;
+      soc_cal_before = -1;
+      soc_cal_after = -1;
+      if (UserRequestBalancing != NONE) {
+        soc_cal_fail(CAL_FAIL_BALANCING);
+      } else {
+        soc_cal_set_step(CAL_STOP_POWER);
+      }
+    }
+  }
+  const unsigned long elapsed = currentMillis - soc_cal_step_ms;
+  switch (soc_cal_step) {
+    case CAL_STOP_POWER:
+      if ((battery_current > -SOC_CAL_IDLE_CURRENT_DA && battery_current < SOC_CAL_IDLE_CURRENT_DA) ||
+          elapsed >= SOC_CAL_STOP_POWER_MAX_MS) {
+        soc_cal_set_step(CAL_OPENING);
+      }
+      break;
+    case CAL_OPENING:
+      if (battery_status_disconnecting_switch == 0) {
+        soc_cal_set_step(CAL_SETTLE);
+      } else if (elapsed >= SOC_CAL_OPEN_TIMEOUT_MS) {
+        soc_cal_fail(CAL_FAIL_NOT_OPEN);
+      }
+      break;
+    case CAL_SETTLE:
+      if (elapsed >= SOC_CAL_SETTLE_MS) {
+        soc_cal_set_step(CAL_READ_BEFORE);
+      }
+      break;
+    case CAL_WAIT:
+      if (elapsed >= SOC_CAL_WAIT_MS) {
+        soc_cal_set_step(CAL_READ_AFTER);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// The answer to the request of the SOC_CAL slot: 62 DD C4 <SOC 0.01 %> <plausibility>, or 6E DD 78
+void BmwI3Battery::handle_soc_cal_answer() {
+  soc_cal_answered = true;
+  if (uds_rx_length >= 3 && uds_rx[0] == 0x7F) {
+    soc_cal_nrc = uds_rx[2];
+    soc_cal_fail(soc_cal_step == CAL_WRITE ? CAL_FAIL_REFUSED : CAL_FAIL_READ);
+    return;
+  }
+  switch (soc_cal_step) {
+    case CAL_READ_BEFORE:
+    case CAL_READ_AFTER:
+      if (uds_rx_length >= 5 && uds_rx[0] == 0x62 && uds_rx[1] == 0xDD && uds_rx[2] == 0xC4) {
+        const int32_t soc = ((int32_t)uds_rx[3] << 8) | uds_rx[4];
+        if (soc_cal_step == CAL_READ_BEFORE) {
+          soc_cal_before = soc;
+          soc_cal_set_step(CAL_WRITE);
+        } else {
+          soc_cal_after = soc;
+          soc_cal_set_step(CAL_DONE);
+        }
+      } else {
+        soc_cal_fail(CAL_FAIL_READ);
+      }
+      break;
+    case CAL_WRITE:
+      if (uds_rx_length >= 3 && uds_rx[0] == 0x6E && uds_rx[1] == 0xDD && uds_rx[2] == 0x78) {
+        soc_cal_set_step(CAL_WAIT);
+      } else {
+        soc_cal_fail(CAL_FAIL_REFUSED);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+static String soc_cal_percent(int32_t soc) {
+  if (soc < 0) {
+    return "?";
+  }
+  const int32_t hundredths = soc % 100;
+  return String(soc / 100) + (hundredths < 10 ? ".0" : ".") + String(hundredths) + " %";
+}
+
+static String soc_cal_hex(uint8_t value) {
+  return String(value < 0x10 ? "0" : "") + String(value, HEX);
+}
+
+String BmwI3Battery::soc_calibration_text() {
+  switch (soc_cal_step) {
+    case CAL_IDLE:
+      return String();
+    case CAL_STOP_POWER:
+      return "running: stopping power";
+    case CAL_OPENING:
+      return "running: opening contactors";
+    case CAL_SETTLE:
+      return "running: waiting for the rest voltage";
+    case CAL_READ_BEFORE:
+      return "running: reading SOC";
+    case CAL_WRITE:
+      return "running: sending recalibration, SOC before " + soc_cal_percent(soc_cal_before);
+    case CAL_WAIT:
+      return "running: SME recalibrating, SOC before " + soc_cal_percent(soc_cal_before);
+    case CAL_READ_AFTER:
+      return "running: reading new SOC";
+    case CAL_DONE:
+      return "done: " + soc_cal_percent(soc_cal_before) + " &rarr; " + soc_cal_percent(soc_cal_after);
+    default:
+      break;
+  }
+  switch (soc_cal_failure) {
+    case CAL_FAIL_BALANCING:
+      return "failed: balancing is active";
+    case CAL_FAIL_NOT_OPEN:
+      return "failed: contactors did not open";
+    case CAL_FAIL_REFUSED:
+      return soc_cal_nrc ? "failed: SME refused (7F 2E " + soc_cal_hex(soc_cal_nrc) + ")"
+                         : String("failed: unexpected answer from the SME");
+    case CAL_FAIL_NO_ANSWER:
+      return "failed: no answer from the SME";
+    case CAL_FAIL_READ:
+      return soc_cal_nrc ? "failed: SOC read refused (7F 22 " + soc_cal_hex(soc_cal_nrc) + ")"
+                         : String("failed: unexpected SOC answer");
+    default:
+      return "failed";
+  }
+}
+
 #endif  // SMALL_FLASH_DEVICE
 
 void BmwI3Battery::end_balancing() {
@@ -886,6 +1031,12 @@ void BmwI3Battery::update_values() {  //This function maps all the values fetche
 
     datalayer_battery->status.max_charge_power_W = 0;
   }
+#ifndef SMALL_FLASH_DEVICE
+  if (soc_calibration_running()) {  // no current while the contactors open for the SOC calibration
+    datalayer_battery->status.max_discharge_power_W = 0;
+    datalayer_battery->status.max_charge_power_W = 0;
+  }
+#endif                                                                          // SMALL_FLASH_DEVICE
   datalayer_battery->status.temperature_min_dC = battery_temperature_min * 10;  // Add a decimal
 
   datalayer_battery->status.temperature_max_dC = battery_temperature_max * 10;  // Add a decimal
@@ -1103,6 +1254,12 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
         }
         break;
       }
+      if (cmdState == SOC_CAL) {
+        if (collect_uds_answer(rx_frame)) {
+          handle_soc_cal_answer();
+        }
+        break;
+      }
 #endif
       if ((cmdState == CELL_VOLTAGE_CELLNO || cmdState == CELL_VOLTAGE_CELLNO_LAST) && (rx_frame.data.u8[0] == 0xF4)) {
         if (rx_frame.DLC == 6) {
@@ -1188,8 +1345,12 @@ const char* BmwI3Battery::get_contactor_watchdog_string() {
 // pulse the wakeup pin low while sending an open command on CAN, then wakeup high and resume
 // the close command. This power-cycle resets the battery's precharge error latch.
 void BmwI3Battery::monitor_contactor_engagement(unsigned long currentMillis) {
-  // Contactors are intentionally open during balancing - disarm the watchdog.
-  if (UserRequestBalancing != NONE) {
+  // Contactors are intentionally open during balancing and SOC calibration - disarm the watchdog.
+  bool intentionally_open = UserRequestBalancing != NONE;
+#ifndef SMALL_FLASH_DEVICE
+  intentionally_open = intentionally_open || soc_cal_holds_contactors_open();
+#endif
+  if (intentionally_open) {
     cw_state = CW_MONITOR;
     cw_close_request_start = 0;
     cw_recovery_attempts = 0;
@@ -1355,6 +1516,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         BMW_10B.data.u8[1] = 0x00;  // Open contactors - balancing shutdown sequence
       } else if (contactor_recovery_force_open) {
         BMW_10B.data.u8[1] = 0x00;  // Open contactors - watchdog recovery pulse (precharge reset)
+#ifndef SMALL_FLASH_DEVICE
+      } else if (soc_cal_holds_contactors_open()) {
+        BMW_10B.data.u8[1] = 0x00;  // Open contactors - SOC calibration
+#endif
       } else if (datalayer.system.status.system_status == FAULT) {
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open - fault condition
       } else if (startup_counter_contactor < 160) {
@@ -1522,9 +1687,26 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
 #ifndef SMALL_FLASH_DEVICE
       // A DTC read goes ahead of the normal polling, unless an SME answer is still coming
       if (UserRequestDTCread && cmdState != OFF && cmdState != CLEAR_DTC && cmdState != READ_DTC_WAIT &&
-          cmdState != SYM_INFO && !uds_answer_pending(currentMillis)) {
+          cmdState != SYM_INFO && cmdState != SOC_CAL && !uds_answer_pending(currentMillis)) {
         cmdState = READ_DTC;
         UserRequestDTCread = false;
+      }
+      run_soc_calibration(currentMillis);
+      // A SOC calibration request takes one slot, or until its answer when the SME said it is coming,
+      // then polling goes on where it was
+      if (cmdState == SOC_CAL && !uds_answer_pending(currentMillis)) {
+        if (!soc_cal_answered) {
+          soc_cal_fail(CAL_FAIL_NO_ANSWER);
+        }
+        cmdState = (CmdState)soc_cal_resume_state;
+      }
+      if (soc_cal_wants_uds() && cmdState != OFF && cmdState != CLEAR_DTC && cmdState != READ_DTC_WAIT &&
+          cmdState != CONTACTOR_RELEASE && cmdState != SYM_INFO && cmdState != SOC_CAL &&
+          !uds_answer_pending(currentMillis)) {
+        soc_cal_resume_state = cmdState;
+        soc_cal_answered = false;
+        start_uds_request(soc_cal_step == CAL_WRITE ? &BMW_6F1_SOC_RECAL : &BMW_6F1_SOC_RAW);
+        cmdState = SOC_CAL;
       }
 #endif
 
@@ -1638,6 +1820,8 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         case CLEAR_DTC:
           transmit_can_frame(&BMW_6F1_CLEAR_DTC);
           cmdState = SOC;  //jump back to normal polling
+          break;
+        case SOC_CAL:  // this slot is the SOC calibration request's
           break;
         case OFF:
           break;

@@ -46,6 +46,13 @@ std::vector<BatteryCommand> battery_commands = {
     {"endBalancing", "Stop Balancing Mode", "end offline balancing?",
      [](Battery* b) { return b && b->supports_balancing() && b->is_balancing_active(); },
      [](Battery* b) { b->end_balancing(); }},
+#ifndef SMALL_FLASH_DEVICE
+    {"socCalibration", "SOC Calibration",
+     "recalibrate the SOC? Power is set to 0 W and the contactors are opened. The battery then sets its SOC from "
+     "the cell rest voltage. It takes about a minute, then the contactors may close again.",
+     [](Battery* b) { return b && b->supports_soc_recalibration(); }, [](Battery* b) { b->start_soc_recalibration(); },
+     true},
+#endif  // SMALL_FLASH_DEVICE
     {"startBalancingRequest", "Start Balancing", "request the BMS to start cell balancing?",
      [](Battery* b) { return b && b->supports_balancing_request(); }, [](Battery* b) { b->initiate_balancing(); }},
     {"stopBalancingRequest", "Stop Balancing", "request the BMS to stop cell balancing?",
