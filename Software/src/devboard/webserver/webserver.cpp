@@ -2002,13 +2002,7 @@ static bool render_live(CheckedHtml& content) {
 #else
     const bool charger_in_use = false;  // Chargers are left out of the small flash devices
 #endif  // SMALL_FLASH_DEVICE
-#ifdef HW_UNIFIED_S3
-    const PsuSignals& psu = psu_signals();
-    const bool psu_monitored = psu.has_ac_ok || psu.has_bat_low;
-#else
-    const bool psu_monitored = false;  // The power supply alarm inputs are Unified firmware ports
-#endif  // HW_UNIFIED_S3
-    if (inverter || battery || charger_in_use || user_selected_shunt_type != ShuntType::None || psu_monitored) {
+    if (inverter || battery || charger_in_use || user_selected_shunt_type != ShuntType::None) {
       // Start a new block with a specific background color
       content += "<div style='background-color: #333; padding: 10px; margin-bottom: 10px; border-radius: 50px'>";
 
@@ -2046,21 +2040,6 @@ static bool render_live(CheckedHtml& content) {
 #endif  // SMALL_FLASH_DEVICE
         content += "</h4>";
       }
-
-#ifdef HW_UNIFIED_S3
-      if (psu_monitored) {
-        // Whichever of the two alarm inputs the board config enables
-        content += "<h4 style='color: white;'>Power supply: ";
-        if (psu.has_bat_low) {
-          content += psu.bat_low ? "<span style='color: red;'>Battery Low</span>" : "Battery OK";
-        }
-        if (psu.has_ac_ok) {
-          content += psu.has_bat_low ? ", " : "";
-          content += psu.ac_ok ? "on AC" : "<span style='color: red;'>on Battery</span>";
-        }
-        content += "</h4>";
-      }
-#endif  // HW_UNIFIED_S3
 
 #ifndef SMALL_FLASH_DEVICE
       if (charger) {
@@ -2239,6 +2218,23 @@ static bool render_live(CheckedHtml& content) {
         content += "</h4>";
       }
     }
+
+#ifdef HW_UNIFIED_S3
+    // Whichever of the two alarm inputs the board config enables, colored like the contactor state
+    const PsuSignals& psu = psu_signals();
+    if (psu.has_ac_ok || psu.has_bat_low) {
+      content += "<h4>Power supply: ";
+      if (psu.has_bat_low) {
+        content += psu.bat_low ? "Battery <span style='color: red;'>Low</span>"
+                               : "Battery <span style='color: green;'>OK</span>";
+      }
+      if (psu.has_ac_ok) {
+        content += psu.has_bat_low ? ", on " : "on ";
+        content += psu.ac_ok ? "<span style='color: green;'>AC</span>" : "<span style='color: red;'>Battery</span>";
+      }
+      content += "</h4>";
+    }
+#endif  // HW_UNIFIED_S3
 
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
