@@ -327,6 +327,7 @@ void NissanLeafBattery::
         break;
     }
   } else {  //battery_Failsafe_Status == 0
+    clear_event(EVENT_BATTERY_CAUTION, battery_index);
     clear_event(EVENT_BATTERY_DISCHG_STOP_REQ, battery_index);
     clear_event(EVENT_BATTERY_CHG_STOP_REQ, battery_index);
     clear_event(EVENT_BATTERY_CHG_DISCHG_STOP_REQ, battery_index);
