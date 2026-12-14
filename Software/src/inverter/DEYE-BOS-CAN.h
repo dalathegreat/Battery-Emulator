@@ -77,9 +77,11 @@ class DeyeBOSInverter : public CanInverterProtocol {
   CAN_frame PYLON_5270 = ext(0x5270);
   CAN_frame PYLON_5280 = ext(0x5280);  // voltage measurement points, set in update_values()
   CAN_frame PYLON_5290 = ext(0x5290);
-  CAN_frame PYLON_52A0 = ext(0x52A0, 0x00, 0x00, 0x88, 0x13);                  // byte 1 set in update_values()
-  CAN_frame PYLON_52B0 = ext(0x52B0, '2', '5', '0', '5', '0', '1', '0', '1');  // Serial bytes 0..7
-  CAN_frame PYLON_52C0 = ext(0x52C0, '0', '0', '0', '0', '0', '0', '0', '1');  // Serial bytes 8..15
+  CAN_frame PYLON_52A0 = ext(0x52A0, 0x00, 0x00, 0x88, 0x13);  // byte 1 set in update_values()
+  CAN_frame PYLON_52B0 =
+      ext(0x52B0, '0', '0', '0', '0', '0', '0', '0', '0');  // Serial bytes 0..7 (randomized in setup())
+  CAN_frame PYLON_52C0 =
+      ext(0x52C0, '0', '0', '0', '0', '0', '0', '0', '0');                 // Serial bytes 8..15 (randomized in setup())
   CAN_frame PYLON_52D0 = ext(0x52D0, 0x02, 0x50, 0x04, 0x00, 0x00, 0x06);  // byte 7 rolling counter in transmit_can()
   CAN_frame PYLON_52E0 = ext(0x52E0, 0x02, 0x05, 0x01);
   CAN_frame PYLON_52F0 = ext(0x52F0);  // relay state bits (0x0D = K- + Chg + Dis closed), set in update_values()
