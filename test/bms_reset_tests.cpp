@@ -203,6 +203,26 @@ static void teardown_periodic_reset_test() {
 }
 
 // The reset should follow the user configured interval rather than a hardcoded 24h.
+TEST(BmsResetTests, AbortedBmsResetResumesChargeAndDischarge) {
+  set_millis64(1000000);
+  remote_bms_reset = true;
+  contactor_control_enabled = false;
+  datalayer.battery_settings.user_set_bms_reset_duration_ms = 30000;
+  datalayer.battery.status.current_dA = -50;
+
+  start_bms_reset();
+  handle_BMSpower();
+  ASSERT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_WAITING_FOR_PAUSE);
+  ASSERT_TRUE(emulator_pause_request_ON);
+
+  set_millis64(1000000 + 10000);
+  handle_BMSpower();
+
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_EQ(get_event_pointer(EVENT_PERIODIC_BMS_RESET_FAILURE)->occurences, 1);
+  EXPECT_FALSE(emulator_pause_request_ON);
+}
+
 TEST(BmsResetTests, PeriodicBmsResetInterval) {
   setup_periodic_reset_test(48);
 
