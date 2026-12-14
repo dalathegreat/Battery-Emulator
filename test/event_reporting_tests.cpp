@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/devboard/utils/types.h"
 
@@ -33,4 +35,22 @@ TEST_F(EventReportingTest, LevelOfAnEventIsTheOneAfterTheOffgridDowngrade) {
   user_selected_inverter_offgrid = true;
   EXPECT_EQ(get_event_level(EVENT_CAN_INVERTER_MISSING), EVENT_LEVEL_WARNING);
   EXPECT_STREQ(get_event_level_string(EVENT_CAN_INVERTER_MISSING), "WARNING");
+}
+
+static std::string message(EVENTS_ENUM_TYPE event) {
+  return std::string(get_event_message_string(event).c_str());
+}
+
+TEST_F(EventReportingTest, OpenContactorMessageFollowsWhatOpenedThem) {
+  set_event(EVENT_ERROR_OPEN_CONTACTOR, 1);
+  EXPECT_EQ(message(EVENT_ERROR_OPEN_CONTACTOR).find("Equipment stop:"), 0u);
+  set_event(EVENT_ERROR_OPEN_CONTACTOR, 0);
+  EXPECT_EQ(message(EVENT_ERROR_OPEN_CONTACTOR).find("Too much time spent in error state."), 0u);
+}
+
+TEST_F(EventReportingTest, RecoveryEndMessageTellsAnAbortFromTheTimeLimit) {
+  set_event(EVENT_RECOVERY_END, 255);
+  EXPECT_EQ(message(EVENT_RECOVERY_END).find("Emergency charge recovery aborted"), 0u);
+  set_event(EVENT_RECOVERY_END, 0);
+  EXPECT_EQ(message(EVENT_RECOVERY_END).find("Emergency charge recovery max time reached."), 0u);
 }
