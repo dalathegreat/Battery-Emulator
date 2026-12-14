@@ -1007,8 +1007,8 @@ void BmwI3Battery::monitor_contactor_engagement(unsigned long currentMillis) {
         cw_close_request_start = currentMillis ? currentMillis : 1;
       } else if (currentMillis - cw_close_request_start >= CONTACTOR_ENGAGE_TIMEOUT_MS) {
         // Timed out waiting for engage - start the recovery pulse.
-        set_event(EVENT_CONTACTOR_WATCHDOG_ACTIVE, cw_recovery_attempts, battery_index);
         cw_recovery_attempts++;
+        set_event(EVENT_CONTACTOR_WATCHDOG_ACTIVE, cw_recovery_attempts, battery_index);
         cw_state = CW_RECOVERY_OPEN_LOW;
         cw_recovery_phase_start = currentMillis;
         contactor_recovery_force_open = true;
