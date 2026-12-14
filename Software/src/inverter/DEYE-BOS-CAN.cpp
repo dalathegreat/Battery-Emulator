@@ -1,4 +1,5 @@
 #include "DEYE-BOS-CAN.h"
+#include <Arduino.h>
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
 #include "../inverter/INVERTERS.h"
@@ -304,5 +305,18 @@ void DeyeBOSInverter::send_challenge_response(const CAN_frame& challenge, uint32
 }
 
 bool DeyeBOSInverter::setup() {
+  //Randomize the serial number based on the devices MAC address.
+  //The serial numbers are numbers between 0 to 9
+  uint64_t mac64 = ESP.getEfuseMac();
+  // "2505" prefix + 12 decimal digits derived from the MAC
+  char serial[17];  // 16 digits + NUL
+  snprintf(serial, sizeof(serial), "2505%012llu", (unsigned long long)(mac64 % 1000000000000ULL));
+
+  // Bytes 0..7 -> 0x52B0, bytes 8..15 -> 0x52C0
+  for (int i = 0; i < 8; i++) {
+    PYLON_52B0.data.u8[i] = (uint8_t)serial[i];
+    PYLON_52C0.data.u8[i] = (uint8_t)serial[i + 8];
+  }
+
   return true;
 }
