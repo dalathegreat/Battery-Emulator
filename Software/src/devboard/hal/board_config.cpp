@@ -210,7 +210,7 @@ const RequiredPins kRequiredPins[] = {
     {"nativecan", {"tx", "rx"}},
     {"spi", {"sck", "mosi", "miso"}},
     {"mcp2515", {"cs", "int"}},
-    {"mcp2518fd", {"cs", "int"}},
+    {"mcp2518fd", {"cs"}},  // int may come from its spi port instead
     {"rs485", {"tx", "rx"}},
     {"e_stop", {"pin"}},
     {"longpress_reset", {"pin"}},
@@ -348,6 +348,7 @@ struct BusPort {
   bool spi = false;
   int controller = -1;  // spi only: 0 fspi, 1 hspi, or -1 for whichever is free
   gpio_num_t pins[3] = {GPIO_NUM_NC, GPIO_NUM_NC, GPIO_NUM_NC};  // sck, mosi, miso - or sda, scl
+  gpio_num_t intr = GPIO_NUM_NC;                                 // spi only: an INT line its MCP2518FDs share
   uint32_t hz = 0;                                               // i2c only: SCL clock for every device on the bus
   bool usable = true;
 };
@@ -420,9 +421,14 @@ bool lists_spi_lines(JsonObjectConst gpio, const char* clock, const char* out, c
 // is left. Then every device gets the lines of the bus port its "bus" names.
 // What may share a bus is up to the drivers: the CAN controllers' SPI driver
 // takes a bus's peripheral over entirely, so a bus with an MCP2515 or MCP2518FD
-// on it carries CAN controllers only, and the SD card, which goes through the
-// Arduino SPI class, needs a bus without them. The chip has two I2C
-// controllers, so two i2c ports at most.
+// on it carries CAN controllers only, up to kSpiBusMaxDevices of them, and the
+// SD card, which goes through the Arduino SPI class, needs a bus without them.
+// The chip has two I2C controllers, so two i2c ports at most.
+//
+// An spi port may give an int, an INT line the MCP2518FDs on the bus share,
+// each driving it open-drain. An MCP2518FD on such a bus takes it and leaves
+// its own out; on a bus without one, it gives its own. An MCP2515 always gives
+// its own: the shared line is for MCP2518FDs, which can drive it open-drain.
 void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vector<BusPort>& buses,
                    std::vector<BusUser>& users) {
   auto reject = [&](size_t row, const std::string& who, const std::string& text) {
@@ -465,6 +471,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       bus.sck = b.pins[0];
       bus.mosi = b.pins[1];
       bus.miso = b.pins[2];
+      bus.intr = b.intr;
       cfg.rows[b.row].pins += std::string(" (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
     } else if (!b.spi && ++i2c_ports > 2) {
       reject(b.row, b.name, "the ESP32-S3 has two I2C controllers, both taken by other i2c ports");
@@ -490,23 +497,47 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
 
   // The CAN controllers first, so the SD card can be kept off their buses.
   std::string can_on[2];
+  int can_count[2] = {0, 0};
+  bool int_taken[2] = {false, false};
   for (const BusUser& user : users) {
     if (user.kind != BusUser::Kind::Can) {
       continue;
     }
+    McpPorts& m = *user.can;
     const BusPort* b = find(user);
-    if (b == nullptr) {
-      reject(user.row, user.name, missing(user));
+    std::string text = b == nullptr ? missing(user) : "";
+    if (text.empty() && user.iface != comm_interface::CanAddonMcp2515) {
+      if (b->intr != GPIO_NUM_NC && m.intr != GPIO_NUM_NC) {
+        text = "int is given by its spi port " + b->name + "; leave it out here";
+      } else if (b->intr == GPIO_NUM_NC && m.intr == GPIO_NUM_NC) {
+        text = "int is required, here or on its spi port " + b->name;
+      }
+    }
+    if (text.empty() && can_count[b->controller] == kSpiBusMaxDevices) {
+      text = b->name + " already carries " + std::to_string(kSpiBusMaxDevices) + " CAN controllers, the most a bus can";
+    }
+    if (!text.empty()) {
+      reject(user.row, user.name, text);
       drop_interface(cfg, user.iface);
-      *user.can = McpPorts();
+      m = McpPorts();
       continue;
     }
-    McpPorts& m = *user.can;
+    if (m.intr == GPIO_NUM_NC) {
+      m.intr = b->intr;
+      int_taken[b->controller] = true;
+    }
     m.bus = b->controller == 0 ? FSPI : HSPI;
     m.sck = b->pins[0];
     m.sdi = b->pins[1];
     m.sdo = b->pins[2];
     can_on[b->controller] = user.name;
+    can_count[b->controller]++;
+  }
+  for (const BusPort& b : buses) {
+    if (b.spi && b.usable && b.intr != GPIO_NUM_NC && !int_taken[b.controller]) {
+      issues.push_back(
+          {ConfigIssueLevel::Warning, b.name, "int serves nothing: no enabled mcp2518fd on this bus takes it"});
+    }
   }
   for (const BusUser& user : users) {
     if (user.kind == BusUser::Kind::Can) {
@@ -813,6 +844,7 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         bus.pins[0] = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
         bus.pins[1] = v.take(name, "mosi", pin_of(gpio, "mosi"), PinRole::Bus);
         bus.pins[2] = v.take(name, "miso", pin_of(gpio, "miso"), PinRole::Input);
+        bus.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
         if (v.port_failed())
           return false;
         buses.push_back(bus);

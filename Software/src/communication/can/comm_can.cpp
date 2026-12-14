@@ -208,12 +208,39 @@ bool init_CAN() {
     cs2_pin = esp32hal->MCP2517_CS2();
     int2_pin = esp32hal->MCP2517_INT2();
 
+#ifdef HW_UNIFIED_S3
+    if (!reserve_spi_device("CANFD2", esp32hal->MCP2517_BUS2(), cs2_pin, int2_pin)) {
+      return false;
+    }
+#else
     if (!esp32hal->alloc_pins("CANFD2", cs2_pin, int2_pin)) {
       return false;
     }
+#endif
     gpio_set_level(cs2_pin, 1);
     gpio_set_direction(cs2_pin, GPIO_MODE_OUTPUT);
   }
+
+#ifdef HW_UNIFIED_S3
+  // An MCP2518FD that nothing uses is never started, so its INT pin keeps the
+  // push-pull output it wakes up with. On an INT line shared with the other
+  // one, that holds the line high against it, so the idle chip is reset and
+  // set to open-drain before the other one starts.
+  const bool fd_used = fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end();
+  const bool fd2_used = fdAddonIt_2 != can_receivers.end();
+  if (fd_used != fd2_used && esp32hal->MCP2517_INT() != GPIO_NUM_NC &&
+      esp32hal->MCP2517_INT() == esp32hal->MCP2517_INT2()) {
+    const uint8_t bus = fd_used ? esp32hal->MCP2517_BUS2() : esp32hal->MCP2517_BUS();
+    auto* idle = fd_used ? new MCP2518FD_Lite(spi_host_for_bus(bus), esp32hal->MCP2517_SCK2(), esp32hal->MCP2517_SDI2(),
+                                              esp32hal->MCP2517_SDO2(), esp32hal->MCP2517_CS2(), -1)
+                         : new MCP2518FD_Lite(spi_host_for_bus(bus), esp32hal->MCP2517_SCK(), esp32hal->MCP2517_SDI(),
+                                              esp32hal->MCP2517_SDO(), esp32hal->MCP2517_CS(), -1);
+    if (!reserve_spi_bus(bus) || !idle->releaseInt()) {
+      logging.println("Could not release the shared INT line of the idle CAN FD controller");
+    }
+    delete idle;
+  }
+#endif
 
   if (fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end()) {
 
@@ -223,16 +250,22 @@ bool init_CAN() {
     auto int_pin = esp32hal->MCP2517_INT();
 
 #ifdef HW_UNIFIED_S3
-    if (!reserve_spi_bus(esp32hal->MCP2517_BUS())) {
+    if (!reserve_spi_device("CANFD", esp32hal->MCP2517_BUS(), cs_pin, int_pin)) {
       return false;
     }
-#endif
+#else
     if (!esp32hal->alloc_pins("CANFD", cs_pin, int_pin)) {
       return false;
     }
+#endif
 
     canfd = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(),
                                esp32hal->MCP2517_SDI(), esp32hal->MCP2517_SDO(), cs_pin, int_pin);
+#ifdef HW_UNIFIED_S3
+    if (int_pin == spi_bus_shared_int(esp32hal->MCP2517_BUS())) {
+      canfd->shareInt();
+    }
+#endif
 
     logging.println("CAN FD add-on (ESP32+MCP2517) selected");
 
@@ -272,6 +305,11 @@ bool init_CAN() {
 
     canfd_2 =
         new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin);
+#ifdef HW_UNIFIED_S3
+    if (int_pin == spi_bus_shared_int(esp32hal->MCP2517_BUS2())) {
+      canfd_2->shareInt();
+    }
+#endif
 
     logging.println("CAN FD add-on 2 (ESP32+MCP2517) selected");
 

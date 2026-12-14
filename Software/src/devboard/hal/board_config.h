@@ -61,6 +61,10 @@ struct ConfigIssue {
   std::string text;
 };
 
+// The most CAN controllers one SPI bus carries: as many as their driver,
+// AsyncSpiBus, serves (ASYNC_SPI_BUS_MAX_DEVICES).
+constexpr int kSpiBusMaxDevices = 4;
+
 // An SPI bus from an spi port: the lines every device on it shares.
 struct SpiBus {
   bool enabled = false;
@@ -68,6 +72,7 @@ struct SpiBus {
   gpio_num_t sck = GPIO_NUM_NC;
   gpio_num_t mosi = GPIO_NUM_NC;
   gpio_num_t miso = GPIO_NUM_NC;
+  gpio_num_t intr = GPIO_NUM_NC;  // an INT line its MCP2518FDs share, if its spi port gives one
 };
 
 // One SPI CAN controller as described by the file.

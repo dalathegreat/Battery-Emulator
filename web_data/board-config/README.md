@@ -86,7 +86,7 @@ which the firmware matches on, and an `enabled` flag.
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
-| `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
+| `spi` | `sck`, `mosi`, `miso`, `int` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
 | `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
@@ -190,6 +190,24 @@ pins - `cs`, `int` and `rst` for the SPI devices, none for the I2C ones.
   "bus": "spi_can", "gpio": { "cs": 14, "int": 10 } }
 ```
 
+An `spi` port may also give an `int`: an interrupt line the `mcp2518fd` ports on the
+bus share, for boards short of pins. Each `mcp2518fd` there leaves its own `int` out
+and drives the shared line open-drain; one that gives its own is rejected, and so is one
+on a bus without an `int` that gives none. An `mcp2515` always gives its own: the shared
+line is for MCP2518FDs, which can drive it open-drain. An `mcp2518fd` on the line that
+nothing uses is reset at boot and set to open-drain too, so it does not hold the line
+against the one in use - which takes its port: keep the port of every MCP2518FD wired to
+the line enabled, used or not.
+
+```json
+{ "type": "spi", "id": "spi_can", "name": "SPI (CAN FD)", "enabled": true,
+  "gpio": { "sck": 12, "mosi": 11, "miso": 13, "int": 10 } },
+{ "type": "mcp2518fd", "name": "CAN FD Battery 1", "enabled": true, "interface": 1,
+  "bus": "spi_can", "gpio": { "cs": 14 } },
+{ "type": "mcp2518fd", "name": "CAN FD Battery 2", "enabled": true, "interface": 2,
+  "bus": "spi_can", "gpio": { "cs": 21 } }
+```
+
 An I2C device's `address` takes a number or a string such as `"0x3C"`, since JSON has
 no hex numbers. Without it the display is looked for at 0x3C, then 0x3D, as on the
 other boards, and the precharge DAC is taken to be at 0x61, unless its A0 pin moves it.
@@ -213,8 +231,9 @@ so no chip takes another's traffic for its own.
 
 What may share an SPI bus is up to the drivers. The CAN controllers' driver takes its
 bus over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN
-controllers only - one MCP2515 and both MCP2518FD interfaces at most. The SD card goes
-through the Arduino SPI class and needs a bus without them. Devices can only share a bus
+controllers only, up to four - the most the driver serves; the firmware has one MCP2515
+and two MCP2518FD interfaces. The SD card goes through the Arduino SPI class and needs a
+bus without them. Devices can only share a bus
 they are wired to: a bus port's pins are the bus, so a chip with its own SCK, MOSI and
 MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a bus
 port of its own.
@@ -232,7 +251,10 @@ the offending pin. Two severities:
 Setting `"strict": true` at the top level promotes every warning to an error.
 
 A port that leaves out a pin its type requires - one the schema lists as required - is
-rejected with an error such as `wup1 is required`.
+rejected with an error such as `wup1 is required`. Once every port is read, the `spi`
+ports are settled first, then the devices on them: an `mcp2518fd` on a bus with an
+`int` must leave its own out, one on a bus without needs its own, a bus takes four CAN
+controllers at most, and an `int` that no `mcp2518fd` takes gets a warning.
 
 ### ESP32-S3 pin rules
 

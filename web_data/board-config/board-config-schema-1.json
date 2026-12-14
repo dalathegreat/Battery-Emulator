@@ -725,7 +725,7 @@
     },
     "port_spi": {
       "title": "SPI bus",
-      "description": "The sck, mosi and miso lines of an SPI bus, shared by every mcp2515, mcp2518fd or sdcard port that names its id in bus. The ESP32-S3 has two SPI controllers, so two enabled spi ports at most.",
+      "description": "The sck, mosi and miso lines of an SPI bus, shared by every mcp2515, mcp2518fd or sdcard port that names its id in bus, and optionally an int line its mcp2518fd ports share. A bus carries up to four CAN controllers. The ESP32-S3 has two SPI controllers, so two enabled spi ports at most.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -770,6 +770,10 @@
               "$ref": "#/definitions/pin"
             },
             "miso": {
+              "$ref": "#/definitions/pin"
+            },
+            "int": {
+              "description": "Optional interrupt line shared by the mcp2518fd ports on this bus, which then leave out their own. Each controller drives it open-drain.",
               "$ref": "#/definitions/pin"
             }
           }
@@ -836,7 +840,7 @@
     },
     "port_mcp2518fd": {
       "title": "MCP2517/2518FD SPI CAN FD controller",
-      "description": "Sits on the spi port whose id it names in bus, which the other interface and an mcp2515 may share.",
+      "description": "Sits on the spi port whose id it names in bus, which the other interface and an mcp2515 may share. Its int comes from that spi port when the port gives one, and must then be left out here; otherwise it is required.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -891,14 +895,14 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "cs",
-            "int"
+            "cs"
           ],
           "properties": {
             "cs": {
               "$ref": "#/definitions/pin"
             },
             "int": {
+              "description": "Interrupt. Required unless the spi port named in bus gives an int, and left out when it does.",
               "$ref": "#/definitions/pin"
             }
           }
