@@ -27,7 +27,8 @@ TEST(PylonLvRs485Alive, OnlyAWholeRequestCountsAsTheInverter) {
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_DETECTED)->occurences, 0);
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_MISSING)->state, EVENT_STATE_ACTIVE);
 
-  Serial2.rx_buffer = "~200246630000FDA9\r";  // A whole request with a valid checksum
+  Serial2.rx_buffer =
+      "~20024642E00202FD33\r";  // A whole request with a valid checksum (a get analog value request from an independent Pylontech implementation, martiby/ess)
   pylon.receive();
   pylon.update_values();
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_DETECTED)->occurences, 1);
