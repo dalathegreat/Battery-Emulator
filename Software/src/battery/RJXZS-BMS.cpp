@@ -190,43 +190,26 @@ void RjxzsBms::handle_incoming_can_frame(CAN_frame rx_frame) {
         low_temperature_protection_setting_value = (rx_frame.data.u8[5] << 8) | rx_frame.data.u8[6];
         protecting_historical_logs = rx_frame.data.u8[7];
 
+        // Record kinds: 1 overcurrent, 2 over discharge, 3 overcharge, 4 over temperature, 5 battery string error,
+        // 6 damaged charging relay, 7 damaged discharge relay, 8 low voltage power outage, 9 voltage difference,
+        // 10 low temperature
         if ((protecting_historical_logs & 0x0F) > 0) {
-          set_event(EVENT_RJXZS_LOG, 0, battery_index);
+          set_event(EVENT_RJXZS_LOG, protecting_historical_logs, battery_index);
         } else {
           clear_event(EVENT_RJXZS_LOG, battery_index);
         }
 
-        if (protecting_historical_logs == 0x01) {
-          // Overcurrent protection
-          set_event(EVENT_DISCHARGE_LIMIT_EXCEEDED, 0, battery_index);  // could also be EVENT_CHARGE_LIMIT_EXCEEDED
-        } else if (protecting_historical_logs == 0x02) {
-          // over discharge protection
-          set_event(EVENT_BATTERY_UNDERVOLTAGE, 0, battery_index);
-        } else if (protecting_historical_logs == 0x03) {
-          // overcharge protection
-          set_event(EVENT_BATTERY_OVERVOLTAGE, 0, battery_index);
-        } else if (protecting_historical_logs == 0x04) {
-          // Over temperature protection
-          set_event(EVENT_BATTERY_OVERHEAT, 0, battery_index);
-        } else if (protecting_historical_logs == 0x05) {
-          // Battery string error protection
-          set_event(EVENT_BATTERY_CAUTION, 0, battery_index);
-        } else if (protecting_historical_logs == 0x06) {
-          // Damaged charging relay
-          set_event(EVENT_BATTERY_CHG_STOP_REQ, 0, battery_index);
-        } else if (protecting_historical_logs == 0x07) {
-          // Damaged discharge relay
-          set_event(EVENT_BATTERY_DISCHG_STOP_REQ, 0, battery_index);
-        } else if (protecting_historical_logs == 0x08) {
-          // Low voltage power outage protection
-          set_event(EVENT_12V_LOW, 0, battery_index);
-        } else if (protecting_historical_logs == 0x09) {
-          // Voltage difference protection
-          set_event(EVENT_VOLTAGE_DIFFERENCE_BAT2, differential_pressure_setting_value);
-        } else if (protecting_historical_logs == 0x0A) {
-          // Low temperature protection
-          set_event(EVENT_BATTERY_FROZEN, low_temperature_protection_setting_value, battery_index);
-        }
+        auto follow_record = [this](EVENTS_ENUM_TYPE event, bool record_held) {
+          if (record_held) {
+            set_event(event, 0, battery_index);
+          } else {
+            clear_event(event, battery_index);
+          }
+        };
+        follow_record(EVENT_BATTERY_CAUTION, protecting_historical_logs == 0x05);
+        follow_record(EVENT_BATTERY_CHG_STOP_REQ, protecting_historical_logs == 0x06);
+        follow_record(EVENT_BATTERY_DISCHG_STOP_REQ, protecting_historical_logs == 0x07);
+        follow_record(EVENT_12V_LOW, protecting_historical_logs == 0x08);
       } else if (mux == 0x54) {
         hall_sensor_type = (rx_frame.data.u8[1] << 8) | rx_frame.data.u8[2];
         fan_start_setting_value = (rx_frame.data.u8[3] << 8) | rx_frame.data.u8[4];
