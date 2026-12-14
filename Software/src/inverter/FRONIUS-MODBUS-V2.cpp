@@ -1,11 +1,11 @@
 #include "FRONIUS-MODBUS-V2.h"
-#include <esp_mac.h>         // esp_read_mac()
-#include <mbedtls/sha256.h>  // mbedtls_sha256()
-#include <cstdlib>           // std::abs()
-#include <cstring>           // memcpy()
+#include <esp_mac.h>  // esp_read_mac()
+#include <cstdlib>    // std::abs()
+#include <cstring>    // memcpy()
 #include "../battery/BATTERIES.h"
 #include "../datalayer/datalayer.h"
 #include "../devboard/safety/safety.h"
+#include "../devboard/utils/common_functions.h"
 #include "../devboard/utils/logging.h"
 #include "../devboard/utils/system_clock.h"
 #include "../devboard/utils/version.h"
@@ -84,7 +84,8 @@ void FroniusGenericStorageInverter::handle_static_data() {
   memcpy(hash_input, SERIAL_SALT, sizeof(SERIAL_SALT) - 1);
   esp_read_mac(hash_input + sizeof(SERIAL_SALT) - 1, ESP_MAC_WIFI_STA);
   uint8_t hash[32];
-  mbedtls_sha256(hash_input, sizeof(hash_input), hash, 0);
+  static_assert(sizeof(hash_input) <= 55, "sha256_short() hashes one 64-byte block");
+  sha256_short(hash_input, sizeof(hash_input), hash);
   char serial[15];
   snprintf(serial, sizeof(serial), "BE%02X%02X%02X%02X%02X%02X", hash[0], hash[1], hash[2], hash[3], hash[4], hash[5]);
 
