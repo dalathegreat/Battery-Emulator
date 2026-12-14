@@ -90,6 +90,7 @@ class Fiat500eBattery : public UdsCanBattery {
   static constexpr uint16_t ISOLATION_NOT_MEASURED = 4194;
   static constexpr uint16_t DID_CELLS_FIRST = 0xA100;  // A100..A108: 12 x u16 cell mV each (9 AFEs)
   static constexpr uint16_t DID_CELLS_LAST = 0xA108;
+  static constexpr uint16_t DID_CELL_TEMPERATURE_SENSORS = 0xA200;
   static constexpr uint16_t DID_CELL_SOC_FIRST = 0xB004;  // B004..B00C: 12 x u8 per-cell SOC each, 100/255 %
   static constexpr uint16_t DID_CELL_SOC_LAST = 0xB00C;
 
@@ -106,8 +107,13 @@ class Fiat500eBattery : public UdsCanBattery {
   uint16_t iso_min_kohm[2] = {0xFFFF, 0xFFFF};  // lowest total seen in each state
   bool balancing_cells_read = false;
   uint16_t nominal_capacity_dAh = 0;  // DID A029, 0 = not read yet
-  uint8_t number_of_cells = 0;        // 0 = pack not identified yet
-  uint16_t soh_permille = 0;          // DID A330, last non-zero entry, 0.1 %
+  uint8_t timer_unknown_1 = 0;        // DID A029 byte 0, 0.2 hours/LSB, unknown purpose
+  uint8_t timer_unknown_2 = 0;        // DID A029 byte 1, 0.2 hours/LSB, unknown purpose
+  uint16_t unknown_A61F = 0;          //Same value as A61F (Value × 255/100)
+  uint16_t unknown_A623 = 0;          //Same value as A623 (10000 / Value) × 255/100))
+  uint16_t minimum_cell_capacity_SOH_estimate_A624 = 0;
+  uint8_t number_of_cells = 0;  // 0 = pack not identified yet
+  uint16_t soh_permille = 0;    // DID A330, last non-zero entry, 0.1 %
   bool soh_read = false;
 
   // Broadcast values
