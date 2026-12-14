@@ -74,6 +74,9 @@ static void check_battery_temperatures(uint32_t currentMillis) {
                                             battery2 ? &datalayer.battery2 : nullptr,
                                             battery3 ? &datalayer.battery3 : nullptr};
 
+  // One overheat latch per pack, so one pack cooling down can never release another's
+  static bool overheated[3] = {false, false, false};
+
   if (currentMillis < INTERVAL_5_S) {
     // Skip the first 5 seconds after boot, when the batteries are still potentially reporting invalid readings
     return;
@@ -88,8 +91,14 @@ static void check_battery_temperatures(uint32_t currentMillis) {
     const int16_t min_dC = packs[i]->status.temperature_min_dC;
     const int16_t deviation_dC = (int16_t)labs((long)max_dC - (long)min_dC);
 
-    // Battery is overheated!
+    // Battery is overheated! Latched at the limit, released only once it has cooled to the recover
+    // temperature, so the contactors do not chatter around the limit. Not kept across a reboot.
     if (max_dC > BATTERY_MAXTEMPERATURE) {
+      overheated[i] = true;
+    } else if (max_dC <= BATTERY_MAXTEMPERATURE_RECOVER) {
+      overheated[i] = false;
+    }
+    if (overheated[i]) {
       set_event(EVENT_BATTERY_OVERHEAT, max_dC, number);
     } else {
       clear_event(EVENT_BATTERY_OVERHEAT, number);

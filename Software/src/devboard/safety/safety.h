@@ -5,7 +5,8 @@
 
 #define MAX_CAN_FAILURES 50
 #define BATTERY_MAX_TEMPERATURE_DEVIATION 150  // 150 = 15.0 °C
-#define BATTERY_MAXTEMPERATURE 500
+#define BATTERY_MAXTEMPERATURE 500             // 500 = 50.0 °C, overheat trips above this
+#define BATTERY_MAXTEMPERATURE_RECOVER 450     // 450 = 45.0 °C, overheat clears at or below this
 #define BATTERY_MINTEMPERATURE -250
 #define MAX_CHARGE_DISCHARGE_LIMIT_FAILURES 5
 // The charge current forced recovery allows, in deciAmpere. Applied by update_aggregate_limits()
