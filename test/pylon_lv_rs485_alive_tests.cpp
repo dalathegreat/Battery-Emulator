@@ -5,7 +5,7 @@
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/inverter/PYLON-LV-RS485.h"
 
-// Only a whole request counts as the inverter, not a fragment or line noise.
+// Only a whole request with a valid checksum counts as the inverter, not a fragment or line noise.
 TEST(PylonLvRs485Alive, OnlyAWholeRequestCountsAsTheInverter) {
   Serial2.rx_buffer.clear();
   Serial2.tx_buffer.clear();
@@ -21,7 +21,13 @@ TEST(PylonLvRs485Alive, OnlyAWholeRequestCountsAsTheInverter) {
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_DETECTED)->occurences, 0);
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_MISSING)->state, EVENT_STATE_ACTIVE);
 
-  Serial2.rx_buffer = "~200246630000FDA9\r";  // A whole request
+  Serial2.rx_buffer = "~200246630000FDA8\r";  // Whole length, but the checksum is wrong (line noise)
+  pylon.receive();
+  pylon.update_values();
+  EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_DETECTED)->occurences, 0);
+  EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_MISSING)->state, EVENT_STATE_ACTIVE);
+
+  Serial2.rx_buffer = "~200246630000FDA9\r";  // A whole request with a valid checksum
   pylon.receive();
   pylon.update_values();
   EXPECT_EQ(get_event_pointer(EVENT_MODBUS_INVERTER_DETECTED)->occurences, 1);
