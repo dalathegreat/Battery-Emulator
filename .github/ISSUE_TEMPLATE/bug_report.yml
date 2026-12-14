@@ -162,7 +162,7 @@ body:
         - SolaX Triple Power LFP over CAN
         - Solxpow over CAN
         - Sungrow SBRXXX over CAN
-        - VCU mode: Nissan LEAF battery
+        - VCU mode (Nissan LEAF battery)
         - Other
     validations:
       required: true
