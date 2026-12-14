@@ -223,13 +223,11 @@ void init_events(void) {
   events.entries[EVENT_SOH_LOW].level = EVENT_LEVEL_ERROR;
   set_battery_event_level(EVENT_HVIL_FAILURE, EVENT_LEVEL_ERROR);
   events.entries[EVENT_LOW_HEAP_MEMORY].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_PRECHARGE_FAILURE].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CONTACTOR_WATCHDOG_ACTIVE, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_CONTACTOR_WATCHDOG_FAILED, EVENT_LEVEL_WARNING);
   events.entries[EVENT_AUTOMATIC_PRECHARGE_FAILURE].level = EVENT_LEVEL_ERROR;
   set_battery_event_level(EVENT_INTERNAL_OPEN_FAULT, EVENT_LEVEL_ERROR);
   events.entries[EVENT_INVERTER_OPEN_CONTACTOR].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_INTERFACE_MISSING].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_MODBUS_INVERTER_MISSING].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_MODBUS_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_NO_ENABLE_DETECTED].level = EVENT_LEVEL_INFO;
@@ -249,10 +247,6 @@ void init_events(void) {
   events.entries[EVENT_DUMMY_WARNING].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_DUMMY_ERROR].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_PERSISTENT_SAVE_INFO].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_SERIAL_RX_WARNING].level = EVENT_LEVEL_WARNING;
-  events.entries[EVENT_SERIAL_RX_FAILURE].level = EVENT_LEVEL_ERROR;
-  events.entries[EVENT_SERIAL_TX_FAILURE].level = EVENT_LEVEL_ERROR;
-  events.entries[EVENT_SERIAL_TRANSMITTER_FAILURE].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_SMA_PAIRING].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_RECOVERY_START].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_RECOVERY_END].level = EVENT_LEVEL_WARNING;
@@ -275,7 +269,6 @@ void init_events(void) {
   set_battery_event_level(EVENT_RJXZS_LOG, EVENT_LEVEL_WARNING);
   events.entries[EVENT_PAUSE_BEGIN].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_PAUSE_END].level = EVENT_LEVEL_INFO;
-  set_battery_event_level(EVENT_PID_FAILED, EVENT_LEVEL_INFO);
   events.entries[EVENT_WIFI_CONNECT].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_WIFI_DISCONNECT].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_WIFI_AP_PASSWORD_DEFAULT].level = EVENT_LEVEL_INFO;
@@ -555,8 +548,6 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
              "Battery will be disabled!";
     case EVENT_LOW_HEAP_MEMORY:
       return "Memory almost full. Inform developers.";
-    case EVENT_PRECHARGE_FAILURE:
-      return "Battery failed to precharge. Check that capacitor is seated on high voltage output.";
     case EVENT_CONTACTOR_WATCHDOG_ACTIVE:
       return "Contactor watchdog: battery did not report engaged in time, running a recovery pulse "
              "(wakeup low/high) to clear the precharge error latch. Data: recovery attempt number.";
@@ -570,8 +561,6 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "High voltage cable removed while battery running. Opening contactors!";
     case EVENT_INVERTER_OPEN_CONTACTOR:
       return "Inverter side opened contactors. Normal operation.";
-    case EVENT_INTERFACE_MISSING:
-      return "Configuration trying to use CAN interface not baked into the software. Recompile software!";
     case EVENT_ERROR_OPEN_CONTACTOR:
       if (events.entries[event].data == 1) {
         return "Equipment stop: current did not stop within 7 seconds, contactors opened under load. Check that the "
@@ -610,14 +599,6 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "The dummy error event was set!";  // Don't change this event message!
     case EVENT_PERSISTENT_SAVE_INFO:
       return "Failed to open the stored user settings. Settings may not be read or saved!";
-    case EVENT_SERIAL_RX_WARNING:
-      return "Error in serial function: No data received for some time, see data for minutes";
-    case EVENT_SERIAL_RX_FAILURE:
-      return "Error in serial function: No data for a long time!";
-    case EVENT_SERIAL_TX_FAILURE:
-      return "Error in serial function: No ACK from receiver!";
-    case EVENT_SERIAL_TRANSMITTER_FAILURE:
-      return "Error in serial function: Some ERROR level fault in transmitter, received by receiver";
     case EVENT_SMA_PAIRING:
       return "SMA inverter trying to pair, contactors will close and open according to Enable line";
     case EVENT_OTA_UPDATE:
@@ -675,8 +656,6 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "The emulator is trying to pause the battery.";
     case EVENT_PAUSE_END:
       return "The emulator is attempting to resume battery operation from pause.";
-    case EVENT_PID_FAILED:
-      return "Failed to write PID request to battery";
     case EVENT_WIFI_CONNECT:
       return "Wi-Fi connected.";
     case EVENT_WIFI_DISCONNECT:
