@@ -146,9 +146,9 @@ void TeslaLegacyBattery::update_values() {
 
   //Check safeties
   if (battery_BMS_isolationResistance < 100) {  //TODO: Exact limit unknown. Working pack reports 165kOhm
-    set_event(EVENT_BATTERY_ISOLATION, battery_BMS_isolationResistance);
+    set_event(EVENT_BATTERY_ISOLATION, battery_BMS_isolationResistance, battery_index);
   } else {
-    clear_event(EVENT_BATTERY_ISOLATION);
+    clear_event(EVENT_BATTERY_ISOLATION, battery_index);
   }
 }
 
