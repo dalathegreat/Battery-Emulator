@@ -737,8 +737,8 @@ const char* get_event_level_string(EVENTS_ENUM_TYPE event) {
 }
 
 const char* get_event_level_string(EVENTS_LEVEL_TYPE event_level) {
-  // Return the event level but skip "EVENT_LEVEL_TYPE_" that should always be first
-  return EVENTS_LEVEL_TYPE_STRING[event_level] + 17;
+  // Return the event level but skip "EVENT_LEVEL_" that should always be first
+  return EVENTS_LEVEL_TYPE_STRING[event_level] + 12;
 }
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event) {
