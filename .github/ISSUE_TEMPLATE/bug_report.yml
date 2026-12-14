@@ -221,7 +221,7 @@ body:
         - label: ESPNow enabled
         - label: General logging via Webserver enabled
         - label: Rescale SOC enabled
-        - label: Manuall change voltage limits enabled
+        - label: Manual change voltage limits enabled
 
   - type: textarea
     id: configuration
