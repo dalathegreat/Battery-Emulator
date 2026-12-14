@@ -5,6 +5,7 @@
 #include "CanReceiver.h"
 #include "comm_can.h"
 #include "src/datalayer/datalayer.h"
+#include "src/devboard/hal/board_config.h"
 #include "src/devboard/hal/hal.h"
 #include "src/devboard/hal/pin_levels.h"
 #include "src/devboard/hal/spi_bus.h"
@@ -312,6 +313,9 @@ bool init_CAN() {
 #endif
 
     logging.println("CAN FD add-on 2 (ESP32+MCP2517) selected");
+#ifdef HW_UNIFIED_S3
+    canfd_2_clko_div = board_config.mcp2518fd[1].clkodiv & 0x03;
+#endif
 
     auto speed = fdAddonIt_2->second.speed;
     auto bitRate = (int)speed * 1000UL;
