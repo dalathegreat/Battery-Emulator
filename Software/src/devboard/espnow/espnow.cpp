@@ -642,7 +642,7 @@ static void send_event_frame(EVENTS_ENUM_TYPE handle, const EVENTS_STRUCT_TYPE* 
   put_u8_field(ESPNOW_KEY_EVENT_TOTAL, total);
   put_u16_field(ESPNOW_KEY_EVENT_ID, static_cast<uint16_t>(handle));
   put_str_field(ESPNOW_KEY_EVENT_NAME, get_event_enum_string(handle));
-  put_enum_field(ESPNOW_KEY_EVENT_SEVERITY, static_cast<uint8_t>(ev->level));
+  put_enum_field(ESPNOW_KEY_EVENT_SEVERITY, static_cast<uint8_t>(get_event_level(handle)));
   put_enum_field(ESPNOW_KEY_EVENT_STATE, static_cast<uint8_t>(ev->state));
   put_u8_field(ESPNOW_KEY_EVENT_COUNT, ev->occurences);
   put_i16_field(ESPNOW_KEY_EVENT_DATA_I16, ev->data);

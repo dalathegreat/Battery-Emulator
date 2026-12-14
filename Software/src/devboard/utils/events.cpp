@@ -749,6 +749,10 @@ EVENTS_LEVEL_TYPE get_event_level(void) {
   return events.level;
 }
 
+EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event) {
+  return effective_level(event);
+}
+
 EMULATOR_STATUS get_emulator_status() {
   switch (events.level) {
     case EVENT_LEVEL_DEBUG:

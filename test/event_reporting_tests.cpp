@@ -27,3 +27,10 @@ TEST_F(EventReportingTest, OccurrenceCountStopsAt255InsteadOfWrappingToZero) {
   }
   EXPECT_EQ(get_event_pointer(EVENT_TASK_OVERRUN)->occurences, 255);
 }
+
+TEST_F(EventReportingTest, LevelOfAnEventIsTheOneAfterTheOffgridDowngrade) {
+  EXPECT_EQ(get_event_level(EVENT_CAN_INVERTER_MISSING), EVENT_LEVEL_ERROR);
+  user_selected_inverter_offgrid = true;
+  EXPECT_EQ(get_event_level(EVENT_CAN_INVERTER_MISSING), EVENT_LEVEL_WARNING);
+  EXPECT_STREQ(get_event_level_string(EVENT_CAN_INVERTER_MISSING), "WARNING");
+}
