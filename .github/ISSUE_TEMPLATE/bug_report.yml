@@ -1,0 +1,139 @@
+
+name: Bug report
+description: Report a problem with Battery-Emulator
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please provide as much information as possible.
+        Search existing issues before submitting a new report.
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What should happen?
+      placeholder: Describe the expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What DID happen? Include serial logs if possible.
+      placeholder: Describe the actual behavior and attach logs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce the Problem
+      description: How can the problem be reproduced?
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Battery-Emulator Software Version
+      placeholder: "e.g. 13.8.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: battery
+    attributes:
+      label: Battery Used
+      options:
+        - Nissan LEAF
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: battery_other
+    attributes:
+      label: Other Battery
+      description: Specify the battery if you selected Other.
+
+  - type: dropdown
+    id: inverter
+    attributes:
+      label: Inverter Communication Protocol
+      options:
+        - BYD Modbus
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: inverter_other
+    attributes:
+      label: Other Inverter Protocol
+      description: Specify the protocol if you selected Other.
+
+  - type: input
+    id: components_other
+    attributes:
+      label: Other enabled components
+      description: Specify the extra components you use (Charger, Measurement etc.)
+
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Battery-Emulator Hardware
+      options:
+        - BECom
+        - Stark CMR
+        - LilyGo T-2CAN
+        - LilyGo T-2CAN FD
+        - LilyGo T-CAN485
+        - Waveshare ESP32-S3-RS485-CAN
+        - Waveshare ESP32-S3-CAN-2CH
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: hardware_other
+    attributes:
+      label: Other Battery-Emulator Hardware
+      description: Specify the hardware board if you selected Other.
+
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Battery-Emulator Firmware
+      options:
+        - Unified firmware image
+        - Hardware-specific, dedicated firmware image
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Additional Configuration
+      options:
+        - label: GPIO controlled contactors enabled
+        - label: MQTT enabled
+        - label: ESPNow enabled
+        - label: General logging via Webserver enabled
+        - label: Rescale SOC enabled
+        - label: Manuall change voltage limits enabled
+
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration and Screenshots
+      description: |
+        Attach screenshots of your configuration.
+        Include any additional relevant settings.
