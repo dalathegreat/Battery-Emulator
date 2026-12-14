@@ -299,6 +299,7 @@ TEST_F(MultiBatterySafetyTest, SohDifferenceBetweenPack2AndPack3IsReported) {
   run_cycle();
 
   EXPECT_EQ(state(EVENT_SOH_DIFFERENCE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_pointer(EVENT_SOH_DIFFERENCE)->data, 40) << "the largest difference, in %";
 }
 
 // A pack still holding the 9900 power-on default is left out, and the packs with a reading are
