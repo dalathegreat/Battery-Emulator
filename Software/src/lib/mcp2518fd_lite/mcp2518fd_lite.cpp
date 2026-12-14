@@ -21,6 +21,11 @@
 #define REG_CiTXQCON 0x050
 #define REG_OSC 0xE00
 #define REG_IOCON_24_31 0xE07
+#if ASYNC_SPI_BUS_SHARED_INT
+// IOCON bits 24-31: PM1 and PM0 keep GPIO1 and GPIO0 as GPIO pins, INTOD makes INT open-drain
+#define IOCON_24_31_PINS 0x03
+#define IOCON_24_31_INTOD 0x40
+#endif
 
 // FIFO registers (index 1..31)
 #define REG_CiFIFOCON(n) (0x05C + 12 * ((n) - 1))
@@ -192,7 +197,12 @@ bool MCP2518FD_Lite::configure(const MCP2518FD_Lite_Speed& speed, uint8_t clko_d
   }
 
   // Pin control (keep the default push/pull TXCAN and INT pins)
+#if ASYNC_SPI_BUS_SHARED_INT
+  // INT shared with other chips is driven open-drain instead
+  writeReg8(REG_IOCON_24_31, _int_shared ? IOCON_24_31_PINS | IOCON_24_31_INTOD : IOCON_24_31_PINS);
+#else
   writeReg8(REG_IOCON_24_31, 0x03);
+#endif
   // CiCON: PXEDIS | ISO CRC enabled
   writeReg8(REG_CiCON, 0x60);
 
@@ -312,6 +322,20 @@ void MCP2518FD_Lite::pause(bool paused) {
   _paused = paused;
   enableStepping();
 }
+
+#if ASYNC_SPI_BUS_SHARED_INT
+bool MCP2518FD_Lite::releaseInt() {
+  if (!joinBus()) {
+    return false;
+  }
+  bus->setClock(this, CONFIG_SPI_HZ);
+  if (!reset()) {
+    return false;
+  }
+  writeReg8(REG_IOCON_24_31, IOCON_24_31_PINS | IOCON_24_31_INTOD);
+  return readReg8(REG_IOCON_24_31) == (IOCON_24_31_PINS | IOCON_24_31_INTOD);
+}
+#endif
 
 // Check for SERRIF (system error) and CERRIF (CAN bus error) flags
 void MCP2518FD_Lite::checkErrors() {
@@ -597,6 +621,12 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
           // Work is pending, we'll go round again
           pending = true;
         }
+#if ASYNC_SPI_BUS_SHARED_INT
+        if (_int_shared && int_low && !_did_work && _no_work_count < 3) {
+          // Nothing here, so another chip on the shared line holds it low
+          bus->requestIntSharers(this);
+        }
+#endif
         return false;
       }
     }

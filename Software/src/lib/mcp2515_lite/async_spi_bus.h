@@ -25,6 +25,14 @@ const data without DRAM_ATTR, or switch jump tables).
 
 #define ASYNC_SPI_BUS_MAX_DEVICES 4
 
+// Lets devices on a bus share one INT line, each driving it open-drain (build
+// with -DASYNC_SPI_BUS_SHARED_INT=1). An edge on the line steps every device
+// on it, and a device that finds the line still low with nothing to do has the
+// others stepped, as one of them holds it and its edge may be long gone.
+#ifndef ASYNC_SPI_BUS_SHARED_INT
+#define ASYNC_SPI_BUS_SHARED_INT 0
+#endif
+
 // Certain hot functions get greater optimization than the default.
 #define ASYNC_SPI_BUS_HOT __attribute__((optimize("O2")))
 
@@ -89,6 +97,11 @@ class AsyncSpiBus {
   // Attach an interrupt handler for the device's INT pin (active-low).
   bool attachInt(AsyncSpiDevice* dev, int int_pin);
   void detachInt(AsyncSpiDevice* dev);
+
+#if ASYNC_SPI_BUS_SHARED_INT
+  // Request a step for the other devices on this bus with dev's INT pin.
+  void requestIntSharers(AsyncSpiDevice* dev);
+#endif
 
   // Request a step for `dev`.
   void requestStep(AsyncSpiDevice* dev);

@@ -177,8 +177,18 @@ void AsyncSpiBus::detachInt(AsyncSpiDevice* dev) {
   if (dev->int_pin < 0) {
     return;
   }
-  volatile uint32_t* pin_reg = (volatile uint32_t*)(GPIO_PIN0_REG + 4 * dev->int_pin);
-  *pin_reg = *pin_reg & ~(PIN_INT_TYPE_M | PIN_INT_ENA_M);
+#if ASYNC_SPI_BUS_SHARED_INT
+  // A shared line keeps its interrupt for the devices still on it
+  bool shared = false;
+  for (AsyncSpiDevice* d : s_int_devs) {
+    shared = shared || (d && d != dev && d->int_pin == dev->int_pin);
+  }
+  if (!shared)
+#endif
+  {
+    volatile uint32_t* pin_reg = (volatile uint32_t*)(GPIO_PIN0_REG + 4 * dev->int_pin);
+    *pin_reg = *pin_reg & ~(PIN_INT_TYPE_M | PIN_INT_ENA_M);
+  }
   portENTER_CRITICAL(&_mux);
   for (AsyncSpiDevice*& d : s_int_devs) {
     if (d == dev) {
@@ -203,6 +213,18 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::intIsr(void* arg) {
     }
   }
 }
+
+#if ASYNC_SPI_BUS_SHARED_INT
+// A device found its shared INT line still low with nothing to do, so another
+// device on the line holds it, whose edge may be long gone.
+void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::requestIntSharers(AsyncSpiDevice* dev) {
+  for (AsyncSpiDevice* d : s_int_devs) {
+    if (d && d != dev && d->bus == this && d->int_pin == dev->int_pin) {
+      requestStep(d);
+    }
+  }
+}
+#endif
 
 void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::applyClock(const AsyncSpiDevice* dev) {
   if (dev->clock_reg != _clock_reg) {
