@@ -1,4 +1,5 @@
 #include "safety.h"
+#include <algorithm>
 #include "../../battery/BATTERIES.h"
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
@@ -295,20 +296,19 @@ static void check_soh_difference(void) {
   const DATALAYER_BATTERY_TYPE* packs[3] = {&datalayer.battery, battery2 ? &datalayer.battery2 : nullptr,
                                             battery3 ? &datalayer.battery3 : nullptr};
   bool compared = false;
-  bool too_large = false;
+  int largest_difference_pptt = 0;
   for (uint8_t i = 0; i < 3; i++) {
     for (uint8_t j = i + 1; j < 3; j++) {
       if (!packs[i] || !packs[j] || packs[i]->status.soh_pptt == 9900 || packs[j]->status.soh_pptt == 9900) {
         continue;
       }
       compared = true;
-      if (std::abs(packs[i]->status.soh_pptt - packs[j]->status.soh_pptt) > MAX_SOH_DEVIATION_PPTT) {
-        too_large = true;
-      }
+      largest_difference_pptt =
+          std::max(largest_difference_pptt, std::abs(packs[i]->status.soh_pptt - packs[j]->status.soh_pptt));
     }
   }
-  if (too_large) {
-    set_event(EVENT_SOH_DIFFERENCE, (uint8_t)(MAX_SOH_DEVIATION_PPTT / 100));
+  if (largest_difference_pptt > MAX_SOH_DEVIATION_PPTT) {
+    set_event(EVENT_SOH_DIFFERENCE, largest_difference_pptt / 100);
   } else if (compared) {
     clear_event(EVENT_SOH_DIFFERENCE);
   }
