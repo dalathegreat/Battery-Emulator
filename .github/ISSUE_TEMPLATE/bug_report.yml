@@ -60,7 +60,67 @@ body:
     attributes:
       label: Battery Used
       options:
-        - Nissan LEAF
+        - No battery
+        - AKASOL
+        - BMW PHEV Battery
+        - BMW i3
+        - BMW iX and i4-7 platform
+        - BYD Atto 3/Seal/Dolphin
+        - BYD Battery-Box Premium
+        - CMFA platform, 27 kWh battery
+        - Cellpower BMS
+        - Chademo V2X mode
+        - Chargebyte CCS V2X
+        - Chevrolet Bolt EV/Opel Ampera-e
+        - DALY RS485
+        - DIY battery with Orion BMS (Victron setting)
+        - ENNOID BMS via VESC, DIY battery
+        - Fake battery for testing purposes
+        - Fiat 500e 2020+ 200/400km
+        - Fisker Ocean 106/113kWh battery
+        - Ford Mustang Mach-E battery
+        - FoxESS HV2600/ECS4100 OEM battery
+        - Geely Geometry C
+        - Growatt HV ARK battery (battery-facing CAN)
+        - Growatt LV (GBLI-series) battery via CAN, 500kbit/s
+        - Hyundai Ioniq Electric 28kWh
+        - I-Miev / C-Zero / Ion Triplet
+        - Jaguar I-PACE
+        - Kia 64kWh FD battery
+        - Kia/Hyundai 64/40kWh battery
+        - Kia/Hyundai EGMP platform
+        - Kia/Hyundai Hybrid
+        - MG 5 battery
+        - MG Gen1 (HS/ZS/MG5/MarvelR)
+        - Nissan LEAF battery
+        - Pylon /Dyness compatible battery
+        - RJXZS BMS, DIY battery
+        - Range Rover 13kWh PHEV battery (L494/L405)
+        - Relion LV via CAN
+        - Renault Kangoo
+        - Renault Twizy
+        - Renault Zoe Gen1 22/40kWh
+        - Renault Zoe Gen2 50kWh
+        - Rivian R1T large 135kWh battery
+        - SIMPBMS battery
+        - Samsung SDI LV Battery
+        - Santa Fe PHEV
+        - Sono Motors Sion 64kWh LFP
+        - Stellantis CMP Smart Car Battery
+        - Stellantis ECMP battery
+        - Stellantis ECMPv2 102S & STLA 96S
+        - Stellantis FCA Small Wide 4x4
+        - Stellantis Pro One 110kWh (E-Ducato/ProMaster/Proace)
+        - Tesla Model 3/Y
+        - Tesla Model S/X
+        - Tesla Model S/X 2012-2020
+        - Think City
+        - Thunderstruck BMS
+        - VW Group MEB platform via CAN-FD
+        - VW Group MQB Evo 2024+ via CAN-FD
+        - Volvo / Polestar 69/78kWh SPA battery
+        - Volvo PHEV battery
+        - Volvo/Zeekr/Geely SEA battery
         - Other
     validations:
       required: true
@@ -76,7 +136,33 @@ body:
     attributes:
       label: Inverter Communication Protocol
       options:
-        - BYD Modbus
+        - No inverter
+        - Afore battery over CAN
+        - BYD H over SMA CAN
+        - BYD HVS over SMA CAN
+        - BYD HVS over SMA-SBS CAN
+        - BYD HVS/HVM over CAN
+        - BYD HVS/HVM over Modbus
+        - BYD HVS/HVM via Kostal RS485
+        - Deye BOS protocol via CAN
+        - Ferroamp Pylon over CAN
+        - FoxESS EP over CAN
+        - FoxESS HV2600/ECS4100 over CAN
+        - GivEnergy LV battery via RS485
+        - Growatt HV over CAN
+        - Growatt LV (48V) over CAN
+        - Growatt WIT over CAN
+        - Pylontech HV over CAN
+        - Pylontech LV over CAN
+        - Pylontech LV over RS485
+        - SMA LV (48V) via CAN
+        - Schneider V2 SE BMS over CAN
+        - Sofar BMS (extended) via CAN
+        - Sol-Ark LV over CAN
+        - SolaX Triple Power LFP over CAN
+        - Solxpow over CAN
+        - Sungrow SBRXXX over CAN
+        - VCU mode: Nissan LEAF battery
         - Other
     validations:
       required: true
