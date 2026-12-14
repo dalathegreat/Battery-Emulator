@@ -48,7 +48,7 @@ class RangeRoverPhevBattery : public CanBattery {
   uint16_t VoltageExt = 370;            // Voltage of the HV Battery
   uint16_t VoltageBus = 0;              // Voltage on the high-voltage DC bus
   int32_t CurrentExt =
-      209715;  //Positive - discharge, Negative Charge (0 - 16777215) Scaling: 0.025 Offset: -209715.175 Units: Amps
+      209715;  //Positive - discharge, Negative Charge, inverted in update_values() (0 - 16777215) Scaling: 0.025 Offset: -209715.175 Units: Amps
   bool HVIsolationTestRunning = false;
   uint16_t VoltageOC =
       0;  //The instantaneous equivalent open-circuit voltage of the high voltage battery. This is used by the high-voltage inverter in power prediction and derating calculations.
