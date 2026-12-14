@@ -20,3 +20,10 @@ TEST_F(EventReportingTest, LevelNamesLeaveOutOnlyTheEventLevelPrefix) {
   EXPECT_STREQ(get_event_level_string(EVENT_LEVEL_UPDATE), "UPDATE");
   EXPECT_STREQ(get_event_level_string(EVENT_LEVEL_ERROR), "ERROR");
 }
+
+TEST_F(EventReportingTest, OccurrenceCountStopsAt255InsteadOfWrappingToZero) {
+  for (int i = 0; i < 300; i++) {
+    set_event(EVENT_TASK_OVERRUN, 0);
+  }
+  EXPECT_EQ(get_event_pointer(EVENT_TASK_OVERRUN)->occurences, 255);
+}

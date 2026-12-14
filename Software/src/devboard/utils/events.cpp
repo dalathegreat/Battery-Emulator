@@ -826,7 +826,9 @@ static void set_event_internal(EVENTS_ENUM_TYPE event, int16_t data, bool latche
   }
 
   // We should set the event, update event info
-  events.entries[event].occurences++;
+  if (events.entries[event].occurences < UINT8_MAX) {
+    events.entries[event].occurences++;
+  }
   events.entries[event].timestamp = millis64();
   // Check if the event is latching
   events.entries[event].state = latched ? EVENT_STATE_ACTIVE_LATCHED : EVENT_STATE_ACTIVE;
