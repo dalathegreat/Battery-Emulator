@@ -179,9 +179,6 @@
   XX(EVENT_KWH_PLAUSIBILITY_ERROR)           \
   XX(EVENT_KWH_PLAUSIBILITY_ERROR_BAT2)      \
   XX(EVENT_KWH_PLAUSIBILITY_ERROR_BAT3)      \
-  XX(EVENT_PID_FAILED)                       \
-  XX(EVENT_PID_FAILED_BAT2)                  \
-  XX(EVENT_PID_FAILED_BAT3)                  \
   XX(EVENT_RJXZS_LOG)                        \
   XX(EVENT_RJXZS_LOG_BAT2)                   \
   XX(EVENT_RJXZS_LOG_BAT3)                   \
@@ -223,9 +220,7 @@
   XX(EVENT_SOH_DIFFERENCE)                   \
   XX(EVENT_SOH_LOW)                          \
   XX(EVENT_LOW_HEAP_MEMORY)                  \
-  XX(EVENT_PRECHARGE_FAILURE)                \
   XX(EVENT_INVERTER_OPEN_CONTACTOR)          \
-  XX(EVENT_INTERFACE_MISSING)                \
   XX(EVENT_MODBUS_INVERTER_MISSING)          \
   XX(EVENT_MODBUS_INVERTER_DETECTED)         \
   XX(EVENT_NO_ENABLE_DETECTED)               \
@@ -240,10 +235,6 @@
   XX(EVENT_DUMMY_WARNING)                    \
   XX(EVENT_DUMMY_ERROR)                      \
   XX(EVENT_PERSISTENT_SAVE_INFO)             \
-  XX(EVENT_SERIAL_RX_WARNING)                \
-  XX(EVENT_SERIAL_RX_FAILURE)                \
-  XX(EVENT_SERIAL_TX_FAILURE)                \
-  XX(EVENT_SERIAL_TRANSMITTER_FAILURE)       \
   XX(EVENT_SMA_PAIRING)                      \
   XX(EVENT_TASK_OVERRUN)                     \
   XX(EVENT_RECOVERY_START)                   \
