@@ -330,7 +330,8 @@ static void run_contactors() {
 
     //handle contactor control SHUTDOWN_REQUESTED. Logged on entry only: the fault counter keeps
     //counting while latched, so this condition stays true on every following pass
-    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED)) {
+    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED) &&
+        (get_event_pointer(EVENT_EQUIPMENT_STOP)->state != EVENT_STATE_ACTIVE)) {
       dbg_contactors("OPEN (fault, latched)");
       contactorStatus = SHUTDOWN_REQUESTED;
     }

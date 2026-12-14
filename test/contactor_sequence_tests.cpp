@@ -531,6 +531,50 @@ TEST_F(ContactorSequenceTest, ShutdownLatchRaisesTheOpenContactorEvent) {
   EXPECT_TRUE(entry->state == EVENT_STATE_ACTIVE || entry->state == EVENT_STATE_ACTIVE_LATCHED);
 }
 
+TEST_F(ContactorSequenceTest, EquipmentStopDoesNotLatchShutdown) {
+  init_events();
+  contactorStatus = COMPLETED;
+  emulator_pause_status = PAUSED;
+  datalayer.system.info.equipment_stop_active = true;
+  set_event(EVENT_EQUIPMENT_STOP, 1);
+  ASSERT_EQ(datalayer.system.status.system_status, FAULT);
+
+  unsigned long tick = kBootMs;
+  for (unsigned long i = 0; i <= kFaultTicksBeforeShutdown + 100; ++i) {
+    tick_at(tick++);
+  }
+  EXPECT_EQ(contactorStatus, DISCONNECTED);
+
+  datalayer.system.info.equipment_stop_active = false;
+  clear_event(EVENT_EQUIPMENT_STOP);
+  ASSERT_EQ(datalayer.system.status.system_status, ACTIVE);
+  tick_at(tick++);
+
+  EXPECT_EQ(contactorStatus, PRECHARGE);
+}
+
+TEST_F(ContactorSequenceTest, FaultOutlastingAnEquipmentStopLatchesShutdownOnRelease) {
+  init_events();
+  contactorStatus = COMPLETED;
+  emulator_pause_status = PAUSED;
+  datalayer.system.info.equipment_stop_active = true;
+  set_event(EVENT_EQUIPMENT_STOP, 1);
+  set_event(EVENT_BATTERY_OVERHEAT, 0, 1);
+
+  unsigned long tick = kBootMs;
+  for (unsigned long i = 0; i <= kFaultTicksBeforeShutdown + 100; ++i) {
+    tick_at(tick++);
+  }
+  EXPECT_EQ(contactorStatus, DISCONNECTED);
+
+  datalayer.system.info.equipment_stop_active = false;
+  clear_event(EVENT_EQUIPMENT_STOP);
+  ASSERT_EQ(datalayer.system.status.system_status, FAULT);
+  tick_at(tick++);
+
+  EXPECT_EQ(contactorStatus, SHUTDOWN_REQUESTED);
+}
+
 // --- Disabled control ------------------------------------------------------
 
 // With contactor control off the firmware drives no contactors at all; the
