@@ -1,8 +1,2 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Discord
-    url: https://www.patreon.com/dala
-    about: Get direct support and hang out with us! Join via Patreon
-  - name: Wiki
-    url: https://dalathegreat.github.io/Battery-Emulator-Wiki/
-    about: Highly recommended to **read before asking questions**!
+
