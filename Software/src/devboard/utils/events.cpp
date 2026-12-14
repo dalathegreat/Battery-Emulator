@@ -272,7 +272,7 @@ void init_events(void) {
   events.entries[EVENT_RESET_EFUSE].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_RESET_PWR_GLITCH].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_RESET_CPU_LOCKUP].level = EVENT_LEVEL_WARNING;
-  set_battery_event_level(EVENT_RJXZS_LOG, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_RJXZS_LOG, EVENT_LEVEL_WARNING);
   events.entries[EVENT_PAUSE_BEGIN].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_PAUSE_END].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_PID_FAILED, EVENT_LEVEL_INFO);
