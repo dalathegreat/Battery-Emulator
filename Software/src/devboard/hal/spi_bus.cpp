@@ -39,8 +39,9 @@ gpio_num_t spi_bus_shared_int(uint8_t bus) {
 }
 
 void park_spi_chip_selects() {
-  const gpio_num_t selects[] = {board_config.mcp2515.cs, board_config.mcp2518fd[0].cs, board_config.mcp2518fd[1].cs,
-                                board_config.sd_cs};
+  const gpio_num_t selects[] = {board_config.mcp2515.cs,      board_config.mcp2518fd[0].cs,
+                                board_config.mcp2518fd[1].cs, board_config.mcp2518fd[2].cs,
+                                board_config.mcp2518fd[3].cs, board_config.sd_cs};
   for (gpio_num_t pin : selects) {
     if (pin != GPIO_NUM_NC) {
       gpio_set_level(pin, 1);

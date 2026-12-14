@@ -257,6 +257,10 @@ void canReplayTask(void* param) {
 
         currentFrame.FD = (datalayer.system.info.can_replay_interface == CANFD_NATIVE) ||
                           (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518) ||
+#ifdef HW_UNIFIED_S3
+                          (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_3) ||
+                          (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_4) ||
+#endif
                           (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_2);
         currentFrame.ext_ID = (currentFrame.ID > 0x7F0);
 
@@ -759,7 +763,11 @@ void init_webserver() {
           };
           auto isCan = [](uint32_t interface) {
             return interface >= (uint32_t)comm_interface::CanNative &&
+#ifdef HW_UNIFIED_S3
+                   interface <= (uint32_t)comm_interface::CanFdAddonMcp2518_4;
+#else
                    interface <= (uint32_t)comm_interface::CanFdAddonMcp2518_2;
+#endif
           };
 
           auto batteryType =

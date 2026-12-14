@@ -874,8 +874,8 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
 
       } else if (strcmp(type, "mcp2518fd") == 0) {
         int index = (port["interface"] | 1) - 1;
-        if (index < 0 || index > 1) {
-          issues.push_back({ConfigIssueLevel::Error, name, "interface must be 1 or 2"});
+        if (index < 0 || index >= kMcp2518fdInterfaces) {
+          issues.push_back({ConfigIssueLevel::Error, name, "interface must be 1, 2, 3 or 4"});
           return false;
         }
         McpPorts m;
@@ -896,9 +896,12 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
         cfg.mcp2518fd[index] = m;
         BusUser user{BusUser::Kind::Can, cfg.rows.size() - 1, name, port["bus"] | ""};
         user.can = &cfg.mcp2518fd[index];
-        user.iface = index == 0 ? comm_interface::CanFdAddonMcp2518 : comm_interface::CanFdAddonMcp2518_2;
+        static const comm_interface kFdInterfaces[kMcp2518fdInterfaces] = {
+            comm_interface::CanFdAddonMcp2518, comm_interface::CanFdAddonMcp2518_2, comm_interface::CanFdAddonMcp2518_3,
+            comm_interface::CanFdAddonMcp2518_4};
+        user.iface = kFdInterfaces[index];
         bus_users.push_back(user);
-        add_interface(index == 0 ? comm_interface::CanFdAddonMcp2518 : comm_interface::CanFdAddonMcp2518_2, name, type);
+        add_interface(kFdInterfaces[index], name, type);
 
       } else if (strcmp(type, "rs485") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);
@@ -1066,6 +1069,8 @@ bool interface_for_description(const char* description, comm_interface& out) {
       {CAN_ADDON_MCP2515, comm_interface::CanAddonMcp2515},
       {CANFD_ADDON_MCP2518, comm_interface::CanFdAddonMcp2518},
       {CANFD_ADDON_MCP2518_2, comm_interface::CanFdAddonMcp2518_2},
+      {CANFD_ADDON_MCP2518_3, comm_interface::CanFdAddonMcp2518_3},
+      {CANFD_ADDON_MCP2518_4, comm_interface::CanFdAddonMcp2518_4},
   };
   for (const auto& port : can_ports) {
     if (strcmp(description, getCANInterfaceName(port.can)) == 0) {

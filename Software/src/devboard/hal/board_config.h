@@ -65,6 +65,10 @@ struct ConfigIssue {
 // AsyncSpiBus, serves (ASYNC_SPI_BUS_MAX_DEVICES).
 constexpr int kSpiBusMaxDevices = 4;
 
+// MCP2518FD interfaces, the "interface" of an mcp2518fd port: CANFD_ADDON_MCP2518
+// to CANFD_ADDON_MCP2518_4.
+constexpr int kMcp2518fdInterfaces = 4;
+
 // An SPI bus from an spi port: the lines every device on it shares.
 struct SpiBus {
   bool enabled = false;
@@ -158,12 +162,12 @@ struct BoardConfig {
   gpio_num_t can_rx = GPIO_NUM_NC;
   gpio_num_t can_se = GPIO_NUM_NC;
 
-  // SPI CAN controllers: one MCP2515 and two MCP2518FD interfaces
+  // SPI CAN controllers: one MCP2515 and four MCP2518FD interfaces
   // SPI buses by controller, [0] fspi and [1] hspi, and the CAN controllers on
   // them. A controller's sck, sdi and sdo are its bus's lines.
   SpiBus spi_buses[2];
   McpPorts mcp2515;
-  McpPorts mcp2518fd[2];
+  McpPorts mcp2518fd[kMcp2518fdInterfaces];
 
   // RS485
   gpio_num_t rs485_tx = GPIO_NUM_NC;

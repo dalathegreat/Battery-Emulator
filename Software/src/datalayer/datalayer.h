@@ -425,6 +425,13 @@ struct DATALAYER_SYSTEM_INFO_TYPE {
   bool can_2518_2_send_fail = false;
   /** bool, MCP2518 CANFD 2nd interface experienced repeated tx/rx errors flag */
   bool can_2518_2_bus_error = false;
+#ifdef HW_UNIFIED_S3
+  /** The same for the 3rd and 4th MCP2518FD */
+  bool can_2518_3_send_fail = false;
+  bool can_2518_3_bus_error = false;
+  bool can_2518_4_send_fail = false;
+  bool can_2518_4_bus_error = false;
+#endif
   /** bool, determines if detailed performance measurement should be shown on webserver */
   bool performance_measurement_active = false;
   bool equipment_stop_active = false;  //Has user enabled equipment stop?

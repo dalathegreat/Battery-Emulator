@@ -27,6 +27,11 @@ enum class comm_interface {
   CanAddonMcp2515 = 5,
   CanFdAddonMcp2518 = 6,
   CanFdAddonMcp2518_2 = 7,
+#ifdef HW_UNIFIED_S3
+  // The 3rd and 4th MCP2518FD, which only a board configuration can give
+  CanFdAddonMcp2518_3 = 8,
+  CanFdAddonMcp2518_4 = 9,
+#endif
   Highest
 };
 
@@ -94,8 +99,18 @@ enum CAN_Interface {
   // 2nd add-on CAN-FD MCP2518 sharing bus with above
   CANFD_ADDON_MCP2518_2 = 4,
 
+#ifdef HW_UNIFIED_S3
+  // 3rd and 4th add-on CAN-FD MCP2518, which only a board configuration can
+  // give. Nothing stores these numbers, so NO_CAN_INTERFACE can follow them.
+  CANFD_ADDON_MCP2518_3 = 5,
+  CANFD_ADDON_MCP2518_4 = 6,
+
+  // No CAN interface
+  NO_CAN_INTERFACE = 7
+#else
   // No CAN interface
   NO_CAN_INTERFACE = 5
+#endif
 };
 
 extern const char* getCANInterfaceName(CAN_Interface interface);

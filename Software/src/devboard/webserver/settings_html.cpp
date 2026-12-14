@@ -1412,6 +1412,13 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   return String();
 }
 
+// The comm_interface values the settings script treats as CAN interfaces
+#ifdef HW_UNIFIED_S3
+#define SETTINGS_JS_IS_CAN "v >= 3 && v <= 9; //comm_interface::CanNative .. CanFdAddonMcp2518_4"
+#else
+#define SETTINGS_JS_IS_CAN "v >= 3 && v <= 7; //comm_interface::CanNative .. CanFdAddonMcp2518_2"
+#endif
+
 const char* getCANInterfaceName(CAN_Interface interface) {
   switch (interface) {
     case CAN_NATIVE:
@@ -1424,6 +1431,12 @@ const char* getCANInterfaceName(CAN_Interface interface) {
       return "Add-on CAN-FD via GPIO MCP2518";
     case CANFD_ADDON_MCP2518_2:
       return "Add-on CAN-FD #2 via GPIO MCP2518";
+#ifdef HW_UNIFIED_S3
+    case CANFD_ADDON_MCP2518_3:
+      return "Add-on CAN-FD #3 via GPIO MCP2518";
+    case CANFD_ADDON_MCP2518_4:
+      return "Add-on CAN-FD #4 via GPIO MCP2518";
+#endif
     default:
       return "UNKNOWN";
   }
@@ -2201,7 +2214,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
       const wrap = el && el.closest(cls);
       return !!wrap && getComputedStyle(wrap).display !== 'none';
     };
-    const isCan = (v) => v >= 3 && v <= 7; //comm_interface::CanNative .. CanFdAddonMcp2518_2
+    const isCan = (v) => )rawliteral" SETTINGS_JS_IS_CAN R"rawliteral(
     const batt = document.querySelector('select[name="BATTCOMM"]');
     const dbl = document.querySelector('input[name="DBLBTR"]');
     const tri = document.querySelector('input[name="TRIBTR"]');

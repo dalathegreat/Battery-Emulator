@@ -840,7 +840,7 @@
     },
     "port_mcp2518fd": {
       "title": "MCP2517/2518FD SPI CAN FD controller",
-      "description": "Sits on the spi port whose id it names in bus, which the other interface and an mcp2515 may share. Its int comes from that spi port when the port gives one, and must then be left out here; otherwise it is required.",
+      "description": "Sits on the spi port whose id it names in bus, which the other interfaces and an mcp2515 may share. Its int comes from that spi port when the port gives one, and must then be left out here; otherwise it is required.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -864,11 +864,13 @@
           "$ref": "#/definitions/notes"
         },
         "interface": {
-          "description": "Which of the firmware's two CAN FD interfaces this controller is. The battery, inverter and charger interface settings store the interface, not the port, so they stay with the controller when ports are reordered or disabled.",
+          "description": "Which of the firmware's four CAN FD interfaces this controller is. The battery, inverter and charger interface settings store the interface, not the port, so they stay with the controller when ports are reordered or disabled.",
           "type": "integer",
           "enum": [
             1,
-            2
+            2,
+            3,
+            4
           ],
           "default": 1
         },

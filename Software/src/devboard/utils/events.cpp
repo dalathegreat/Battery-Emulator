@@ -166,6 +166,12 @@ void init_events(void) {
   events.entries[EVENT_CANMCP2515_BUS_ERROR].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_CANFD_BUS_ERROR].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_CANFD_2_BUS_ERROR].level = EVENT_LEVEL_WARNING;
+#ifdef HW_UNIFIED_S3
+  events.entries[EVENT_CANFD_3_BUFFER_FULL].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_CANFD_3_BUS_ERROR].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_CANFD_4_BUFFER_FULL].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_CANFD_4_BUS_ERROR].level = EVENT_LEVEL_WARNING;
+#endif
   /* Use set_battery_event_level() when all battery variants have the same severity.
      Use events.entries[] directly when the severity differs between battery 1/2/3,
      or when the event has no per-battery variants. */
@@ -432,6 +438,10 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_CANMCP2515_BUFFER_FULL:
     case EVENT_CANFD_BUFFER_FULL:
     case EVENT_CANFD_2_BUFFER_FULL:
+#ifdef HW_UNIFIED_S3
+    case EVENT_CANFD_3_BUFFER_FULL:
+    case EVENT_CANFD_4_BUFFER_FULL:
+#endif
       return "CAN failed to send. Buffer full or no one on the bus to ACK the message!";
     case EVENT_TASK_OVERRUN:
       return "Task took too long to complete. CPU load might be too high. Info message, no action required.";
@@ -443,6 +453,10 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_CANMCP2515_BUS_ERROR:
     case EVENT_CANFD_BUS_ERROR:
     case EVENT_CANFD_2_BUS_ERROR:
+#ifdef HW_UNIFIED_S3
+    case EVENT_CANFD_3_BUS_ERROR:
+    case EVENT_CANFD_4_BUS_ERROR:
+#endif
       return "Multiple CAN TX/RX errors. Check wiring!";
     case EVENT_CAN_BATTERY_DETECTED:
       return "Successfully communicating with battery. Battery detected!";
@@ -784,6 +798,12 @@ static bool is_can_error_of_interface(EVENTS_ENUM_TYPE event, CAN_Interface inte
       return event == EVENT_CANMCP2515_BUFFER_FULL || event == EVENT_CANMCP2515_BUS_ERROR;
     case CANFD_ADDON_MCP2518_2:
       return event == EVENT_CANFD_2_BUFFER_FULL || event == EVENT_CANFD_2_BUS_ERROR;
+#ifdef HW_UNIFIED_S3
+    case CANFD_ADDON_MCP2518_3:
+      return event == EVENT_CANFD_3_BUFFER_FULL || event == EVENT_CANFD_3_BUS_ERROR;
+    case CANFD_ADDON_MCP2518_4:
+      return event == EVENT_CANFD_4_BUFFER_FULL || event == EVENT_CANFD_4_BUS_ERROR;
+#endif
     default:
       return false;
   }

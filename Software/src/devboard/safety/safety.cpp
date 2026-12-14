@@ -390,6 +390,32 @@ void update_machineryprotection(uint32_t currentMillis) {
   } else {
     clear_event(EVENT_CANFD_2_BUS_ERROR);
   }
+#ifdef HW_UNIFIED_S3
+  if (datalayer.system.info.can_2518_3_send_fail) {
+    set_event(EVENT_CANFD_3_BUFFER_FULL, 0);
+    datalayer.system.info.can_2518_3_send_fail = false;
+  } else {
+    clear_event(EVENT_CANFD_3_BUFFER_FULL);
+  }
+  if (datalayer.system.info.can_2518_3_bus_error) {
+    set_event(EVENT_CANFD_3_BUS_ERROR, 0);
+    datalayer.system.info.can_2518_3_bus_error = false;
+  } else {
+    clear_event(EVENT_CANFD_3_BUS_ERROR);
+  }
+  if (datalayer.system.info.can_2518_4_send_fail) {
+    set_event(EVENT_CANFD_4_BUFFER_FULL, 0);
+    datalayer.system.info.can_2518_4_send_fail = false;
+  } else {
+    clear_event(EVENT_CANFD_4_BUFFER_FULL);
+  }
+  if (datalayer.system.info.can_2518_4_bus_error) {
+    set_event(EVENT_CANFD_4_BUS_ERROR, 0);
+    datalayer.system.info.can_2518_4_bus_error = false;
+  } else {
+    clear_event(EVENT_CANFD_4_BUS_ERROR);
+  }
+#endif
 
   // Start checking that the battery is within reason. Incase we see any funny business, raise an event!
   // Don't check any battery issues if battery is not configured

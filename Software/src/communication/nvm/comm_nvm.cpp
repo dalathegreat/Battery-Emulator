@@ -225,6 +225,12 @@ void init_stored_settings() {
         return CAN_Interface::CANFD_ADDON_MCP2518;
       case comm_interface::CanFdAddonMcp2518_2:
         return CAN_Interface::CANFD_ADDON_MCP2518_2;
+#ifdef HW_UNIFIED_S3
+      case comm_interface::CanFdAddonMcp2518_3:
+        return CAN_Interface::CANFD_ADDON_MCP2518_3;
+      case comm_interface::CanFdAddonMcp2518_4:
+        return CAN_Interface::CANFD_ADDON_MCP2518_4;
+#endif
       case comm_interface::RS485:
       case comm_interface::Modbus:
       case comm_interface::Highest:

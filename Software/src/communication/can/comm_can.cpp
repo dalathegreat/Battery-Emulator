@@ -46,6 +46,9 @@ static void print_can_frame(CAN_frame frame, CAN_Interface interface, frameDirec
 static uint32_t init_native_can(CAN_Speed speed, gpio_num_t tx_pin, gpio_num_t rx_pin);
 static bool begin_canfd();
 static bool begin_canfd_2();
+#ifdef HW_UNIFIED_S3
+static void receive_frame_canfd_extra(int i);
+#endif
 
 void register_can_receiver(CanReceiver* receiver, CAN_Interface interface, CAN_Speed speed) {
   can_receivers.insert({interface, {receiver, speed}});
@@ -65,6 +68,13 @@ static uint8_t canfd_clko_div = 3;
 static MCP2518FD_Lite* canfd_2 = nullptr;
 static MCP2518FD_Lite_Speed settings2517_2;
 static uint8_t canfd_2_clko_div = 3;
+#ifdef HW_UNIFIED_S3
+// The 3rd and 4th MCP2518FD, which only a board configuration gives: the
+// mcp2518fd ports with interface 3 and 4.
+static const CAN_Interface kCanFdExtra[2] = {CANFD_ADDON_MCP2518_3, CANFD_ADDON_MCP2518_4};
+static MCP2518FD_Lite* canfd_extra[2] = {nullptr, nullptr};
+static MCP2518FD_Lite_Speed settings2517_extra[2];
+#endif
 
 // The HAL names buses the Arduino way
 static spi_host_device_t spi_host_for_bus(uint8_t arduino_bus) {
@@ -224,22 +234,27 @@ bool init_CAN() {
 
 #ifdef HW_UNIFIED_S3
   // An MCP2518FD that nothing uses is never started, so its INT pin keeps the
-  // push-pull output it wakes up with. On an INT line shared with the other
-  // one, that holds the line high against it, so the idle chip is reset and
-  // set to open-drain before the other one starts.
-  const bool fd_used = fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end();
-  const bool fd2_used = fdAddonIt_2 != can_receivers.end();
-  if (fd_used != fd2_used && esp32hal->MCP2517_INT() != GPIO_NUM_NC &&
-      esp32hal->MCP2517_INT() == esp32hal->MCP2517_INT2()) {
-    const uint8_t bus = fd_used ? esp32hal->MCP2517_BUS2() : esp32hal->MCP2517_BUS();
-    auto* idle = fd_used ? new MCP2518FD_Lite(spi_host_for_bus(bus), esp32hal->MCP2517_SCK2(), esp32hal->MCP2517_SDI2(),
-                                              esp32hal->MCP2517_SDO2(), esp32hal->MCP2517_CS2(), -1)
-                         : new MCP2518FD_Lite(spi_host_for_bus(bus), esp32hal->MCP2517_SCK(), esp32hal->MCP2517_SDI(),
-                                              esp32hal->MCP2517_SDO(), esp32hal->MCP2517_CS(), -1);
-    if (!reserve_spi_bus(bus) || !idle->releaseInt()) {
-      logging.println("Could not release the shared INT line of the idle CAN FD controller");
+  // push-pull output it wakes up with. On an INT line shared with ones in use,
+  // that holds the line high against them, so such a chip is reset and set to
+  // open-drain before the others start.
+  const bool fd_used[kMcp2518fdInterfaces] = {fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end(),
+                                              fdAddonIt_2 != can_receivers.end(),
+                                              can_receivers.find(CANFD_ADDON_MCP2518_3) != can_receivers.end(),
+                                              can_receivers.find(CANFD_ADDON_MCP2518_4) != can_receivers.end()};
+  for (int i = 0; i < kMcp2518fdInterfaces; i++) {
+    const McpPorts& idle = board_config.mcp2518fd[i];
+    bool line_in_use = false;
+    for (int j = 0; j < kMcp2518fdInterfaces; j++) {
+      line_in_use = line_in_use || (fd_used[j] && board_config.mcp2518fd[j].intr == idle.intr);
     }
-    delete idle;
+    if (fd_used[i] || !line_in_use || idle.intr == GPIO_NUM_NC || idle.intr != spi_bus_shared_int(idle.bus)) {
+      continue;
+    }
+    auto* chip = new MCP2518FD_Lite(spi_host_for_bus(idle.bus), idle.sck, idle.sdi, idle.sdo, idle.cs, -1);
+    if (!reserve_spi_bus(idle.bus) || !chip->releaseInt()) {
+      logging.printf("Could not release the shared INT line of idle CAN FD controller %d\n", i + 1);
+    }
+    delete chip;
   }
 #endif
 
@@ -326,6 +341,34 @@ bool init_CAN() {
       return false;
     }
   }
+
+#ifdef HW_UNIFIED_S3
+  for (int i = 0; i < 2; i++) {
+    auto it = can_receivers.find(kCanFdExtra[i]);
+    if (it == can_receivers.end()) {
+      continue;
+    }
+    const McpPorts& port = board_config.mcp2518fd[2 + i];
+    if (!reserve_spi_device(i == 0 ? "CANFD3" : "CANFD4", port.bus, port.cs, port.intr)) {
+      return false;
+    }
+    auto* chip = new MCP2518FD_Lite(spi_host_for_bus(port.bus), port.sck, port.sdi, port.sdo, port.cs, port.intr);
+    if (port.intr == spi_bus_shared_int(port.bus)) {
+      chip->shareInt();
+    }
+    logging.printf("CAN FD add-on %d (ESP32+MCP2517) selected\n", 3 + i);
+
+    auto bitRate = (int)it->second.speed * 1000UL;
+    settings2517_extra[i] = {bitRate, bitRate * 4, port.freq};
+    if (!chip->begin(settings2517_extra[i], port.clkodiv & 0x03)) {
+      logging.printf("CAN-FD %d init failed\n", 3 + i);
+      set_event(EVENT_CANMCP2518FD_INIT_FAILURE, 1);
+      // This will leak, but we have failed and won't try to reinit.
+      return false;
+    }
+    canfd_extra[i] = chip;
+  }
+#endif
 
   return true;
 }
@@ -415,6 +458,18 @@ void transmit_can_frame_to_interface(const CAN_frame* tx_frame, CAN_Interface in
         datalayer.system.info.can_2518_2_send_fail = true;
       }
     } break;
+#ifdef HW_UNIFIED_S3
+    case CANFD_ADDON_MCP2518_3:
+    case CANFD_ADDON_MCP2518_4: {
+      const int i = interface == CANFD_ADDON_MCP2518_3 ? 0 : 1;
+      MCP2518FD_Lite_Frame MCP2518Frame;
+      copy_can_frame_to_mcp2518fd_lite_frame(*tx_frame, MCP2518Frame);
+
+      if (canfd_extra[i] == nullptr || !canfd_extra[i]->sendFrame(MCP2518Frame)) {
+        (i == 0 ? datalayer.system.info.can_2518_3_send_fail : datalayer.system.info.can_2518_4_send_fail) = true;
+      }
+    } break;
+#endif
     default:
       // Invalid interface sent with function call. TODO: Raise event that coders messed up
       break;
@@ -438,6 +493,14 @@ void receive_can() {
   if (canfd_2) {
     receive_frame_canfd_addon_2();  // Receive CAN-FD messages on 2nd CAN-FD add-on.
   }
+
+#ifdef HW_UNIFIED_S3
+  for (int i = 0; i < 2; i++) {
+    if (canfd_extra[i]) {
+      receive_frame_canfd_extra(i);  // ... and on the 3rd and 4th
+    }
+  }
+#endif
 }
 
 static void
@@ -520,6 +583,22 @@ static void receive_frame_canfd_addon() {
 static void receive_frame_canfd_addon_2() {
   _receive_frame_canfd(canfd_2, false);
 }
+
+#ifdef HW_UNIFIED_S3
+static void receive_frame_canfd_extra(int i) {
+  MCP2518FD_Lite_Frame MCP2518frame;
+  int count = 0;
+  while (count++ < 16 && canfd_extra[i]->receiveFrame(MCP2518frame)) {
+    CAN_frame rx_frame;
+    copy_mcp2518fd_lite_frame_to_can_frame(MCP2518frame, rx_frame);
+    map_can_frame_to_variable(&rx_frame, kCanFdExtra[i]);
+  }
+
+  if (canfd_extra[i]->hasErrors()) {
+    (i == 0 ? datalayer.system.info.can_2518_3_bus_error : datalayer.system.info.can_2518_4_bus_error) = true;
+  }
+}
+#endif
 
 // Support functions
 static void print_can_frame(CAN_frame frame, CAN_Interface interface, frameDirection msgDir) {
@@ -624,9 +703,14 @@ static char* put_time(char* ptr, unsigned long time) {
 size_t format_can_frame(char* buffer, size_t len, const CAN_frame& frame, CAN_Interface interface,
                         frameDirection msgDir) {
   // Worst-case line length: '(' + up-to-8-digit time + optional '.' + ')' + ' '
-  // + "RX"/"TX" + channel digit + ' ' + 8-hex ID + ' ' + '[' + 2-digit DLC + ']'
+  // + "RX"/"TX" + channel digits + ' ' + 8-hex ID + ' ' + '[' + 2-digit DLC + ']'
   // + 3 bytes per data byte + '\n'.
-  const size_t needed = 1 + 9 + 1 + 1 + 3 + 1 + 8 + 1 + 1 + 2 + 1 + (size_t)frame.DLC * 3 + 1;
+#ifdef HW_UNIFIED_S3
+  const size_t channel_digits = 2;  // CAN FD 3 and 4 are channels 10 to 13
+#else
+  const size_t channel_digits = 1;
+#endif
+  const size_t needed = 1 + 9 + 1 + 1 + 2 + channel_digits + 1 + 8 + 1 + 1 + 2 + 1 + (size_t)frame.DLC * 3 + 1;
   if (needed > len) {
     if (len > 0) {
       buffer[0] = '\0';
@@ -649,6 +733,14 @@ size_t format_can_frame(char* buffer, size_t len, const CAN_frame& frame, CAN_In
     *ptr++ = frame.FD ? 'X' : 'x';
     *ptr++ = '1' + ((int)interface * 2);
   }
+#ifdef HW_UNIFIED_S3
+  // Channels from 10 up, those of CAN FD 3 and 4, take two digits
+  const int channel = (int)interface * 2 + (msgDir == MSG_RX ? 0 : 1);
+  if (channel > 9) {
+    ptr[-1] = '0' + channel / 10;
+    *ptr++ = '0' + channel % 10;
+  }
+#endif
   *ptr++ = ' ';
   if (frame.ext_ID)
     ptr = put_hex(ptr, frame.ID, 8);
@@ -687,6 +779,14 @@ void stop_can() {
   if (canfd_2) {
     canfd_2->pause(true);
   }
+
+#ifdef HW_UNIFIED_S3
+  for (MCP2518FD_Lite* chip : canfd_extra) {
+    if (chip) {
+      chip->pause(true);
+    }
+  }
+#endif
 }
 
 void restart_can() {
@@ -705,6 +805,14 @@ void restart_can() {
   if (canfd_2) {
     canfd_2->pause(false);
   }
+
+#ifdef HW_UNIFIED_S3
+  for (MCP2518FD_Lite* chip : canfd_extra) {
+    if (chip) {
+      chip->pause(false);
+    }
+  }
+#endif
 }
 
 // Initialize the native CAN interface with the given speed and pins.

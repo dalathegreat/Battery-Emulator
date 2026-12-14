@@ -169,12 +169,13 @@ initialised; an interface with no port behind it never appears.
 
 ### CAN FD interfaces
 
-The firmware has two CAN FD interfaces for MCP2517FD/MCP2518FD controllers, each with a
-driver of its own, and an `mcp2518fd` port's `interface` - 1 or 2, and 1 when left out -
-says which of them the controller is. The interface settings store the interface that
+The firmware has four CAN FD interfaces for MCP2517FD/MCP2518FD controllers, each with
+a driver of its own, and an `mcp2518fd` port's `interface` - 1 to 4, and 1 when left out
+- says which of them the controller is. The interface settings store the interface that
 was picked, not the port, so they stay with the same controller when ports are
-reordered or disabled. `bus` cannot take its place: both controllers may share one SPI
-bus, as on the BECom. The MCP2515 has a single driver, so `mcp2515` has no such field.
+reordered or disabled. `bus` cannot take its place: several controllers may share one
+SPI bus, as on the BECom. The MCP2515 has a single driver, so `mcp2515` has no such
+field.
 
 ### Buses
 
@@ -232,7 +233,7 @@ so no chip takes another's traffic for its own.
 What may share an SPI bus is up to the drivers. The CAN controllers' driver takes its
 bus over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN
 controllers only, up to four - the most the driver serves; the firmware has one MCP2515
-and two MCP2518FD interfaces. The SD card goes through the Arduino SPI class and needs a
+and four MCP2518FD interfaces. The SD card goes through the Arduino SPI class and needs a
 bus without them. Devices can only share a bus
 they are wired to: a bus port's pins are the bus, so a chip with its own SCK, MOSI and
 MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a bus
