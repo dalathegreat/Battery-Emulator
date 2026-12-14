@@ -95,7 +95,7 @@ void SmaSBSBydHvsInverter::
   if (!datalayer.system.status.inverter_allows_contactor_closing) {
     timeWithoutInverterAllowsContactorClosing++;
 
-    if (timeWithoutInverterAllowsContactorClosing > THIRTY_MINUTES) {
+    if (timeWithoutInverterAllowsContactorClosing > TWENTY_MINUTES) {
       set_event(EVENT_NO_ENABLE_DETECTED, 0);
     }
   } else {

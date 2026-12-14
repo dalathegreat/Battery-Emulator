@@ -17,7 +17,7 @@ class SmaBydHInverter : public SmaInverterBase {
  private:
   static const int READY_STATE = 0x03;
   static const int STOP_STATE = 0x02;
-  static const int THIRTY_MINUTES = 1200;
+  static const int TWENTY_MINUTES = 1200;
   unsigned long previousMillis60s = 0;
   unsigned long previousMillis100ms = 0;
   unsigned long previousMillisBatch = 0;

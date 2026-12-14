@@ -344,7 +344,7 @@ void set_event(EVENTS_ENUM_TYPE event, int16_t data);
 /* Raise a battery specific event for pack 1, 2 or 3. Pass the unsuffixed EVENT_BATTERY_* variant as
    `event` and the pack number as `battery`; the concrete event is resolved from the two.
    A driver instance passes its own battery_index, so the same driver code serves every pack.
-   Out of range arguments raise EVENT_BATTERY_VALUE_UNAVAILABLE rather than corrupting an
+   Out of range arguments are dropped, with a debug log line, rather than corrupting an
    unrelated event, since the resolution is index arithmetic over the enum. */
 void set_event(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);
 void set_event_latched(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);

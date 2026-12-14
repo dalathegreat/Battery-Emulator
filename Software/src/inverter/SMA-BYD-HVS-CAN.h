@@ -19,7 +19,7 @@ class SmaBydHvsInverter : public SmaInverterBase {
  private:
   const int READY_STATE = 0x03;
   const int STOP_STATE = 0x02;
-  const int THIRTY_MINUTES = 1200;
+  const int TWENTY_MINUTES = 1200;
 
   void transmit_can_init();
   void pushFrame(CAN_frame* frame, std::function<void(void)> callback = []() {});

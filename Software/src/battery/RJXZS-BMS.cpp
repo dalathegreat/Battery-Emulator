@@ -10,7 +10,7 @@ void RjxzsBms::update_values() {
   if (battery_capacity_percentage == 0) {
     //SOC% not available. Raise warning event if we go too long without SOC
     timespent_without_soc++;
-    if (timespent_without_soc > FIVE_MINUTES) {
+    if (timespent_without_soc > ONE_MINUTE) {
       set_event(EVENT_SOC_UNAVAILABLE, 0, battery_index);
     }
   } else {  //SOC is available, stop counting and clear error
