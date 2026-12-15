@@ -207,8 +207,10 @@ body:
       label: Battery-Emulator Firmware
       options:
         - please select...
-        - Unified firmware image
-        - Hardware-specific, dedicated firmware image
+        - I compiled the firmware myself
+        - I use a testing image from a PR
+        - Unified firmware image from release
+        - Hardware-specific, dedicated firmware image from release
     validations:
       required: true
 
