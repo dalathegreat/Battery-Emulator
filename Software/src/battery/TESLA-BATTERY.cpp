@@ -5,6 +5,7 @@
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"  //For Advanced Battery Insights webpage
+#include "../devboard/safety/tesla_lfp_soc100.h"
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 
@@ -403,6 +404,20 @@ bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uin
   return valid;
 }
 
+/* 0x333 UI_chargeTerminationPct, in 0.1 % (the car's charge limit, set from the app in a car).
+   100 % unless SOC scaling is in use: the scaling maximum only shapes the SOC shown to the
+   inverter, so with scaling off it must not tell the BMS to stop short of full. Also 100 % while
+   forced balancing or "Balancing at SOC100%" is active, as a full charge is the point of both. */
+uint16_t tesla_charge_termination_pct_x10() {
+  const uint16_t full = 1000;
+  if (!datalayer.battery_settings.soc_scaling_active || datalayer.battery_settings.user_requests_balancing ||
+      tesla_lfp_soc100_active()) {
+    return full;
+  }
+  const uint16_t limit = datalayer.battery_settings.max_percentage / 10;
+  return (limit > full) ? full : limit;
+}
+
 void TeslaBattery::hold_energy(EnergyHold& hold, uint32_t received, bool plausible) {
   if (plausible) {
     hold.value = received;
@@ -641,9 +656,9 @@ void TeslaBattery::
     }
   }
 
-  //Update 0x333 UI_chargeTerminationPct (bit 16, width 10) value to SOC max value - expose via UI?
+  //Update 0x333 UI_chargeTerminationPct (bit 16, width 10), see tesla_charge_termination_pct_x10()
   //One firmware version this was seen at bit 17 width 11
-  write_signal_value(&TESLA_333, 16, 10, static_cast<int64_t>(datalayer.battery_settings.max_percentage / 10), false);
+  write_signal_value(&TESLA_333, 16, 10, static_cast<int64_t>(tesla_charge_termination_pct_x10()), false);
 
   // Update webserver datalayer
   //datalayer_tesla->BMS_hvilFault = BMS_a036_SW_HvpHvilFault;
@@ -736,6 +751,16 @@ void TeslaBattery::
   datalayer_tesla->BMS_contactorState = BMS_contactorState;
   datalayer_tesla->BMS_state = BMS_state;
   datalayer_tesla->BMS_hvState = BMS_hvState;
+  datalayer_tesla->BMS_vehNm_seen = BMS_vehNm_seen;
+  datalayer_tesla->BMS_nmGoingToSleep = BMS_nmGoingToSleep;
+  datalayer_tesla->BMS_hvsBusAsleep = BMS_hvsBusAsleep;
+  datalayer_tesla->BMS_nmKeepAwakeReason = BMS_nmKeepAwakeReason;
+  datalayer_tesla->BMS_nmWakeUpReason = BMS_nmWakeUpReason;
+  datalayer_tesla->BMS_chargeInfo_format = BMS_chargeInfo_format;
+  datalayer_tesla->BMS_voltageRegCurrentTarget = BMS_voltageRegCurrentTarget;
+  datalayer_tesla->BMS_vehicleChargeDcCurrentLimit = BMS_vehicleChargeDcCurrentLimit;
+  datalayer_tesla->BMS_userChargeCurrentLimitMode = BMS_userChargeCurrentLimitMode;
+  datalayer_tesla->BMS_chargeCurrentLimitMode = BMS_chargeCurrentLimitMode;
   datalayer_tesla->BMS_uiChargeStatus = BMS_uiChargeStatus;
   datalayer_tesla->BMS_diLimpRequest = BMS_diLimpRequest;
   datalayer_tesla->BMS_chgPowerAvailable = BMS_chgPowerAvailable;
@@ -1352,6 +1377,27 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_fcCtrsRequestStatus = (rx_frame.data.u8[3] & (0x03U));              //24|2@1+ (1,0) [0|2] ""  Receiver
       battery_fcCtrsResetRequestRequired = ((rx_frame.data.u8[3] >> 2) & (0x01U));  //26|1@1+ (1,0) [0|1] ""  Receiver
       battery_fcLinkAllowedToEnergize = ((rx_frame.data.u8[5] >> 4) & (0x03U));     //44|2@1+ (1,0) [0|2] ""  Receiver
+      break;
+    case 0x2F2:  //754 BMS_vehNm: 2 (layout: talas9/tesla-can-signal-db, firmware 2026.26.6.5)
+      if (rx_frame.DLC >= 2) {
+        BMS_nmGoingToSleep = (rx_frame.data.u8[0] & 0x01U);            //BMS_nmGoingToSleep : 0|1@1+
+        BMS_hvsBusAsleep = ((rx_frame.data.u8[0] >> 2) & 0x01U);       //BMS_hvsBusAsleep : 2|1@1+
+        BMS_nmKeepAwakeReason = ((rx_frame.data.u8[0] >> 4) & 0x0FU);  //BMS_nmKeepAwakeReason : 4|4@1+
+        BMS_nmWakeUpReason = (rx_frame.data.u8[1] & 0x07U);            //BMS_nmWakeUpReason : 8|3@1+
+        BMS_vehNm_seen = true;
+      }
+      break;
+    case 0x472:  //1138 BMS_chargeInfo: 8 (layout: talas9/tesla-can-signal-db, firmware 2026.26.6.5)
+      if (rx_frame.DLC == 8) {
+        BMS_voltageRegCurrentTarget = (rx_frame.data.u8[1] | ((rx_frame.data.u8[2] & 0x0FU) << 8));  //8|12@1+ (0.5,0) A
+        BMS_vehicleChargeDcCurrentLimit =
+            ((rx_frame.data.u8[2] >> 4) | (rx_frame.data.u8[3] << 4));      //20|12@1+ (0.5,0) A
+        BMS_userChargeCurrentLimitMode = (rx_frame.data.u8[4] & 0x07U);     //32|3@1+
+        BMS_chargeCurrentLimitMode = ((rx_frame.data.u8[4] >> 3) & 0x1FU);  //35|5@1+
+        BMS_chargeInfo_format = 1;
+      } else {
+        BMS_chargeInfo_format = 2;  // Older firmware layout, not decoded
+      }
       break;
     case 0x212:  //530 BMS_status: 8
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;

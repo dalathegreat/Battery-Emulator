@@ -550,6 +550,16 @@ struct DATALAYER_INFO_TESLA {
   uint8_t BMS_contactorState;
   uint8_t BMS_state;
   uint8_t BMS_hvState;
+  bool BMS_vehNm_seen;  // 0x2F2 received at least once
+  bool BMS_nmGoingToSleep;
+  bool BMS_hvsBusAsleep;
+  uint8_t BMS_nmKeepAwakeReason;
+  uint8_t BMS_nmWakeUpReason;
+  uint8_t BMS_chargeInfo_format;  // 0x472: 0 = not received, 1 = 8-byte layout, 2 = other length
+  uint16_t BMS_voltageRegCurrentTarget;
+  uint16_t BMS_vehicleChargeDcCurrentLimit;
+  uint8_t BMS_userChargeCurrentLimitMode;
+  uint8_t BMS_chargeCurrentLimitMode;
   uint8_t BMS_notEnoughPowerForHeatPump;
   uint8_t BMS_powerLimitState;
   uint8_t BMS_inverterTQF;

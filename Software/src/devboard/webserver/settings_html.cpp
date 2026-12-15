@@ -1340,6 +1340,10 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("DIGITALHVIL") ? "checked" : "";
   }
 
+  if (var == "TESLABAL100") {
+    return settings.getBool("TESLABAL100") ? "checked" : "";
+  }
+
   if (var == "GTWRHD") {
     // Boots true when unset, so it must also render checked when unset.
     return settings.getBool("GTWRHD", user_selected_tesla_GTW_rightHandDrive) ? "checked" : "";
@@ -1976,6 +1980,12 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: contents;
     }
 
+    /* Tesla Model 3/Y (32) with chemistry LFP (3) only */
+    form .if-tesla3y-lfp { display: none; }
+    form[data-battery="32"][data-battchem="3"] .if-tesla3y-lfp {
+      display: contents;
+    }
+
     form .if-bmw-i3 { display: none; }
     form[data-battery="2"] .if-bmw-i3 {
       display: contents;
@@ -2520,6 +2530,18 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
         </div>
 
+        </div>
+        </div>
+
+        <div class="if-tesla3y-lfp">
+        <div class="settings-card needs-hw">
+        <h3>Tesla LFP balancing</h3>
+        <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
+
+        <label for='TESLABAL100'>Balancing at SOC100%%: </label>
+        <input type='checkbox' name='TESLABAL100' id='TESLABAL100' value='on' %TESLABAL100% />
+
+        </div>
         </div>
         </div>
 

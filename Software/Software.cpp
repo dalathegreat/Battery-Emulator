@@ -27,6 +27,7 @@
 #include "src/devboard/safety/parallel_safety.h"
 #include "src/devboard/safety/restart_core_reset.h"
 #include "src/devboard/safety/safety.h"
+#include "src/devboard/safety/tesla_lfp_soc100.h"
 #include "src/devboard/sdcard/sdcard.h"
 #include "src/devboard/utils/events.h"
 #include "src/devboard/utils/led_handler.h"
@@ -590,6 +591,8 @@ void core_loop(void*) {
       monitor_equipment_stop_button();
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
+      // Tesla 3/Y LFP "Balancing at SOC100%": pause at +2 s, open contactors at +10 s after SOC 100 %
+      update_tesla_lfp_soc100(currentMillis);
       if (precharge_control_enabled) {
         handle_precharge_control(currentMillis);  //Drive the hia4v1 via PWM
       }

@@ -260,6 +260,34 @@ String TeslaHtmlRenderer::get_status_html() {
   static const char* BMS_uiChargeStatus[] = {"DISCONNECTED", "NO_POWER",        "ABOUT_TO_CHARGE",
                                              "CHARGING",     "CHARGE_COMPLETE", "CHARGE_STOPPED"};
   static const char* PCS_dcdcStatus[] = {"IDLE", "ACTIVE", "FAULTED"};
+  static const char* BMS_nmKeepAwakeReason[] = {"NONE",       "CONTACTORS_CLOSED", "CRITICAL_ALERT", "FC_CTR_CLEANING",
+                                                "HVP_ACTIVE", "BMS_ACTIVE",        "CP_ACTIVE",      "PRECONDITIONING",
+                                                "OTA"};
+  static const char* BMS_nmWakeUpReason[] = {"NONE",           "CAN_VEH",        "CAN_HVS",
+                                             "WANT_TO_CHARGE", "CRITICAL_ALERT", "WANT_TO_WARM"};
+  static const char* BMS_chargeCurrentLimitMode[] = {"NONE",
+                                                     "EVSE",
+                                                     "PCS",
+                                                     "CP",
+                                                     "BRICK_TEMP_OPTIMAL_CELL_PROFILE",
+                                                     "BRICK_TEMP_TOO_HOT",
+                                                     "BRICK_TEMP_TOO_COLD",
+                                                     "BRICK_VOLTAGE_REG",
+                                                     "LEAKY_BUCKET",
+                                                     "TETHERING",
+                                                     "CONFIG",
+                                                     "HV_CHAIN",
+                                                     "HVAC_COOLING",
+                                                     "RAMP_UP_PHASE",
+                                                     "EVSE_IMPLICIT",
+                                                     "PCS_IMPLICIT",
+                                                     "CAC_IMBALANCE",
+                                                     "MISSING_CELL",
+                                                     "LIMP_MODE",
+                                                     "NEAR_HWOT_LIMIT",
+                                                     "RIPPLE_HEAT_ACTIVE"};
+  static const char* BMS_userChargeCurrentLimitMode[] = {"NONE", "EVSE", "BATT_TEMP_LOW", "HIGH_SOC",
+                                                         "EVSE_RELOCATION_RECOMMENDED"};  // 5: older firmware only
   static const char* PCS_dcdcMainState[] = {"STANDBY",          "12V_SUPPORT_ACTIVE", "PRECHARGE_STARTUP",
                                             "PRECHARGE_ACTIVE", "DIS_HVBUS_ACTIVE",   "SHUTDOWN",
                                             "FAULTED"};
@@ -364,6 +392,32 @@ String TeslaHtmlRenderer::get_status_html() {
   content += "<h4>BMS State: " + String(txt(BMS_state, tesla.BMS_state)) + "</h4>";
   content += "<h4>BMS HV State: " + String(txt(BMS_hvState, tesla.BMS_hvState)) + "</h4>";
   content += "<h4>BMS UI Charge Status: " + String(txt(BMS_uiChargeStatus, tesla.BMS_uiChargeStatus)) + "</h4>";
+  //0x2F2 754 BMS_vehNm. BMS_ACTIVE with the contactors open means the BMS is still working (e.g. balancing)
+  if (tesla.BMS_vehNm_seen) {
+    content +=
+        "<h4>BMS Keep Awake Reason: " + String(txt(BMS_nmKeepAwakeReason, tesla.BMS_nmKeepAwakeReason)) + "</h4>";
+    content += "<h4>BMS Wake Up Reason: " + String(txt(BMS_nmWakeUpReason, tesla.BMS_nmWakeUpReason)) + "</h4>";
+    content += "<h4>BMS Going To Sleep: " + String(txt(noYes, tesla.BMS_nmGoingToSleep)) + "</h4>";
+    content += "<h4>BMS HVS Bus Asleep: " + String(txt(noYes, tesla.BMS_hvsBusAsleep)) + "</h4>";
+  } else {
+    content += "<h4>BMS Keep Awake Reason: Not received (0x2F2)</h4>";
+  }
+  //0x472 1138 BMS_chargeInfo: what the BMS asks for while charging
+  if (tesla.BMS_chargeInfo_format == 1) {
+    content +=
+        "<h4>BMS Charge Limit Reason: " + String(txt(BMS_chargeCurrentLimitMode, tesla.BMS_chargeCurrentLimitMode)) +
+        "</h4>";
+    content += "<h4>BMS User Charge Limit Reason: " +
+               String(txt(BMS_userChargeCurrentLimitMode, tesla.BMS_userChargeCurrentLimitMode)) + "</h4>";
+    content +=
+        "<h4>BMS Voltage Regulator Current Target: " + String(tesla.BMS_voltageRegCurrentTarget * 0.5f, 1) + " A</h4>";
+    content +=
+        "<h4>BMS Charge DC Current Limit: " + String(tesla.BMS_vehicleChargeDcCurrentLimit * 0.5f, 1) + " A</h4>";
+  } else if (tesla.BMS_chargeInfo_format == 2) {
+    content += "<h4>BMS Charge Info: Older firmware format (0x472 not 8 bytes), not decoded</h4>";
+  } else {
+    content += "<h4>BMS Charge Info: Not received (0x472)</h4>";
+  }
   content += "<h4>BMS_buildConfigId: " + String(tesla.BMS_info_buildConfigId) + "</h4>";
   content += "<h4>BMS_hardwareId: " + String(tesla.BMS_info_hardwareId) + "</h4>";
   content += "<h4>BMS_componentId: " + String(tesla.BMS_info_componentId) + "</h4>";
