@@ -2,6 +2,7 @@
 #define RENAULT_ZOE_GEN2_CLOCK_H
 
 #include <stdint.h>
+#include <cstring>  // strlen(), strncmp()
 
 /* The vehicle time the Zoe Gen2 pack (LBC) is sent in CAN frame 0x376.
 
@@ -17,7 +18,9 @@
    0x376 back until that has been read. From there it counts on, and only ever moves forward: to a
    later real time (the emulator's clock, clock_utc_s(), whatever set it) when there is one, or to a
    later saved time if the pack reports one. A real time that is behind is ignored, so without any
-   real time, or with one that is wrong and behind, the pack still sees its time run on.
+   real time, or with one that is wrong and behind, the pack still sees its time run on. A real time
+   more than MAX_AHEAD_OF_BUILD_S past the firmware's build date is ignored too: a broken inverter
+   clock (2099, 2106) would otherwise take the pack's time there for good, as it never comes back.
 
    A restart of the firmware leaves the pack powered, and with the time last sent in its memory, which
    is later than the one it saved. So the time last sent is kept through the restart too (in RTC
@@ -32,6 +35,39 @@ class RenaultZoeGen2Clock {
 
   // Epoch of the 0x376 encoding: February 25, 2021 08:08:27 UTC (from ljames28's captures)
   static constexpr uint32_t PRODUCTION_UTC_S = 1614454107;
+
+  // A real time more than this far past the build date is taken for a broken clock (5 years)
+  static constexpr uint64_t MAX_AHEAD_OF_BUILD_S = 5ull * 366u * 86400u;
+
+  /* Unix time of midnight UTC on a date written like __DATE__ ("Dec 15 2026", "Jan  5 2027"), or 0
+     if it cannot be read. */
+  static uint64_t utc_from_build_date(const char* date) {
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    if (date == nullptr || std::strlen(date) != 11) {
+      return 0;
+    }
+    int month = 0;
+    for (int i = 0; i < 12; i++) {
+      if (std::strncmp(date, months + i * 3, 3) == 0) {
+        month = i + 1;
+      }
+    }
+    const bool digits = (date[4] == ' ' || is_digit(date[4])) && is_digit(date[5]) && is_digit(date[7]) &&
+                        is_digit(date[8]) && is_digit(date[9]) && is_digit(date[10]);
+    if (month == 0 || !digits) {
+      return 0;
+    }
+    const int day = (date[4] == ' ' ? 0 : date[4] - '0') * 10 + (date[5] - '0');
+    const int year = (date[7] - '0') * 1000 + (date[8] - '0') * 100 + (date[9] - '0') * 10 + (date[10] - '0');
+    // Days since 1970-01-01 (the days_from_civil algorithm, years from 0 on)
+    const int y = year - (month <= 2 ? 1 : 0);
+    const int era = y / 400;
+    const int yoe = y - era * 400;
+    const int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const int64_t days = (int64_t)era * 146097 + doe - 719468;
+    return days > 0 ? (uint64_t)days * 86400u : 0;
+  }
 
   /* Encodes minutes since the epoch the way 0x376 carries them: three base-255 digits
      (ljames28: Year_seg, Hour_seg, Minutes_seg). Integer maths, so it is strictly monotonic. */
@@ -68,7 +104,7 @@ class RenaultZoeGen2Clock {
     if (restart_floor_known) {
       raise_to(restart_floor_s, Source::KeptThroughRestart);
     }
-    if (utc_s > PRODUCTION_UTC_S) {
+    if (utc_s > PRODUCTION_UTC_S && utc_s <= latest_real_utc_s) {
       raise_to((uint32_t)(utc_s - PRODUCTION_UTC_S), Source::RealTime);
     }
   }
@@ -78,6 +114,9 @@ class RenaultZoeGen2Clock {
     pack_saved_minutes = minutes;
     pack_saved_known = true;
   }
+
+  // The latest real time taken as right; by default MAX_AHEAD_OF_BUILD_S past the build date
+  void set_latest_real_utc(uint64_t utc_s) { latest_real_utc_s = utc_s; }
 
   // The time last sent before a restart of the firmware, in seconds since the epoch
   void set_restart_floor(uint32_t seconds_since_epoch) {
@@ -108,6 +147,16 @@ class RenaultZoeGen2Clock {
   }
 
  private:
+  static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+  static uint64_t latest_real_utc_from(uint64_t build_utc_s) {
+    const uint64_t epoch_limit = (uint64_t)PRODUCTION_UTC_S + UINT32_MAX;  // What 32-bit seconds can hold
+    if (build_utc_s == 0 || build_utc_s + MAX_AHEAD_OF_BUILD_S > epoch_limit) {
+      return epoch_limit;
+    }
+    return build_utc_s + MAX_AHEAD_OF_BUILD_S;
+  }
+
   uint32_t pack_floor_s() const { return (pack_saved_minutes + 1u) * 60u; }
 
   void raise_to(uint32_t candidate_s, Source new_source) {
@@ -123,6 +172,7 @@ class RenaultZoeGen2Clock {
   uint32_t pack_saved_minutes = 0;
   bool restart_floor_known = false;
   uint32_t restart_floor_s = 0;
+  uint64_t latest_real_utc_s = latest_real_utc_from(utc_from_build_date(__DATE__));
 };
 
 #endif

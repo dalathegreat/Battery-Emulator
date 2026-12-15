@@ -179,3 +179,47 @@ TEST(RenaultZoeGen2Clock, ALaterRealTimeWinsOverTheTimeKeptThroughARestart) {
   EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
   EXPECT_EQ(c.utc_s(), DEC_15_2026_UTC);
 }
+
+TEST(RenaultZoeGen2Clock, ReadsTheBuildDate) {
+  EXPECT_EQ(Clock::utc_from_build_date("Dec 15 2026"), DEC_15_2026_UTC - 12 * 3600);
+  EXPECT_EQ(Clock::utc_from_build_date("Jan  1 1970"), 0u);
+  EXPECT_EQ(Clock::utc_from_build_date("Feb 29 2028"), 1835395200u);
+  EXPECT_EQ(Clock::utc_from_build_date("Mar  1 2025"), 1740787200u);
+  EXPECT_EQ(Clock::utc_from_build_date("Foo 15 2026"), 0u);
+  EXPECT_EQ(Clock::utc_from_build_date("Dec 15 20x6"), 0u);
+  EXPECT_EQ(Clock::utc_from_build_date(""), 0u);
+  EXPECT_GT(Clock::utc_from_build_date(__DATE__), 1735689600u);  // This build: after 2025
+}
+
+TEST(RenaultZoeGen2Clock, IgnoresARealTimeFarInTheFuture) {
+  Clock c;
+  c.set_latest_real_utc(DEC_15_2026_UTC + Clock::MAX_AHEAD_OF_BUILD_S);
+  c.set_pack_saved_minutes(2886461);
+  c.tick(4102444800ull);  // 2100-01-01: a broken inverter clock
+  EXPECT_EQ(c.time_source(), Clock::Source::PackSaved);
+  EXPECT_EQ(c.minutes_since_epoch(), 2886462u);
+  c.tick(DEC_15_2026_UTC);  // A right time later still counts
+  EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
+  EXPECT_EQ(c.utc_s(), DEC_15_2026_UTC);
+}
+
+TEST(RenaultZoeGen2Clock, TakesARealTimeUpToTheLimit) {
+  Clock c;
+  const uint64_t limit = DEC_15_2026_UTC + Clock::MAX_AHEAD_OF_BUILD_S;
+  c.set_latest_real_utc(limit);
+  c.set_pack_saved_minutes(2886461);
+  c.tick(limit + 1);
+  EXPECT_EQ(c.time_source(), Clock::Source::PackSaved);
+  c.tick(limit);
+  EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
+  EXPECT_EQ(c.utc_s(), limit);
+}
+
+TEST(RenaultZoeGen2Clock, LimitsByDefaultFromTheBuildDate) {
+  Clock c;
+  c.set_pack_saved_minutes(2886461);
+  c.tick(Clock::utc_from_build_date(__DATE__) + Clock::MAX_AHEAD_OF_BUILD_S + 86400);
+  EXPECT_EQ(c.time_source(), Clock::Source::PackSaved);
+  c.tick(Clock::utc_from_build_date(__DATE__) + 86400);
+  EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
+}
