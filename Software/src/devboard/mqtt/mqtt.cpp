@@ -1399,8 +1399,13 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
   }
 
   if (strcmp(topic, button_command_topics[BTN_RESTART].c_str()) == 0) {
-    hold_pins_across_reset();
-    graceful_restart();
+    if (inverter_off_grid_takeover()) {
+      LOG_SET_NEXT_SEVERITY(5);  // notice
+      logging.println("MQTT: restart skipped, inverter is off grid");
+    } else {
+      hold_pins_across_reset();
+      graceful_restart();
+    }
   }
 
   if (strcmp(topic, button_command_topics[BTN_STOP].c_str()) == 0) {

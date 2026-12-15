@@ -8,6 +8,7 @@
 
 #include "../Software/src/battery/BATTERIES.h"
 #include "../Software/src/battery/TEST-FAKE-BATTERY.h"
+#include "../Software/src/communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/devboard/utils/types.h"
@@ -878,5 +879,63 @@ TEST_F(GivEnergyLvRestart, ActsBeforeTheBatteryHasReported) {
   EXPECT_TRUE(inverter.restart_pending());
   set_millis64(first_write_ms + 20000);
   inverter.update_values();
+  EXPECT_EQ(inverter.restarts_requested(), 1u);
+}
+
+namespace {
+
+// Off grid the restart would pause the battery the house runs on, so with the off grid setting on a
+// request is declined even when accepted, and one already waiting is called off when its time is up.
+class GivEnergyLvRestartOffGrid : public GivEnergyLvRestart {
+ protected:
+  void SetUp() override {
+    GivEnergyLvRestart::SetUp();
+    user_selected_accept_inverter_reboot = true;
+  }
+  void TearDown() override {
+    inverter_off_grid_skip_reset = true;
+    handle_inverter_off_grid(false);
+    GivEnergyLvRestart::TearDown();
+  }
+};
+
+}  // namespace
+
+TEST_F(GivEnergyLvRestartOffGrid, DeclinedEvenWhenAccepted) {
+  handle_inverter_off_grid(true);
+  GivEnergyLvRs485Inverter inverter;
+  inverter.update_values();
+  burst(inverter, 6);
+  EXPECT_FALSE(inverter.restart_pending());
+  EXPECT_EQ(event(EVENT_INVERTER_REBOOT_DECLINED).state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(event(EVENT_INVERTER_REBOOT_DECLINED).data, 6);
+  run_s(inverter, 30);
+  EXPECT_EQ(inverter.restarts_requested(), 0u);
+  expect_unchanged(inverter);
+}
+
+TEST_F(GivEnergyLvRestartOffGrid, GoingOffGridCallsOffAPendingRestart) {
+  GivEnergyLvRs485Inverter inverter;
+  inverter.update_values();
+  burst(inverter, 3);
+  ASSERT_TRUE(inverter.restart_pending());
+  run_s(inverter, 5);
+
+  handle_inverter_off_grid(true);
+  run_s(inverter, 30);
+  EXPECT_EQ(inverter.restarts_requested(), 0u);
+  EXPECT_FALSE(inverter.restart_pending());
+  EXPECT_EQ(event(EVENT_INVERTER_REBOOT_DECLINED).state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(event(EVENT_INVERTER_REBOOT_DECLINED).data, 3);
+  expect_unchanged(inverter);
+}
+
+TEST_F(GivEnergyLvRestartOffGrid, SettingOffLetsTheRestartRun) {
+  inverter_off_grid_skip_reset = false;
+  handle_inverter_off_grid(true);
+  GivEnergyLvRs485Inverter inverter;
+  inverter.update_values();
+  burst(inverter);
+  run_s(inverter, 30);
   EXPECT_EQ(inverter.restarts_requested(), 1u);
 }

@@ -10,6 +10,8 @@
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/devboard/utils/types.h"
+#include "../Software/src/inverter/BYD-MODBUS.h"
+#include "../Software/src/inverter/INVERTERS.h"
 
 #include "Arduino.h"
 
@@ -30,6 +32,7 @@ const unsigned long kHourMs = 60UL * 60UL * 1000UL;
 // also runs shuffled in one process, so nothing may be left for the next test to inherit.
 void restore_defaults() {
   user_selected_inverter_offgrid = false;
+  user_selected_accept_inverter_reboot = false;
   inverter_off_grid_skip_reset = true;
   handle_inverter_off_grid(false);
   init_events();
@@ -393,6 +396,39 @@ TEST_F(InverterOffGridTest, BydAttoBalancingRunsOffGridWithTheSettingOff) {
   probe.arm();
   probe.run_s(10);
   EXPECT_EQ(probe.state(), BydAttoBalancingProbe::OPENING);
+}
+
+}  // namespace
+
+/* A restart pauses the battery for up to ten seconds before the reboot. Asked for by the inverter,
+   off grid it is declined even when "Accept reboot command from inverter" is on, and reported the
+   same way as one that setting declines. */
+class BydModbusRebootProbe : public BydModbusInverter {
+ public:
+  using BydModbusInverter::mbPV;
+};
+
+namespace {
+
+TEST_F(InverterOffGridTest, BydModbusRestartDeclinedOffGrid) {
+  user_selected_accept_inverter_reboot = true;
+  handle_inverter_off_grid(true);
+  BydModbusRebootProbe inverter;
+  inverter.mbPV[407] = 1;
+  inverter.update_values();
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_REBOOT_DECLINED)->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_pointer(EVENT_INVERTER_REBOOT_DECLINED)->data, 1);
+  EXPECT_EQ(get_event_pointer(EVENT_RESTARTING)->state, EVENT_STATE_INACTIVE);
+  EXPECT_FALSE(emulator_pause_request_ON);
+}
+
+TEST_F(InverterOffGridTest, RestartDeclinedMessageMentionsOffGrid) {
+  const std::string on = get_event_message_string(EVENT_INVERTER_REBOOT_DECLINED).c_str();
+  EXPECT_NE(on.find("off grid"), std::string::npos);
+
+  inverter_off_grid_skip_reset = false;
+  const std::string off = get_event_message_string(EVENT_INVERTER_REBOOT_DECLINED).c_str();
+  EXPECT_EQ(off.find("off grid"), std::string::npos);
 }
 
 }  // namespace

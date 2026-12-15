@@ -1,6 +1,7 @@
 #include "BYD-MODBUS.h"
 #include "../battery/BATTERIES.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
@@ -351,12 +352,17 @@ void BydModbusInverter::handle_inverter_control_data() {
   if (reboot_command != last_register_407) {
     last_register_407 = reboot_command;
     if (reboot_command != 0) {
-      if (user_selected_accept_inverter_reboot) {
+      const bool off_grid = inverter_off_grid_takeover();
+      if (user_selected_accept_inverter_reboot && !off_grid) {
         LOG_SET_NEXT_SEVERITY(5);  // notice
         logging.println("The emulator is restarting as requested by the inverter");
         hold_pins_across_reset();
         graceful_restart();  // Pauses charge/discharge and opens contactors before the restart
       } else {
+        if (off_grid) {
+          LOG_SET_NEXT_SEVERITY(5);  // notice
+          logging.println("Restart asked for by the inverter declined, inverter is off grid");
+        }
         // Raised as an event rather than only logged: declining leaves the inverter believing it
         // asked for something that never happened, which the user should see on the status page
         // without having to have logging switched on at the time.

@@ -624,9 +624,17 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Modbus inverter has not sent any data. Inspect communication wiring!";
     case EVENT_MODBUS_INVERTER_DETECTED:
       return "Successfully communicating with inverter over Modbus/RS485. Inverter detected!";
-    case EVENT_INVERTER_REBOOT_DECLINED:
-      return "Inverter asked the emulator to restart, but the request was declined. "
-             "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+    case EVENT_INVERTER_REBOOT_DECLINED: {
+      String message =
+          "Inverter asked the emulator to restart, but the request was declined. "
+          "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+      if (inverter_off_grid_skip_reset) {
+        message += " While the inverter is off grid, a request is declined even with that setting on.";
+      }
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+      return message;
+    }
     case EVENT_NO_ENABLE_DETECTED:
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
