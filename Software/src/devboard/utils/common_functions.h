@@ -28,3 +28,12 @@ extern const uint8_t crctable_crc8_2f[256];
  */
 extern uint8_t Crc_CalculateCRC8H2F(const uint8_t* data, uint16_t length, uint8_t initial_value,
                                     uint8_t final_xor_value) __attribute__((pure));
+
+/**
+ * @brief Calculate the SHA-256 hash of a message that fits in one 64-byte block.
+ *
+ * @param[in] msg Pointer to the bytes to hash
+ * @param[in] len Number of bytes to hash, at most 55
+ * @param[out] digest The 32-byte hash
+ */
+extern void sha256_short(const uint8_t* msg, uint8_t len, uint8_t digest[32]);
