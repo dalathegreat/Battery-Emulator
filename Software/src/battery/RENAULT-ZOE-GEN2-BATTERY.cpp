@@ -8,6 +8,30 @@
 #include "../devboard/utils/logging.h"
 #include "../devboard/utils/system_clock.h"  // clock_utc_s(): real time for 0x376
 
+#ifndef UNIT_TEST
+#include <esp_attr.h>    // RTC_NOINIT_ATTR
+#include <esp_system.h>  // esp_reset_reason()
+#endif
+
+/* The vehicle time last sent, one per battery, kept through a restart of the firmware. The pack stays
+   powered then, with that time in its memory. On the ESP32 this is in RTC memory, which a restart
+   leaves alone and a power cycle does not; the check value tells the two apart. No default values: a
+   constructor would clear it at every start. */
+struct ZoeTimeKept {
+  uint32_t seconds;
+  uint32_t check;
+};
+static constexpr uint32_t ZOE_TIME_KEPT_KEY = 0x5A4F4532;  // "ZOE2"
+#ifdef UNIT_TEST
+static ZoeTimeKept zoe_time_kept[3];
+#else
+static RTC_NOINIT_ATTR ZoeTimeKept zoe_time_kept[3];
+#endif
+
+static ZoeTimeKept& time_kept_for(uint8_t battery_index) {
+  return zoe_time_kept[(battery_index >= 1 && battery_index <= 3) ? battery_index - 1 : 0];
+}
+
 /* TODO
 - Add //NVROL Reset
 - Add //Enable temporisation before sleep (see ljames28 repo)
@@ -514,11 +538,24 @@ void RenaultZoeGen2Battery::transmit_can(unsigned long currentMillis) {
     previousMillis1000 = currentMillis;
 
     // The vehicle time for 0x376: from the pack's saved time, never backwards
+    ZoeTimeKept& kept = time_kept_for(battery_index);
+    if (!time_kept_checked) {
+      time_kept_checked = true;
+#ifndef UNIT_TEST
+      if (esp_reset_reason() != ESP_RST_POWERON && kept.check == (kept.seconds ^ ZOE_TIME_KEPT_KEY)) {
+        vehicle_clock.set_restart_floor(kept.seconds);
+      }
+#endif
+    }
     const bool was_known = vehicle_clock.known();
     vehicle_clock.tick(clock_utc_s());
     if (!was_known && vehicle_clock.known()) {
       logging.printf("Zoe Gen2: sending vehicle time, from the %s\n",
                      RenaultZoeGen2Clock::source_name(vehicle_clock.time_source()));
+    }
+    if (vehicle_clock.known()) {
+      kept.seconds = vehicle_clock.seconds_since_epoch();
+      kept.check = kept.seconds ^ ZOE_TIME_KEPT_KEY;
     }
 
     transmit_can_frame(&ZOE_5F8);  //Vehicle ID

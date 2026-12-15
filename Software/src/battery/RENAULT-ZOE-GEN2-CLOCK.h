@@ -17,14 +17,18 @@
    0x376 back until that has been read. From there it counts on, and only ever moves forward: to a
    later real time (the emulator's clock, clock_utc_s(), whatever set it) when there is one, or to a
    later saved time if the pack reports one. A real time that is behind is ignored, so without any
-   real time, or with one that is wrong and behind, the pack still sees its time run on. Nothing is
+   real time, or with one that is wrong and behind, the pack still sees its time run on.
+
+   A restart of the firmware leaves the pack powered, and with the time last sent in its memory, which
+   is later than the one it saved. So the time last sent is kept through the restart too (in RTC
+   memory, by the battery integration) and the clock starts from it when it is later. Nothing is
    stored in flash. Should the time ever have to go back, an NVROL reset clears the pack's saved
    time.
 
    Times are in seconds since PRODUCTION_UTC_S, the epoch the 0x376 encoding counts from. */
 class RenaultZoeGen2Clock {
  public:
-  enum class Source : uint8_t { None, PackSaved, RealTime };
+  enum class Source : uint8_t { None, PackSaved, KeptThroughRestart, RealTime };
 
   // Epoch of the 0x376 encoding: February 25, 2021 08:08:27 UTC (from ljames28's captures)
   static constexpr uint32_t PRODUCTION_UTC_S = 1614454107;
@@ -61,6 +65,9 @@ class RenaultZoeGen2Clock {
       return;  // Nothing is sent before the pack's own time is known
     }
     raise_to(pack_floor_s(), Source::PackSaved);
+    if (restart_floor_known) {
+      raise_to(restart_floor_s, Source::KeptThroughRestart);
+    }
     if (utc_s > PRODUCTION_UTC_S) {
       raise_to((uint32_t)(utc_s - PRODUCTION_UTC_S), Source::RealTime);
     }
@@ -70,6 +77,12 @@ class RenaultZoeGen2Clock {
   void set_pack_saved_minutes(uint32_t minutes) {
     pack_saved_minutes = minutes;
     pack_saved_known = true;
+  }
+
+  // The time last sent before a restart of the firmware, in seconds since the epoch
+  void set_restart_floor(uint32_t seconds_since_epoch) {
+    restart_floor_s = seconds_since_epoch;
+    restart_floor_known = true;
   }
 
   // Whether 0x376 may be sent
@@ -85,6 +98,8 @@ class RenaultZoeGen2Clock {
     switch (s) {
       case Source::RealTime:
         return "real time (emulator clock)";
+      case Source::KeptThroughRestart:
+        return "time sent before the restart";
       case Source::PackSaved:
         return "time saved in the pack + 1 min";
       default:
@@ -106,6 +121,8 @@ class RenaultZoeGen2Clock {
   uint32_t seconds = 0;
   bool pack_saved_known = false;
   uint32_t pack_saved_minutes = 0;
+  bool restart_floor_known = false;
+  uint32_t restart_floor_s = 0;
 };
 
 #endif
