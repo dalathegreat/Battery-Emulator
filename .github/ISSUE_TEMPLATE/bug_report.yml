@@ -1,0 +1,232 @@
+
+name: Bug report
+description: Report a problem with Battery-Emulator
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Need help?
+
+        Before opening an issue, you can contact the project community:
+
+        - [Discord](https://www.patreon.com/dala) — Get direct support and hang out with us! Join via Patreon
+        - [Project Documentation Wiki](https://dalathegreat.github.io/Battery-Emulator-Wiki/) — Mandatory to **read before asking questions**!
+        
+        Please provide as much information as possible.
+        Search existing issues before submitting a new report.
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What should happen?
+      placeholder: Describe the expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What DID happen? Include serial logs if possible.
+      placeholder: Describe the actual behavior and attach logs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce the Problem
+      description: How can the problem be reproduced?
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Battery-Emulator Software Version
+      placeholder: "e.g. 13.8.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: battery
+    attributes:
+      label: Battery Used
+      options:
+        - No battery
+        - AKASOL
+        - BMW PHEV Battery
+        - BMW i3
+        - BMW iX and i4-7 platform
+        - BYD Atto 3/Seal/Dolphin
+        - BYD Battery-Box Premium
+        - CMFA platform, 27 kWh battery
+        - Cellpower BMS
+        - Chademo V2X mode
+        - Chargebyte CCS V2X
+        - Chevrolet Bolt EV/Opel Ampera-e
+        - DALY RS485
+        - DIY battery with Orion BMS (Victron setting)
+        - ENNOID BMS via VESC, DIY battery
+        - Fake battery for testing purposes
+        - Fiat 500e 2020+ 200/400km
+        - Fisker Ocean 106/113kWh battery
+        - Ford Mustang Mach-E battery
+        - FoxESS HV2600/ECS4100 OEM battery
+        - Geely Geometry C
+        - Growatt HV ARK battery (battery-facing CAN)
+        - Growatt LV (GBLI-series) battery via CAN, 500kbit/s
+        - Hyundai Ioniq Electric 28kWh
+        - I-Miev / C-Zero / Ion Triplet
+        - Jaguar I-PACE
+        - Kia 64kWh FD battery
+        - Kia/Hyundai 64/40kWh battery
+        - Kia/Hyundai EGMP platform
+        - Kia/Hyundai Hybrid
+        - MG 5 battery
+        - MG Gen1 (HS/ZS/MG5/MarvelR)
+        - Nissan LEAF battery
+        - Pylon /Dyness compatible battery
+        - RJXZS BMS, DIY battery
+        - Range Rover 13kWh PHEV battery (L494/L405)
+        - Relion LV via CAN
+        - Renault Kangoo
+        - Renault Twizy
+        - Renault Zoe Gen1 22/40kWh
+        - Renault Zoe Gen2 50kWh
+        - Rivian R1T large 135kWh battery
+        - SIMPBMS battery
+        - Samsung SDI LV Battery
+        - Santa Fe PHEV
+        - Sono Motors Sion 64kWh LFP
+        - Stellantis CMP Smart Car Battery
+        - Stellantis ECMP battery
+        - Stellantis ECMPv2 102S & STLA 96S
+        - Stellantis FCA Small Wide 4x4
+        - Stellantis Pro One 110kWh (E-Ducato/ProMaster/Proace)
+        - Tesla Model 3/Y
+        - Tesla Model S/X
+        - Tesla Model S/X 2012-2020
+        - Think City
+        - Thunderstruck BMS
+        - VW Group MEB platform via CAN-FD
+        - VW Group MQB Evo 2024+ via CAN-FD
+        - Volvo / Polestar 69/78kWh SPA battery
+        - Volvo PHEV battery
+        - Volvo/Zeekr/Geely SEA battery
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: battery_other
+    attributes:
+      label: Other Battery
+      description: Specify the battery if you selected Other.
+
+  - type: dropdown
+    id: inverter
+    attributes:
+      label: Inverter Communication Protocol
+      options:
+        - No inverter
+        - Afore battery over CAN
+        - BYD H over SMA CAN
+        - BYD HVS over SMA CAN
+        - BYD HVS over SMA-SBS CAN
+        - BYD HVS/HVM over CAN
+        - BYD HVS/HVM over Modbus
+        - BYD HVS/HVM via Kostal RS485
+        - Deye BOS protocol via CAN
+        - Ferroamp Pylon over CAN
+        - FoxESS EP over CAN
+        - FoxESS HV2600/ECS4100 over CAN
+        - GivEnergy LV battery via RS485
+        - Growatt HV over CAN
+        - Growatt LV (48V) over CAN
+        - Growatt WIT over CAN
+        - Pylontech HV over CAN
+        - Pylontech LV over CAN
+        - Pylontech LV over RS485
+        - SMA LV (48V) via CAN
+        - Schneider V2 SE BMS over CAN
+        - Sofar BMS (extended) via CAN
+        - Sol-Ark LV over CAN
+        - SolaX Triple Power LFP over CAN
+        - Solxpow over CAN
+        - Sungrow SBRXXX over CAN
+        - VCU mode (Nissan LEAF battery)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: inverter_other
+    attributes:
+      label: Other Inverter Protocol
+      description: Specify the protocol if you selected Other.
+
+  - type: input
+    id: components_other
+    attributes:
+      label: Other enabled components
+      description: Specify the extra components you use (Charger, Measurement etc.)
+
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Battery-Emulator Hardware
+      options:
+        - BECom
+        - Stark CMR
+        - LilyGo T-2CAN
+        - LilyGo T-2CAN FD
+        - LilyGo T-CAN485
+        - Waveshare ESP32-S3-RS485-CAN
+        - Waveshare ESP32-S3-CAN-2CH
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: hardware_other
+    attributes:
+      label: Other Battery-Emulator Hardware
+      description: Specify the hardware board if you selected Other.
+
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Battery-Emulator Firmware
+      options:
+        - Unified firmware image
+        - Hardware-specific, dedicated firmware image
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Additional Configuration
+      options:
+        - label: GPIO controlled contactors enabled
+        - label: MQTT enabled
+        - label: ESPNow enabled
+        - label: General logging via Webserver enabled
+        - label: Rescale SOC enabled
+        - label: Manual change voltage limits enabled
+
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration and Screenshots
+      description: |
+        Attach screenshots of your configuration.
+        Include any additional relevant settings.

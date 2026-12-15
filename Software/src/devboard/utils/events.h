@@ -349,9 +349,13 @@ void set_event(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);
 void set_event_latched(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);
 void clear_event(EVENTS_ENUM_TYPE event, uint8_t battery);
 void clear_event(EVENTS_ENUM_TYPE event);
+// Set or clear an event according to the active flag.
+void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data = 0);
 // Suppress a CAN interface's buffer-full / bus-error events for duration_ms from now.
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms);
-void reset_all_events();
+void reset_all_events();          // core_loop only, from another task use request_reset_all_events()
+void request_reset_all_events();  // Use this from any task
+void handle_reset_all_events_request();
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event);
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event);
