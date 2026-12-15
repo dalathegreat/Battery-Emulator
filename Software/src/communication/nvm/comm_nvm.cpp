@@ -13,6 +13,8 @@
 #include "../../devboard/hal/board_config.h"
 #endif
 #include "../../devboard/network/hostname.h"
+#include "../../devboard/network/ntp.h"
+#include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
@@ -66,8 +68,8 @@ void init_stored_settings() {
   datalayer.system.info.equipment_stop_active = settings.getBool("EQUIPMENT_STOP", false);
   if (datalayer.system.info.equipment_stop_active) {
     DEBUG_PRINTF("Equipment stop status set in boot.");
-    set_event(EVENT_EQUIPMENT_STOP, 1);
   }
+  sync_state_events();
 
   //settings.clear();  // If this clear function is executed, no settings will be read from storage. For dev
 
@@ -371,6 +373,8 @@ void init_stored_settings() {
   wifi_static_gateway = settings.getIP("GATEWAY");
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
+  // The clock NTP sets stays UTC, so no timezone or DST setting goes next to it: that is for the UI
+  ntp_server = settings.getString("NTPSERVER").c_str();
 
   mqtt_server = settings.getString("MQTTSERVER").c_str();
   mqtt_port = settings.getUInt("MQTTPORT", 1883);
