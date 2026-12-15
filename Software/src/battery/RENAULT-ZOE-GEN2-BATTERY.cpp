@@ -93,15 +93,18 @@ void RenaultZoeGen2Battery::update_values() {
     clear_event(EVENT_HVIL_FAILURE, battery_index);
   }
 
+  bool any_cell_balancing = false;
   for (int i = 0; i < 96; i++) {
     //balancing_status_cell has cells ordered 96-1, while cell_balancing_status has cells ordered 1-96.
     //Due to this we need to invert the index when writing.
     datalayer_battery->status.cell_balancing_status.set(95 - i, balancing_status_cell[i]);
     if (balancing_status_cell[i]) {
       set_event_latched(EVENT_BALANCING_START, (95 - i), battery_index);
-      datalayer_battery->status.balancing_status = BALANCING_STATUS_ACTIVE;
+      any_cell_balancing = true;
     }
   }
+  // Follow the pack: active only while it reports a cell shunt on. It used to stay active until a reboot
+  datalayer_battery->status.balancing_status = any_cell_balancing ? BALANCING_STATUS_ACTIVE : BALANCING_STATUS_READY;
 
   /* Removed until we have a way to clear failures
   if (battery_slave_failures > 0) {
