@@ -708,6 +708,7 @@ void init_webserver() {
 #ifndef SMALL_FLASH_DEVICE
       "GIVSERIAL",
 #endif  // SMALL_FLASH_DEVICE
+      "NTPSERVER",
   };
 
   // Balancing strategy of the 1st, 2nd and 3rd Nissan LEAF pack
@@ -2211,6 +2212,8 @@ static bool render_live(CheckedHtml& content) {
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
       // between polls. Formatting it here would pull strftime and the newlib time tables into the image.
+      // The clock is UTC, as all time in Battery Emulator: any timezone or DST handling has to be done
+      // in the UI, by the page script, not in the firmware.
       // %lu, not %llu: nano printf has no 64-bit formats. Unix seconds fit in 32 bits until 2106.
       char clock[64];
       snprintf(clock, sizeof(clock), "<h4><span id='utc' data-t='%lu'></span></h4>", (unsigned long)clock_utc_s());
