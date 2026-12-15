@@ -1583,6 +1583,7 @@ struct BatteryCardView {
   uint16_t cell_min_voltage_mV;
   uint16_t max_cell_voltage_deviation_mV;
   int16_t current_dA;
+  bool current_available;
   int16_t temperature_max_dC;
   int16_t temperature_min_dC;
 };
@@ -1612,6 +1613,7 @@ static void fill_card_view(BatteryCardView& v, const DATALAYER_BATTERY_TYPE& pac
   v.cell_min_voltage_mV = pack.status.cell_min_voltage_mV;
   v.max_cell_voltage_deviation_mV = pack.info.max_cell_voltage_deviation_mV;
   v.current_dA = pack_current_dA(pack.status);
+  v.current_available = pack_current_available(pack);
   v.temperature_max_dC = pack.status.temperature_max_dC;
   v.temperature_min_dC = pack.status.temperature_min_dC;
 }
@@ -1636,6 +1638,7 @@ static void fill_card_view_aggregate(BatteryCardView& v) {
   v.cell_min_voltage_mV = a.cell_min_voltage_mV;
   v.max_cell_voltage_deviation_mV = datalayer.battery.info.max_cell_voltage_deviation_mV;
   v.current_dA = a.current_dA;
+  v.current_available = installation_current_available();
   v.temperature_max_dC = a.temperature_max_dC;
   v.temperature_min_dC = a.temperature_min_dC;
 }
@@ -1731,9 +1734,15 @@ static void render_battery_card(String& content, const String& style, const Batt
   } else {
     content += "<h4 style='color: white;'>SOH: Unknown</h4>";
   }
-  content += "<h4 style='color: white;'>Voltage: " + String(v.voltage_dV / 10.0f, 1) +
-             " V &nbsp; Current: " + String(v.current_dA / 10.0f, 1) + " A</h4>";
-  content += formatPowerValue("Power", (float)v.active_power_W, "", 1);
+  if (v.current_available) {
+    content += "<h4 style='color: white;'>Voltage: " + String(v.voltage_dV / 10.0f, 1) +
+               " V &nbsp; Current: " + String(v.current_dA / 10.0f, 1) + " A</h4>";
+    content += formatPowerValue("Power", (float)v.active_power_W, "", 1);
+  } else {
+    // No current reading: current_dA is a placeholder, so current and power are N/A
+    content += "<h4 style='color: white;'>Voltage: " + String(v.voltage_dV / 10.0f, 1) + " V &nbsp; Current: N/A</h4>";
+    content += "<h4 style='color: white;'>Power: N/A</h4>";
+  }
 
   if (scaled) {
     content +=
@@ -1823,7 +1832,9 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "</h4>";
   }
 
-  if (system_card) {
+  if (!v.current_available) {
+    content += "<h4>Current N/A</h4>";
+  } else if (system_card) {
     const char* status = get_charging_status_text(v.current_dA, datalayer.battery_settings.inverter_limits_charge,
                                                   datalayer.battery_settings.inverter_limits_discharge,
                                                   datalayer.battery_settings.user_settings_limit_charge,

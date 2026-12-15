@@ -571,8 +571,12 @@ static void set_aggregate_attributes(JsonDocument& doc) {
     doc["state_of_health"] = ((float)a.soh_pptt) / 100.0f;
   }
   doc["battery_voltage"] = ((float)a.voltage_dV) / 10.0f;
-  doc["battery_current"] = ((float)a.current_dA) / 10.0f;
-  doc["stat_batt_power"] = ((float)a.active_power_W);
+  // Omitted while a pack the installation sums has no current reading (current_dA is then a
+  // placeholder), unless a current sensor stands in, so HA shows "unknown"
+  if (installation_current_available()) {
+    doc["battery_current"] = ((float)a.current_dA) / 10.0f;
+    doc["stat_batt_power"] = ((float)a.active_power_W);
+  }
   doc["total_capacity"] = ((float)a.total_capacity_Wh);
   doc["total_capacity_scaled"] = ((float)a.reported_total_capacity_Wh);
   doc["remaining_capacity_real"] = ((float)a.remaining_capacity_Wh);
@@ -618,8 +622,11 @@ void set_battery_attributes(JsonDocument& doc, const DATALAYER_BATTERY_TYPE& bat
   doc["temperature_min"] = ((float)((int16_t)battery_data.status.temperature_min_dC)) / 10.0f;
   doc["temperature_max"] = ((float)((int16_t)battery_data.status.temperature_max_dC)) / 10.0f;
   // A current sensor fitted in place of the batteries' own stands in for these (pack_current_dA())
-  doc["stat_batt_power"] = ((float)pack_power_W(battery_data.status));
-  doc["battery_current"] = ((float)pack_current_dA(battery_data.status)) / 10.0f;
+  // Omitted while the pack has no current reading (current_dA is then a placeholder), so HA shows "unknown"
+  if (pack_current_available(battery_data)) {
+    doc["stat_batt_power"] = ((float)pack_power_W(battery_data.status));
+    doc["battery_current"] = ((float)pack_current_dA(battery_data.status)) / 10.0f;
+  }
   doc["battery_voltage"] = ((float)battery_data.status.voltage_dV) / 10.0f;
   if (battery_data.info.number_of_cells != 0u &&
       battery_data.status.cell_voltages_mV[battery_data.info.number_of_cells - 1] != 0u) {

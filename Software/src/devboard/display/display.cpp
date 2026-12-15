@@ -334,7 +334,9 @@ static void cpy(char* dst, const char* src) {
   }
 }
 
-static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status, int num, int page) {
+static void print_battery_status(int row, DATALAYER_BATTERY_TYPE& battery, int num, int page) {
+  DATALAYER_BATTERY_STATUS_TYPE& status = battery.status;
+  const bool current_available = pack_current_available(battery);
   char buf[22];
   memset(buf, ' ', sizeof(buf));
 
@@ -349,8 +351,12 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
     buf[8] = 't';
     buf[9] = '0' + num;
   }
-  printn(buf + 14, pack_power_W(status), 6);
-  buf[20] = 'W';
+  if (current_available) {
+    printn(buf + 14, pack_power_W(status), 6);
+    buf[20] = 'W';
+  } else {  // Power comes from the current, a placeholder while there is no current reading
+    memcpy(buf + 16, "N/A", 3);
+  }
   buf[21] = '\0';
   write_text(6 * 6, row++, buf + 6, false);
 
@@ -374,8 +380,12 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
     buf[10] = 'm';
     buf[11] = 'V';
     buf[12] = ' ';
-    print3d1(buf + 15, pack_current_dA(status));
-    buf[20] = 'A';
+    if (current_available) {
+      print3d1(buf + 15, pack_current_dA(status));
+      buf[20] = 'A';
+    } else {  // No current reading: current_dA is a placeholder
+      memcpy(buf + 16, "N/A", 3);
+    }
     buf[21] = '\0';
   } else if (page == 2) {
     // Third page, cell voltage range
@@ -499,11 +509,11 @@ void update_display() {
 
   // Print the battery status for current battery
   if (battery_index == 0) {
-    print_battery_status(0, datalayer.battery.status, 1, page);
+    print_battery_status(0, datalayer.battery, 1, page);
   } else if (battery_index == 1) {
-    print_battery_status(0, datalayer.battery2.status, 2, page);
+    print_battery_status(0, datalayer.battery2, 2, page);
   } else {
-    print_battery_status(0, datalayer.battery3.status, 3, page);
+    print_battery_status(0, datalayer.battery3, 3, page);
   }
 
   write_text(0, 2, "---------------------", false);

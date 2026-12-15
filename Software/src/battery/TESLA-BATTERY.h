@@ -636,7 +636,8 @@ class TeslaBattery : public CanBattery {
   EnergyHold nominal_remaining_hold;                 // Wh, the value used for remaining Wh
   //0x132 306 HVBattAmpVolt
   uint16_t battery_volts = 0;                  // V
-  int16_t battery_amps = 0;                    // A
+  int16_t battery_amps = 0;                    // A, last valid 0x132 current (SNA 0x8000 ignored)
+  bool battery_current_valid = false;          // a valid 0x132 current seen, and the latest one not SNA
   int16_t battery_raw_amps = 0;                // A
   uint16_t battery_charge_time_remaining = 0;  // Minutes
   //0x252 594 BMS_powerAvailable

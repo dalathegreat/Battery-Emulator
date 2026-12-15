@@ -91,6 +91,35 @@ static inline int32_t pack_power_W(const DATALAYER_BATTERY_STATUS_TYPE& status) 
 #endif  // SMALL_FLASH_DEVICE
 
 /**
+ * @brief Whether the current pack_current_dA() returns for a pack is a reading. False while the
+ * pack has none (current_available false): then its current_dA is a placeholder, 0 or the last
+ * good reading, not a measurement.
+ */
+static inline bool pack_current_available(const DATALAYER_BATTERY_TYPE& pack) {
+#ifndef SMALL_FLASH_DEVICE
+  if (&pack == &datalayer.battery && shunt_measures_battery1()) {
+    return true;  // A current sensor standing in for pack 1 has its own reading
+  }
+#endif  // SMALL_FLASH_DEVICE
+  return pack.status.current_available;
+}
+
+/**
+ * @brief Whether the installation's current is a reading: a current sensor standing in has one,
+ * else every configured pack must have one, since the installation's current is their sum.
+ */
+static inline bool installation_current_available() {
+#ifndef SMALL_FLASH_DEVICE
+  if (shunt_replaces_battery_current()) {
+    return true;
+  }
+#endif  // SMALL_FLASH_DEVICE
+  return datalayer.battery.status.current_available &&
+         (datalayer.system.info.configured_batteries < 2 || datalayer.battery2.status.current_available) &&
+         (datalayer.system.info.configured_batteries < 3 || datalayer.battery3.status.current_available);
+}
+
+/**
  * @brief The current of the whole installation: the sensor's while it has a reading, else the
  * sum of what the packs report (0 for the ones not used).
  *

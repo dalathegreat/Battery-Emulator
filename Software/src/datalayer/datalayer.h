@@ -152,7 +152,8 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   int16_t temperature_max_dC;
   /** Minimum temperature currently measured in the pack, in d°C. 150 = 15.0 °C */
   int16_t temperature_min_dC;
-  /** Instantaneous battery current in deciAmpere. 95 = 9.5 A */
+  /** Instantaneous battery current in deciAmpere. 95 = 9.5 A.
+   * While current_available is false this is a placeholder (0, or the last good reading), not a measurement */
   int16_t current_dA = 0;
   /** Instantaneous battery current in deciAmpere. Sum of all batteries in the system 95 = 9.5 A. A current
    * sensor fitted in place of their own provides this instead, while it has a reading */
@@ -186,6 +187,13 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * protocols and the safety layer, neither of which has an "unknown" to fall back on.
    */
   bool soh_available = true;
+
+  /** False while the battery has no current reading: before its first valid current, or while it
+   * reports its current as not available (a Tesla 3/Y or S/X sends SNA, 0x8000, in 0x132). Then
+   * current_dA holds a placeholder, 0 or the last good reading, and the webserver, OLED and MQTT
+   * show the current as N/A. Defaults to true: integrations that always have a current need no change.
+   */
+  bool current_available = true;
 
   /** The pack's own BMS reports it fully charged, whatever its SOC reads. Not available for all
    * battery types. The safety layer raises the installation's EVENT_BATTERY_FULL from this as
