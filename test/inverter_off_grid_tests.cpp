@@ -2,9 +2,11 @@
 
 #include <string>
 
+#include "../Software/src/battery/BYD-ATTO-3-BATTERY.h"
 #include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../Software/src/datalayer/datalayer.h"
+#include "../Software/src/datalayer/datalayer_extended.h"
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/devboard/utils/types.h"
@@ -269,6 +271,128 @@ TEST_F(InverterOffGridResetTest, ResetStartedByHandStillRuns) {
 
   start_bms_reset();
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERED_OFF);
+}
+
+}  // namespace
+
+/* The BYD Atto 3's balancing cycle opens the pack for the hold time after a full charge. Off grid
+   the pack is all the backed up loads have, so a cycle does not start then, and one under way closes
+   the pack again at once. A friend of the driver, so it can set the cycle up without a charge session
+   and step it on its own. */
+struct BydAttoBalancingProbe {
+  static constexpr uint8_t IDLE = BydAttoBattery::BALANCING_IDLE;
+  static constexpr uint8_t OPENING = BydAttoBattery::BALANCING_OPENING;
+  static constexpr uint8_t WAITING = BydAttoBattery::BALANCING_WAITING;
+  static constexpr uint8_t CLOSING = BydAttoBattery::BALANCING_CLOSING;
+
+  BydAttoBattery battery;
+  unsigned long now = 100000;
+
+  // Balancing on, and the pack resting closed after a full charge, as a termination leaves it
+  BydAttoBalancingProbe() {
+    datalayer_extended.bydAtto3.balancing_enabled = true;
+    datalayer_extended.bydAtto3.balancing_hold_minutes = 30;
+    datalayer.battery.status.current_dA = 0;
+    battery.contactor_feedback = BydAttoBattery::BMS_FEEDBACK_MAIN_CLOSED;
+    battery.contactorState = BydAttoBattery::CONTACTORS_ACTIVE;
+    battery.chargeSessionState = BydAttoBattery::CHG_SESSION_HOLD;
+    battery.chargeSessionTerminated = true;
+  }
+  ~BydAttoBalancingProbe() { datalayer_extended.bydAtto3.balancing_enabled = false; }
+
+  // What confirm_charge_termination() does with balancing on
+  void arm() {
+    battery.balancingState = BydAttoBattery::BALANCING_ARMED;
+    battery.balancingStateMillis = now;
+  }
+
+  void run_s(unsigned seconds) {
+    for (unsigned s = 0; s < seconds; s++) {
+      now += 1000;
+      battery.handle_balancing(now);
+    }
+  }
+
+  // To the end of the settle time, with the open then under way as the contactor machine takes it up
+  void run_until_opening() {
+    run_s(10);
+    ASSERT_EQ(state(), OPENING);
+    battery.requestContactorOpen = false;
+    battery.contactorState = BydAttoBattery::CONTACTORS_AWAIT_ZERO_CURRENT;
+  }
+
+  // The pack has opened and gone to standby, as 0x344 reports it
+  void pack_opened() {
+    battery.contactor_feedback = 0;
+    battery.contactorState = BydAttoBattery::CONTACTORS_STANDBY;
+  }
+
+  uint8_t state() const { return battery.balancingState; }
+  bool open_requested() const { return battery.requestContactorOpen; }
+  bool close_requested() const { return battery.requestContactorClose; }
+  bool cycle_done() const { return battery.balancingCycleDone; }
+};
+
+namespace {
+
+TEST_F(InverterOffGridTest, BydAttoBalancingOpensThePackOnGrid) {
+  BydAttoBalancingProbe probe;
+  probe.arm();
+  probe.run_s(10);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::OPENING);
+  EXPECT_TRUE(probe.open_requested());
+}
+
+// The next full charge after the outage still gets its cycle.
+TEST_F(InverterOffGridTest, BydAttoBalancingSkippedOffGrid) {
+  BydAttoBalancingProbe probe;
+  handle_inverter_off_grid(true);
+  probe.arm();
+  probe.run_s(10);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::IDLE);
+  EXPECT_FALSE(probe.open_requested());
+  EXPECT_FALSE(probe.cycle_done()) << "A skipped cycle must not count as done";
+
+  handle_inverter_off_grid(false);
+  probe.arm();
+  probe.run_s(10);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::OPENING);
+  EXPECT_TRUE(probe.open_requested());
+}
+
+TEST_F(InverterOffGridTest, BydAttoBalancingOpenCalledOffWhenGoingOffGrid) {
+  BydAttoBalancingProbe probe;
+  probe.arm();
+  probe.run_until_opening();
+
+  handle_inverter_off_grid(true);
+  probe.run_s(1);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::CLOSING);
+  EXPECT_TRUE(probe.close_requested()) << "Cancels the wind-down before the pack opens";
+}
+
+TEST_F(InverterOffGridTest, BydAttoBalancingHoldEndsWhenGoingOffGrid) {
+  BydAttoBalancingProbe probe;
+  probe.arm();
+  probe.run_until_opening();
+  probe.pack_opened();
+  probe.run_s(60);
+  ASSERT_EQ(probe.state(), BydAttoBalancingProbe::WAITING);
+  ASSERT_FALSE(probe.close_requested());
+
+  handle_inverter_off_grid(true);
+  probe.run_s(1);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::CLOSING);
+  EXPECT_TRUE(probe.close_requested()) << "Closes at once, not when the 30 minutes are up";
+}
+
+TEST_F(InverterOffGridTest, BydAttoBalancingRunsOffGridWithTheSettingOff) {
+  BydAttoBalancingProbe probe;
+  inverter_off_grid_skip_reset = false;
+  handle_inverter_off_grid(true);
+  probe.arm();
+  probe.run_s(10);
+  EXPECT_EQ(probe.state(), BydAttoBalancingProbe::OPENING);
 }
 
 }  // namespace

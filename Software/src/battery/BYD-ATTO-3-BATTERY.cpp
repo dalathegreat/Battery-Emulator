@@ -3,6 +3,7 @@
 #include <cstring>    //For unit test
 #include "../communication/can/comm_can.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
 #include "../devboard/utils/events.h"
@@ -1132,7 +1133,8 @@ void BydAttoBattery::handle_balancing(unsigned long currentMillis) {
   if (!datalayer_bydatto) {
     return;
   }
-  const bool enabled = datalayer_bydatto->balancing_enabled && datalayer_battery == &datalayer.battery;
+  const bool off_grid = inverter_off_grid_takeover();
+  const bool enabled = datalayer_bydatto->balancing_enabled && datalayer_battery == &datalayer.battery && !off_grid;
   const bool pack_closed = (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) != 0;
   // Still closed only because the open has not finished yet, which is not the same as closed.
   const bool open_in_flight = contactorState == CONTACTORS_AWAIT_ZERO_CURRENT || contactorState == CONTACTORS_OPENING ||
@@ -1153,9 +1155,15 @@ void BydAttoBattery::handle_balancing(unsigned long currentMillis) {
   if (datalayer.system.info.equipment_stop_active) {
     balancingState = BALANCING_IDLE;  // the stop owns the contactors
   } else if (!enabled && balancingState != BALANCING_IDLE && balancingState != BALANCING_CLOSING) {
-    // Turned off mid-cycle: close the pack back up rather than leaving it open indefinitely. Once
-    // this has handed over to CLOSING, the bounded retry below owns it - re-running would reset it.
+    // Turned off, or the inverter went off grid, mid-cycle: close the pack back up rather than leaving
+    // it open indefinitely. Once this has handed over to CLOSING, the bounded retry below owns it -
+    // re-running would reset it.
     const bool give_up = balancingState == BALANCING_ARMED || balancingState == BALANCING_CLOSE_FAILED;
+    if (off_grid && balancingState != BALANCING_CLOSE_FAILED) {
+      LOG_SET_NEXT_SEVERITY(5);  // notice
+      logging.println(give_up ? "BYD balancing: cycle skipped, inverter is off grid"
+                              : "BYD balancing: closing the pack early, inverter is off grid");
+    }
     if (balancingState == BALANCING_OPENING) {
       request_close_contactors();  // cancels the wind-down outright if it has not shut down yet
     }

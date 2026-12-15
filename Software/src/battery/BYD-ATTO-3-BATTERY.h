@@ -111,6 +111,9 @@ class BydAttoBattery : public CanBattery {
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
 
  private:
+#ifdef UNIT_TEST
+  friend struct BydAttoBalancingProbe;  // Steps the balancing cycle in the host tests
+#endif
   BydAtto3HtmlRenderer renderer;
   DATALAYER_BATTERY_TYPE* datalayer_battery;
   DATALAYER_INFO_BYDATTO3* datalayer_bydatto;
