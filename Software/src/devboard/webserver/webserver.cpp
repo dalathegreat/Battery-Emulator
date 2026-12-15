@@ -1768,7 +1768,7 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "<h4 style='color: " + limit_color +
                ";'>Max discharge current: " + String(v.max_discharge_current_dA / 10.0f, 1) + " A";
     if (!stopped) {
-      if (datalayer.battery_settings.remote_settings_limit_discharge) {
+      if (remote_discharge_cap_active()) {
         content += " (Remote)";
       } else if (datalayer.battery_settings.user_settings_limit_discharge) {
         content += " (Manual)";

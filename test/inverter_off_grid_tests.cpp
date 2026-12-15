@@ -2,9 +2,11 @@
 
 #include <string>
 
+#include "../Software/src/battery/BATTERIES.h"
 #include "../Software/src/battery/BYD-ATTO-3-BATTERY.h"
 #include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/communication/inverter_off_grid/comm_inverter_off_grid.h"
+#include "../Software/src/datalayer/battery_aggregate.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/datalayer/datalayer_extended.h"
 #include "../Software/src/devboard/safety/safety.h"
@@ -429,6 +431,65 @@ TEST_F(InverterOffGridTest, RestartDeclinedMessageMentionsOffGrid) {
   inverter_off_grid_skip_reset = false;
   const std::string off = get_event_message_string(EVENT_INVERTER_REBOOT_DECLINED).c_str();
   EXPECT_EQ(off.find("off grid"), std::string::npos);
+}
+
+}  // namespace
+
+/* An MQTT SET_LIMITS discharge limit holds the battery back for later. Off grid that would leave the
+   house short, so the limit is set aside until the inverter is back on grid, and the manual limit
+   applies meanwhile. The remote charge limit stays. */
+namespace {
+
+class InverterOffGridLimitsTest : public InverterOffGridTest {
+ protected:
+  void SetUp() override {
+    InverterOffGridTest::SetUp();
+    // The global DataLayerResetListener has already reset datalayer and deleted the packs.
+    datalayer.battery_settings.soc_scaling_active = false;
+    datalayer.system.info.configured_batteries = 1;
+    battery2_detected = false;
+    battery3_detected = false;
+    emulator_pause_request_ON = false;
+    datalayer.battery.status.voltage_dV = 3700;
+    datalayer.battery.status.max_charge_power_W = 10000;
+    datalayer.battery.status.max_discharge_power_W = 10000;
+    datalayer.battery_settings.max_user_set_discharge_dA = 200;  // 20.0 A by hand
+    // As an automation holding the battery for later leaves them
+    datalayer.battery_settings.remote_settings_limit_charge = true;
+    datalayer.battery_settings.max_remote_set_charge_dA = 50;
+    datalayer.battery_settings.remote_settings_limit_discharge = true;
+    datalayer.battery_settings.max_remote_set_discharge_dA = 0;
+  }
+
+  static void run_cycle() {
+    update_aggregate_values();
+    update_aggregate_limits();
+  }
+};
+
+TEST_F(InverterOffGridLimitsTest, RemoteDischargeLimitSetAsideOffGrid) {
+  run_cycle();
+  ASSERT_EQ(datalayer.aggregate.max_discharge_current_dA, 0);
+
+  handle_inverter_off_grid(true);
+  run_cycle();
+  EXPECT_FALSE(remote_discharge_cap_active());
+  EXPECT_EQ(datalayer.aggregate.max_discharge_current_dA, 200) << "The manual limit applies instead";
+  EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 7400u);  // 20.0 A at 370.0 V
+  EXPECT_EQ(datalayer.aggregate.max_charge_current_dA, 50) << "The remote charge limit stays";
+
+  handle_inverter_off_grid(false);
+  run_cycle();
+  EXPECT_TRUE(remote_discharge_cap_active());
+  EXPECT_EQ(datalayer.aggregate.max_discharge_current_dA, 0) << "Back on grid, while it lasts";
+}
+
+TEST_F(InverterOffGridLimitsTest, RemoteDischargeLimitKeptWithTheSettingOff) {
+  inverter_off_grid_skip_reset = false;
+  handle_inverter_off_grid(true);
+  run_cycle();
+  EXPECT_TRUE(remote_discharge_cap_active());
+  EXPECT_EQ(datalayer.aggregate.max_discharge_current_dA, 0);
 }
 
 }  // namespace
