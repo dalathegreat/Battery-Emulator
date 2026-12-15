@@ -2018,6 +2018,14 @@ static bool render_live(CheckedHtml& content) {
         content += "</h4>";
       }
 
+      if (battery &&
+          (datalayer.battery.info.chemistry_pending || (battery2 && datalayer.battery2.info.chemistry_pending) ||
+           (battery3 && datalayer.battery3.info.chemistry_pending))) {
+        content +=
+            "<h4 style='color: orange;'>Charging disabled until battery chemistry is detected. To always allow "
+            "charging, select the battery chemistry explicitly in Settings.</h4>";
+      }
+
       if (user_selected_shunt_type != ShuntType::None) {
         content += "<h4 style='color: white;'>Measurement: ";
         content += datalayer.system.info.shunt_protocol;

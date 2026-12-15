@@ -585,6 +585,10 @@ void TeslaBattery::
     if (datalayer_battery->info.number_of_cells > 101) {
       datalayer_battery->info.chemistry = battery_chemistry_enum::LFP;
     }
+    // No cell count yet, so the chemistry is a guess: safety.cpp blocks charging until it is known,
+    // unless the user selected the chemistry explicitly in the settings
+    datalayer_battery->info.chemistry_pending =
+        (datalayer_battery->info.number_of_cells == 0) && !battery_chemistry_explicitly_selected();
 
     //Once cell chemistry is determined, set maximum and minimum total pack voltage safety limits
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {

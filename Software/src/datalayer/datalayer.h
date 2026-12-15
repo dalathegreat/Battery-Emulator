@@ -61,6 +61,9 @@ struct DATALAYER_BATTERY_INFO_TYPE {
   /** Other */
   /** Chemistry of the pack. Autodetect, or force specific chemistry */
   battery_chemistry_enum chemistry = battery_chemistry_enum::NCA;
+  /** True while the driver is still working out the chemistry or pack type from the cell count.
+   * Charging is blocked until it clears, as the limits are not known yet */
+  bool chemistry_pending = false;
 };
 
 // One bit per cell, cell 0 in bit 0 of the first byte. The old bool array stored a byte per cell.

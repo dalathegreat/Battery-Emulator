@@ -440,8 +440,9 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
            capability_css("if-chemcapable", battery_supports_chemistry_selection);
   }
   if (var == "BATTCHEM") {
-    return options_for_enum((battery_chemistry_enum)settings.getUInt("BATTCHEM", (int)battery_chemistry_enum::NCA),
-                            name_for_chemistry);
+    return options_for_enum(
+        (battery_chemistry_enum)settings.getUInt("BATTCHEM", (int)battery_chemistry_enum::Autodetect),
+        name_for_chemistry);
   }
   if (var == "INVTYPE") {
 #ifdef HW_UNIFIED_S3

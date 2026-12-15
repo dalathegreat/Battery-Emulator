@@ -251,9 +251,13 @@ const char* name_for_battery_type(BatteryType type) {
   }
 }
 
-const battery_chemistry_enum battery_chemistry_default = battery_chemistry_enum::NMC;
+const battery_chemistry_enum battery_chemistry_default = battery_chemistry_enum::Autodetect;
 
 battery_chemistry_enum user_selected_battery_chemistry = battery_chemistry_default;
+
+bool battery_chemistry_explicitly_selected() {
+  return user_selected_battery_chemistry != battery_chemistry_enum::Autodetect;
+}
 
 BatteryType user_selected_battery_type = BatteryType::None;
 bool user_selected_second_battery = false;
@@ -536,6 +540,8 @@ bool battery_detects_capacity(BatteryType type) {
 bool battery_supports_chemistry_selection(BatteryType type) {
   switch (type) {
     // Voltage limits switch between LFP and other chemistries
+    case BatteryType::BmwIX:
+    case BatteryType::FordMachE:
     case BatteryType::GeelySea:
     case BatteryType::MgGen1:
     case BatteryType::TeslaModel3Y:

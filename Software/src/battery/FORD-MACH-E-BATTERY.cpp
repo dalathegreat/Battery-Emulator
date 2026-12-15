@@ -132,6 +132,11 @@ void FordMachEBattery::update_values() {
     datalayer.battery.info.min_design_voltage_dV = MIN_PACK_VOLTAGE_108S_DV;
     datalayer.battery.info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP_MV;
   }
+  // Until the count matches a known pack the pack type is a guess: safety.cpp blocks charging meanwhile,
+  // unless the user selected the chemistry explicitly in the settings
+  const uint8_t cells = datalayer.battery.info.number_of_cells;
+  datalayer.battery.info.chemistry_pending =
+      !(cells == 90 || cells == 94 || cells == 96 || cells == 108) && !battery_chemistry_explicitly_selected();
 
   // Check vehicle specific safeties
   if (polled_12V < 11800) {

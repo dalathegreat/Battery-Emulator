@@ -68,3 +68,22 @@ TEST(FordMachEDtcTests, ShouldParseMultiFrameReply) {
     EXPECT_EQ(datalayer.battery.dtc.dtc_status[i], 0xAF);
   }
 }
+
+// Without a known cell count the pack type is a guess, so charging is held back, unless the user selected a
+// chemistry (Autodetect is the default)
+TEST(FordMachEChemistryTests, PendingUntilTheCellCountIsKnownOrTheChemistryIsSelected) {
+  const auto saved_chemistry = user_selected_battery_chemistry;
+  auto battery = new FordMachEBattery();
+  battery->setup();
+
+  user_selected_battery_chemistry = battery_chemistry_enum::Autodetect;
+  battery->update_values();
+  EXPECT_TRUE(datalayer.battery.info.chemistry_pending);
+
+  user_selected_battery_chemistry = battery_chemistry_enum::NMC;
+  battery->update_values();
+  EXPECT_FALSE(datalayer.battery.info.chemistry_pending);
+
+  user_selected_battery_chemistry = saved_chemistry;
+  delete battery;
+}
