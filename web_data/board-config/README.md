@@ -115,10 +115,12 @@ separate from the NC contactor setting in the web UI, which describes the contac
 `inverter_off_grid` reads the off grid signal of an inverter with a full backup
 function - the 12 or 24 V output it drives while it runs the house off grid, such as
 IO 0 of the Fronius GEN24 - through an optocoupler. It raises the `INVERTER_OFF_GRID`
-event, and with the settings page's "Skip reset when inverter goes off grid" on, the
-default, skips the periodic and MQTT BMS resets and behaves as with "Inverter run
-entirely offgrid" ticked until the inverter is back on grid. Without the port the
-setting is left out. The input counts as off grid while it reads high, with the
+event, and with the settings page's "Keep battery available when inverter goes off
+grid" on, the default, holds back what would take the battery from the house until the
+inverter is back on grid: the periodic and MQTT BMS resets, restarts asked for over
+MQTT or by the inverter, and BYD Atto 3 balancing cycles. An MQTT discharge limit is
+set aside meanwhile, and a missing inverter only raises a warning. Without the port
+the setting is left out. The input counts as off grid while it reads high, with the
 optocoupler's transistor between 3.3 V and the input: `pull` defaults to `down` and
 `active_low` to `false`. For an optocoupler that pulls the input to GND instead, set
 `pull` to `up` and `active_low` to `true`.

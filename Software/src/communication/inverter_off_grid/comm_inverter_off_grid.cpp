@@ -6,7 +6,7 @@
 #include "../../devboard/utils/events.h"
 #include "../../devboard/utils/logging.h"
 
-bool inverter_off_grid_skip_reset = true;
+bool inverter_off_grid_keep_battery = true;
 
 static bool off_grid = false;  // The signal handle_inverter_off_grid() was last given
 static bool takeover = false;  // Off grid with the setting on, as the event levels last saw it
@@ -21,7 +21,7 @@ bool inverter_off_grid_takeover() {
 
 void handle_inverter_off_grid(bool signal) {
   // Taken before the event is raised, so its message and the levels already read the new state
-  const bool takeover_now = signal && inverter_off_grid_skip_reset;
+  const bool takeover_now = signal && inverter_off_grid_keep_battery;
   const bool takeover_changed = takeover_now != takeover;
   takeover = takeover_now;
 

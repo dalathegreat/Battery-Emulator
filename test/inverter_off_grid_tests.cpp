@@ -23,8 +23,9 @@ extern bool periodicResetDeferred;
 extern bool balancingPeriodSkipped;
 
 /* The inverter_off_grid input of the Unified firmware. The signal raises an info event, and with
-   "Skip reset when inverter goes off grid" on - the default - holds back the scheduled and MQTT
-   BMS resets and applies the "Inverter run entirely offgrid" behaviour for as long as it lasts. */
+   "Keep battery available when inverter goes off grid" on - the default - holds back what would
+   take the battery from the house, and applies the "Inverter run entirely offgrid" behaviour, for as
+   long as it lasts. */
 
 namespace {
 
@@ -35,7 +36,7 @@ const unsigned long kHourMs = 60UL * 60UL * 1000UL;
 void restore_defaults() {
   user_selected_inverter_offgrid = false;
   user_selected_accept_inverter_reboot = false;
-  inverter_off_grid_skip_reset = true;
+  inverter_off_grid_keep_battery = true;
   handle_inverter_off_grid(false);
   init_events();
   reset_all_events();
@@ -117,7 +118,7 @@ TEST_F(InverterOffGridTest, OffGridDoesNotDowngradeOtherFaults) {
 }
 
 TEST_F(InverterOffGridTest, SettingOffOnlyRaisesTheEvent) {
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   set_event(EVENT_CAN_INVERTER_MISSING, 0);
 
   handle_inverter_off_grid(true);
@@ -132,13 +133,13 @@ TEST_F(InverterOffGridTest, SwitchingTheSettingOffEndsTheTakeover) {
   handle_inverter_off_grid(true);
   ASSERT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
 
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   handle_inverter_off_grid(true);
   EXPECT_FALSE(inverter_off_grid_takeover());
   EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
   EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE) << "The event itself stays";
 
-  inverter_off_grid_skip_reset = true;
+  inverter_off_grid_keep_battery = true;
   handle_inverter_off_grid(true);
   EXPECT_TRUE(inverter_off_grid_takeover());
   EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
@@ -148,12 +149,12 @@ TEST_F(InverterOffGridTest, MessageSaysWhatTheSettingDoes) {
   handle_inverter_off_grid(true);
   const std::string on = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
   EXPECT_NE(on.find("off grid"), std::string::npos);
-  EXPECT_NE(on.find("skipped"), std::string::npos);
+  EXPECT_NE(on.find("held back"), std::string::npos);
 
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   const std::string off = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
   EXPECT_NE(off.find("off grid"), std::string::npos);
-  EXPECT_EQ(off.find("skipped"), std::string::npos);
+  EXPECT_EQ(off.find("held back"), std::string::npos);
 }
 
 /* The BMS reset side. A reset pauses the battery, which an inverter running off grid has to
@@ -259,7 +260,7 @@ TEST_F(InverterOffGridResetTest, OffGridEndsADeferral) {
 }
 
 TEST_F(InverterOffGridResetTest, SettingOffLetsThePeriodicResetRun) {
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   handle_inverter_off_grid(true);
 
   set_millis64(25 * kHourMs);
@@ -393,7 +394,7 @@ TEST_F(InverterOffGridTest, BydAttoBalancingHoldEndsWhenGoingOffGrid) {
 
 TEST_F(InverterOffGridTest, BydAttoBalancingRunsOffGridWithTheSettingOff) {
   BydAttoBalancingProbe probe;
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   handle_inverter_off_grid(true);
   probe.arm();
   probe.run_s(10);
@@ -428,7 +429,7 @@ TEST_F(InverterOffGridTest, RestartDeclinedMessageMentionsOffGrid) {
   const std::string on = get_event_message_string(EVENT_INVERTER_REBOOT_DECLINED).c_str();
   EXPECT_NE(on.find("off grid"), std::string::npos);
 
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   const std::string off = get_event_message_string(EVENT_INVERTER_REBOOT_DECLINED).c_str();
   EXPECT_EQ(off.find("off grid"), std::string::npos);
 }
@@ -485,7 +486,7 @@ TEST_F(InverterOffGridLimitsTest, RemoteDischargeLimitSetAsideOffGrid) {
 }
 
 TEST_F(InverterOffGridLimitsTest, RemoteDischargeLimitKeptWithTheSettingOff) {
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   handle_inverter_off_grid(true);
   run_cycle();
   EXPECT_TRUE(remote_discharge_cap_active());

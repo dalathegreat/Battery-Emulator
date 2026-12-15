@@ -893,7 +893,7 @@ class GivEnergyLvRestartOffGrid : public GivEnergyLvRestart {
     user_selected_accept_inverter_reboot = true;
   }
   void TearDown() override {
-    inverter_off_grid_skip_reset = true;
+    inverter_off_grid_keep_battery = true;
     handle_inverter_off_grid(false);
     GivEnergyLvRestart::TearDown();
   }
@@ -931,7 +931,7 @@ TEST_F(GivEnergyLvRestartOffGrid, GoingOffGridCallsOffAPendingRestart) {
 }
 
 TEST_F(GivEnergyLvRestartOffGrid, SettingOffLetsTheRestartRun) {
-  inverter_off_grid_skip_reset = false;
+  inverter_off_grid_keep_battery = false;
   handle_inverter_off_grid(true);
   GivEnergyLvRs485Inverter inverter;
   inverter.update_values();

@@ -1444,7 +1444,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #ifdef HW_UNIFIED_S3  // The inverter's off grid input is a Unified firmware port
 #define OFFGRIDSKIP_SETTING \
   R"rawliteral(
-        <label>Skip reset when inverter goes off grid: </label>
+        <label>Keep battery available when inverter goes off grid: </label>
         <input type='checkbox' name='OFFGRIDSKIP' value='on' %OFFGRIDSKIP% />
   )rawliteral"
 #else

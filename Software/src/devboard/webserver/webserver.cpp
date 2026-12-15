@@ -948,8 +948,8 @@ void init_webserver() {
 
 #ifdef HW_UNIFIED_S3
         // Taken into use without a reboot, so that switching it off while the inverter is off grid
-        // lets the BMS resets run again at once, and the offgrid behaviour follow the setting alone.
-        inverter_off_grid_skip_reset = settings.getBool("OFFGRIDSKIP", true);
+        // lets what it holds back run again at once, and the offgrid behaviour follow the setting alone.
+        inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
 #endif  // HW_UNIFIED_S3
 
         // The double/triple battery checkboxes are hidden in the UI for integrations

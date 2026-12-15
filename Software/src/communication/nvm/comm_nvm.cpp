@@ -274,7 +274,7 @@ void init_stored_settings() {
   periodic_bms_reset_skip_balancing = settings.getBool("PERBMSSKIPBAL", false);
 #ifdef HW_UNIFIED_S3
   // On unless switched off. Without an inverter_off_grid port there is nothing for it to act on.
-  inverter_off_grid_skip_reset = settings.getBool("OFFGRIDSKIP", true);
+  inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
 #endif  // HW_UNIFIED_S3
   remote_bms_reset = settings.getBool("REMBMSRESET", false);
   datalayer.system.info.CPU_measurement_enabled = settings.getBool("MEASURECPUTEMP", false);

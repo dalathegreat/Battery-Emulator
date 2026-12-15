@@ -47,8 +47,8 @@ static const EVENTS_ENUM_TYPE OFFGRID_DOWNGRADED_EVENTS[] = {
 };
 
 /* The downgrade applies with "Inverter run entirely offgrid" ticked, and on the Unified firmware
-   also while the inverter reports running off grid on its inverter_off_grid input, unless "Skip
-   reset when inverter goes off grid" is switched off. Either one is enough, so the inverter
+   also while the inverter reports running off grid on its inverter_off_grid input, unless "Keep
+   battery available when inverter goes off grid" is switched off. Either one is enough, so the inverter
    coming back on grid never lifts the downgrade the setting asks for. */
 static bool offgrid_downgrade_active() {
   return user_selected_inverter_offgrid || inverter_off_grid_takeover();
@@ -629,7 +629,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
           "Inverter asked the emulator to restart, but the request was declined. "
           "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
-      if (inverter_off_grid_skip_reset) {
+      if (inverter_off_grid_keep_battery) {
         message += " While the inverter is off grid, a request is declined even with that setting on.";
       }
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
@@ -639,9 +639,11 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
     case EVENT_INVERTER_OFF_GRID:
-      return inverter_off_grid_skip_reset
-                 ? "Inverter is running off grid. Until it is back on grid, BMS resets from the schedule or MQTT "
-                   "are skipped, and the emulator behaves as with 'Inverter run entirely offgrid' ticked."
+      return inverter_off_grid_keep_battery
+                 ? "Inverter is running off grid. Until it is back on grid, the battery is kept available: BMS "
+                   "resets from the schedule or MQTT, restarts asked for over MQTT or by the inverter, and BYD Atto 3 "
+                   "balancing cycles are held back, MQTT discharge limits are set aside, and a missing inverter is "
+                   "only a warning."
                  : "Inverter is running off grid.";
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:

@@ -8,20 +8,21 @@
 
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 
-// "Skip reset when inverter goes off grid", on unless switched off in the settings.
-extern bool inverter_off_grid_skip_reset;
+// "Keep battery available when inverter goes off grid", on unless switched off in the settings.
+extern bool inverter_off_grid_keep_battery;
 
 /* Raises EVENT_INVERTER_OFF_GRID while the inverter reports running off grid, and clears it when
-   the inverter is back on grid. With the setting on, the off grid spell also skips the periodic
-   and MQTT BMS resets, and has the emulator behave as with "Inverter run entirely offgrid" ticked.
-   Takes the debounced signal on every pass, so a change of the setting applies on the next one. */
+   the inverter is back on grid. With the setting on, the off grid spell also holds back what would
+   take the battery from the house, see inverter_off_grid_takeover(). Takes the debounced signal on
+   every pass, so a change of the setting applies on the next one. */
 void handle_inverter_off_grid(bool off_grid);
 
 // True while the inverter reports running off grid, whatever the setting.
 bool inverter_is_off_grid();
 
-/* True while the inverter is off grid with the setting on: the BMS resets that are not started
-   by hand are skipped, and the offgrid behaviour applies whether that setting is ticked or not. */
+/* True while the inverter is off grid with the setting on. The BMS resets and restarts not started
+   on the web page, the BYD Atto 3 balancing cycle and the MQTT discharge limit hold back then, and
+   the offgrid behaviour applies whether that setting is ticked or not. */
 bool inverter_off_grid_takeover();
 
 #else

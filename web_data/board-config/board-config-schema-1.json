@@ -680,7 +680,7 @@
     },
     "port_inverter_off_grid": {
       "title": "Inverter off grid input",
-      "description": "The off grid signal of an inverter with a full backup function, such as the 12 V on IO 0 of a Fronius GEN24 that locks out the grid contactors, through an optocoupler. Raises the INVERTER_OFF_GRID event, and with the settings page's \"Skip reset when inverter goes off grid\" skips the periodic and MQTT BMS resets and behaves as with \"Inverter run entirely offgrid\" ticked while the inverter is off grid.",
+      "description": "The off grid signal of an inverter with a full backup function, such as the 12 V on IO 0 of a Fronius GEN24 that locks out the grid contactors, through an optocoupler. Raises the INVERTER_OFF_GRID event, and with the settings page's \"Keep battery available when inverter goes off grid\" holds back what would take the battery from the house while the inverter is off grid: BMS resets and restarts not started on the web page, BYD Atto 3 balancing cycles and MQTT discharge limits. A missing inverter only raises a warning meanwhile.",
       "type": "object",
       "additionalProperties": false,
       "required": [
