@@ -13,9 +13,8 @@
 
 /* General log lines are stamped with the uptime, and once the clock is valid with the time in UTC,
    without the year: 11.29 21:20:00.123. Syslog lines get it in full as their RFC 5424 TIMESTAMP,
-   2026-11-29T21:20:00.123Z. Small flash devices too: they have no NTP, but an inverter can still set
-   the clock. The stamps are always UTC, with no timezone or DST: showing local time is up to the UI,
-   or to the syslog server. */
+   2026-11-29T21:20:00.123Z. The stamps are always UTC, with no timezone or DST: showing local time is
+   up to the UI, or to the syslog server. */
 #define MAX_LENGTH_TIME_STR 20
 
 bool previous_message_was_newline = true;

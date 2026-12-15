@@ -14,14 +14,12 @@ static constexpr uint64_t US_PER_S = 1000000;
    the RTC counter says the emulator has run since power-on, which after weeks can be hours off. */
 static constexpr uint64_t RESTORE_WITHIN_US = 2 * 3600 * US_PER_S;
 
-#ifndef SMALL_FLASH_DEVICE
 bool clock_from_ntp = false;
 
 /* NTP is the more accurate, so the inverter's time is ignored for this long after NTP set the clock.
    Without internet NTP stops setting it, and then the inverter takes over */
 static constexpr uint64_t NTP_WINS_FOR_MS = 2 * 3600 * 1000;
 static uint64_t ntp_set_ms = 0;
-#endif  // SMALL_FLASH_DEVICE
 
 /* The time the clock was last set to, and the RTC counter at that moment. On the ESP32 this is in
    RTC memory, which a restart of the firmware leaves alone. After a power cycle it holds whatever
@@ -125,21 +123,16 @@ static bool set_clock(uint64_t utc_us) {
 }
 
 bool clock_set_utc(uint64_t utc_s) {
-#ifndef SMALL_FLASH_DEVICE
   if (clock_from_ntp && millis64() - ntp_set_ms < NTP_WINS_FOR_MS) {
     return false;  // NTP wins
   }
-#endif  // SMALL_FLASH_DEVICE
   if (utc_s < EARLIEST_UTC_S || !set_clock(utc_s * US_PER_S)) {
     return false;
   }
-#ifndef SMALL_FLASH_DEVICE
   clock_from_ntp = false;
-#endif  // SMALL_FLASH_DEVICE
   return true;
 }
 
-#ifndef SMALL_FLASH_DEVICE
 bool clock_set_ntp_us(uint64_t utc_us) {
   if (utc_us < EARLIEST_UTC_S * US_PER_S || !set_clock(utc_us)) {
     return false;
@@ -148,7 +141,6 @@ bool clock_set_ntp_us(uint64_t utc_us) {
   ntp_set_ms = millis64();
   return true;
 }
-#endif  // SMALL_FLASH_DEVICE
 
 uint64_t clock_utc_s() {
   return clock_valid ? read_clock_s() : 0;

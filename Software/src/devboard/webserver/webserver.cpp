@@ -703,11 +703,12 @@ void init_webserver() {
   };
 
   const char* stringSettingNames[] = {
-      "APPASSWORD", "HOSTNAME",  "MQTTSERVER", "MQTTUSER", "MQTTPASSWORD", "HTTPUSER", "HTTPPASS",
-      "LOCALIP",    "GATEWAY",   "SUBNET",     "DNS",      "HADISCTOPIC",  "SYSLOGIP", "ESPNOWMACS",
+      "APPASSWORD", "HOSTNAME", "MQTTSERVER", "MQTTUSER", "MQTTPASSWORD", "HTTPUSER", "HTTPPASS",
+      "LOCALIP",    "GATEWAY",  "SUBNET",     "DNS",      "HADISCTOPIC",  "SYSLOGIP", "ESPNOWMACS",
 #ifndef SMALL_FLASH_DEVICE
-      "NTPSERVER",  "GIVSERIAL",
+      "GIVSERIAL",
 #endif  // SMALL_FLASH_DEVICE
+      "NTPSERVER",
   };
 
   // Balancing strategy of the 1st, 2nd and 3rd Nissan LEAF pack

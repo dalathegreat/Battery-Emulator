@@ -368,10 +368,8 @@ void init_stored_settings() {
   wifi_static_gateway = settings.getIP("GATEWAY");
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
-#ifndef SMALL_FLASH_DEVICE
   // The clock NTP sets stays UTC, so no timezone or DST setting goes next to it: that is for the UI
   ntp_server = settings.getString("NTPSERVER").c_str();
-#endif  // SMALL_FLASH_DEVICE
 
   mqtt_server = settings.getString("MQTTSERVER").c_str();
   mqtt_port = settings.getUInt("MQTTPORT", 1883);
