@@ -329,7 +329,7 @@ uint16_t RenaultZoeGen2Battery::handle_pid(uint16_t pid, uint32_t value, const u
       battery_interlock_polled = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
       break;
     case POLL_KWH:
-      battery_kwh = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_kwh = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_CURRENT:
       battery_current = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
@@ -353,19 +353,19 @@ uint16_t RenaultZoeGen2Battery::handle_pid(uint16_t pid, uint32_t value, const u
       battery_remaining_charge = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
       break;
     case POLL_BALANCE_CAPACITY_TOTAL:
-      battery_balance_capacity_total = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_capacity_total = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_TOTAL:
       battery_balance_time_total = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
       break;
     case POLL_BALANCE_CAPACITY_SLEEP:
-      battery_balance_capacity_sleep = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_capacity_sleep = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_SLEEP:
       battery_balance_time_sleep = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
       break;
     case POLL_BALANCE_CAPACITY_WAKE:
-      battery_balance_capacity_wake = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_capacity_wake = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_WAKE:
       battery_balance_time_wake = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
@@ -425,7 +425,7 @@ uint16_t RenaultZoeGen2Battery::handle_pid(uint16_t pid, uint32_t value, const u
       }
       break;
     case POLL_PACK_TIME:
-      battery_pack_time = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_pack_time = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_SOC_MIN:
       battery_soc_min = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
