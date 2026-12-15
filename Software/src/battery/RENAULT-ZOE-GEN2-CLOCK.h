@@ -15,9 +15,11 @@
 
    This clock starts from the pack's own saved vehicle time (UDS 0x9261) plus one minute, and holds
    0x376 back until that has been read. From there it counts on, and only ever moves forward: to a
-   later real time (UTC from NTP over Wi-Fi, or from the inverter) when there is one, or to a later
-   saved time if the pack reports one. A real time that is behind is ignored. Nothing is stored in
-   flash. Should the time ever have to go back, an NVROL reset clears the pack's saved time.
+   later real time (the emulator's clock, clock_utc_s(), whatever set it) when there is one, or to a
+   later saved time if the pack reports one. A real time that is behind is ignored, so without any
+   real time, or with one that is wrong and behind, the pack still sees its time run on. Nothing is
+   stored in flash. Should the time ever have to go back, an NVROL reset clears the pack's saved
+   time.
 
    Times are in seconds since PRODUCTION_UTC_S, the epoch the 0x376 encoding counts from. */
 class RenaultZoeGen2Clock {
@@ -82,7 +84,7 @@ class RenaultZoeGen2Clock {
   static const char* source_name(Source s) {
     switch (s) {
       case Source::RealTime:
-        return "real time (NTP/inverter)";
+        return "real time (emulator clock)";
       case Source::PackSaved:
         return "time saved in the pack + 1 min";
       default:

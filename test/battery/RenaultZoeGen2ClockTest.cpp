@@ -100,7 +100,7 @@ TEST(RenaultZoeGen2Clock, JumpsForwardToALaterRealTime) {
   Clock c;
   c.set_pack_saved_minutes(2886461);  // August 25, 2026
   c.tick(0);
-  c.tick(DEC_15_2026_UTC);  // NTP arrives: forward is fine
+  c.tick(DEC_15_2026_UTC);  // Real time arrives: forward is fine
   EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
   EXPECT_EQ(c.utc_s(), DEC_15_2026_UTC);
 
