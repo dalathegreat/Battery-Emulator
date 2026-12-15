@@ -6,31 +6,7 @@
 #include "../devboard/utils/common_functions.h"  //For CRC table
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
-#include "../devboard/utils/system_clock.h"  // clock_utc_s(): real time for 0x376
-
-#ifndef UNIT_TEST
-#include <esp_attr.h>    // RTC_NOINIT_ATTR
-#include <esp_system.h>  // esp_reset_reason()
-#endif
-
-/* The vehicle time last sent, one per battery, kept through a restart of the firmware. The pack stays
-   powered then, with that time in its memory. On the ESP32 this is in RTC memory, which a restart
-   leaves alone and a power cycle does not; the check value tells the two apart. No default values: a
-   constructor would clear it at every start. */
-struct ZoeTimeKept {
-  uint32_t seconds;
-  uint32_t check;
-};
-static constexpr uint32_t ZOE_TIME_KEPT_KEY = 0x5A4F4532;  // "ZOE2"
-#ifdef UNIT_TEST
-static ZoeTimeKept zoe_time_kept[3];
-#else
-static RTC_NOINIT_ATTR ZoeTimeKept zoe_time_kept[3];
-#endif
-
-static ZoeTimeKept& time_kept_for(uint8_t battery_index) {
-  return zoe_time_kept[(battery_index >= 1 && battery_index <= 3) ? battery_index - 1 : 0];
-}
+#include "../devboard/utils/system_clock.h"  // clock_utc_s(): real time for 0x376, clock_set_utc()
 
 /* TODO
 - Add //NVROL Reset
@@ -538,25 +514,13 @@ void RenaultZoeGen2Battery::transmit_can(unsigned long currentMillis) {
     previousMillis1000 = currentMillis;
 
     // The vehicle time for 0x376: from the pack's saved time, never backwards
-    ZoeTimeKept& kept = time_kept_for(battery_index);
-    if (!time_kept_checked) {
-      time_kept_checked = true;
-#ifndef UNIT_TEST
-      if (esp_reset_reason() != ESP_RST_POWERON && kept.check == (kept.seconds ^ ZOE_TIME_KEPT_KEY)) {
-        vehicle_clock.set_restart_floor(kept.seconds);
-      }
-#endif
-    }
     const bool was_known = vehicle_clock.known();
     vehicle_clock.tick(clock_utc_s());
     if (!was_known && vehicle_clock.known()) {
       logging.printf("Zoe Gen2: sending vehicle time, from the %s\n",
                      RenaultZoeGen2Clock::source_name(vehicle_clock.time_source()));
     }
-    if (vehicle_clock.known()) {
-      kept.seconds = vehicle_clock.seconds_since_epoch();
-      kept.check = kept.seconds ^ ZOE_TIME_KEPT_KEY;
-    }
+    keep_time_in_emulator_clock(currentMillis);
 
     transmit_can_frame(&ZOE_5F8);  //Vehicle ID
     transmit_can_frame(&ZOE_6BF);  //Total Boost Time
@@ -565,6 +529,30 @@ void RenaultZoeGen2Battery::transmit_can(unsigned long currentMillis) {
   if (!UserRequestNVROLReset) {
     // UDS PID polling and DTC handling (Only if not NVROL reset in progress)
     transmit_uds_can(currentMillis);
+  }
+}
+
+void RenaultZoeGen2Battery::keep_time_in_emulator_clock(unsigned long currentMillis) {
+  /* A restart of the firmware leaves the pack powered, with the time last sent in its memory. The
+     emulator's clock keeps its time through a restart (RTC memory), but only once something has set
+     it. Without a real time it is set from the vehicle time here, so after a restart the pack sees
+     its time run on rather than start again from the one it saved. The emulator's clock only restores
+     a time set less than 2 hours before the restart, so it is set again every 10 minutes while it
+     still agrees with the vehicle time. A real time that is behind is left alone. */
+  if (!vehicle_clock.known()) {
+    return;
+  }
+  const uint64_t vehicle_s = vehicle_clock.utc_s();
+  const uint64_t emulator_s = clock_utc_s();
+  if (emulator_s == 0) {
+    if (clock_set_utc(vehicle_s)) {
+      previousMillisClockKept = currentMillis;
+      logging.println("Zoe Gen2: no real time, emulator clock set from the vehicle time");
+    }
+  } else if (currentMillis - previousMillisClockKept >= CLOCK_KEPT_INTERVAL_MS && emulator_s + 2 >= vehicle_s &&
+             vehicle_s + 2 >= emulator_s) {
+    previousMillisClockKept = currentMillis;
+    clock_set_utc(emulator_s);
   }
 }
 

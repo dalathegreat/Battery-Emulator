@@ -240,7 +240,9 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t temporary_variable = 0;
   // The vehicle time sent in 0x376: held back until a time is known that cannot be behind (see RENAULT-ZOE-GEN2-CLOCK.h)
   RenaultZoeGen2Clock vehicle_clock;
-  bool time_kept_checked = false;  // Whether the time kept through a restart has been looked at
+  unsigned long previousMillisClockKept = 0;                     // When the emulator's clock was last set
+  static const unsigned long CLOCK_KEPT_INTERVAL_MS = 600000UL;  // Set it again this often
+  void keep_time_in_emulator_clock(unsigned long currentMillis);
 
   CAN_frame ZOE_0EE = {//Pedal position
                        .FD = false,

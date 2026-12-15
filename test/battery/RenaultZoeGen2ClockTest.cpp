@@ -146,40 +146,6 @@ TEST(RenaultZoeGen2Clock, MovesForwardWhenThePackSavesALaterTime) {
   EXPECT_EQ(c.minutes_since_epoch(), 2886461u + 1440 + 1);
 }
 
-TEST(RenaultZoeGen2Clock, StartsFromTheTimeSentBeforeARestart) {
-  // A restart of the firmware: the pack stayed powered and last saw December 15, not its saved
-  // August 25, and there is no real time
-  const uint32_t sent_before = (uint32_t)(DEC_15_2026_UTC - Clock::PRODUCTION_UTC_S);
-  Clock c;
-  c.set_restart_floor(sent_before);
-  c.tick(0);
-  EXPECT_FALSE(c.known());  // Still waits for the pack's saved time first
-  c.set_pack_saved_minutes(2886461);
-  c.tick(0);
-  EXPECT_EQ(c.time_source(), Clock::Source::KeptThroughRestart);
-  EXPECT_EQ(c.seconds_since_epoch(), sent_before);
-  c.tick(0);
-  EXPECT_EQ(c.seconds_since_epoch(), sent_before + 1);
-}
-
-TEST(RenaultZoeGen2Clock, IgnoresATimeKeptThroughARestartBehindThePack) {
-  Clock c;
-  c.set_restart_floor(2886000u * 60);  // Before the pack's saved time
-  c.set_pack_saved_minutes(2886461);
-  c.tick(0);
-  EXPECT_EQ(c.time_source(), Clock::Source::PackSaved);
-  EXPECT_EQ(c.minutes_since_epoch(), 2886462u);
-}
-
-TEST(RenaultZoeGen2Clock, ALaterRealTimeWinsOverTheTimeKeptThroughARestart) {
-  Clock c;
-  c.set_restart_floor((uint32_t)(DEC_15_2026_UTC - Clock::PRODUCTION_UTC_S) - 3600);
-  c.set_pack_saved_minutes(2886461);
-  c.tick(DEC_15_2026_UTC);
-  EXPECT_EQ(c.time_source(), Clock::Source::RealTime);
-  EXPECT_EQ(c.utc_s(), DEC_15_2026_UTC);
-}
-
 TEST(RenaultZoeGen2Clock, ReadsTheBuildDate) {
   EXPECT_EQ(Clock::utc_from_build_date("Dec 15 2026"), DEC_15_2026_UTC - 12 * 3600);
   EXPECT_EQ(Clock::utc_from_build_date("Jan  1 1970"), 0u);
