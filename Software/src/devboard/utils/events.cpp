@@ -2,13 +2,11 @@
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
 #include <atomic>
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
-#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
-#endif
 
 typedef struct {
   EVENTS_STRUCT_TYPE entries[EVENT_NOF_EVENTS];
@@ -53,11 +51,7 @@ static const EVENTS_ENUM_TYPE OFFGRID_DOWNGRADED_EVENTS[] = {
    reset when inverter goes off grid" is switched off. Either one is enough, so the inverter
    coming back on grid never lifts the downgrade the setting asks for. */
 static bool offgrid_downgrade_active() {
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
   return user_selected_inverter_offgrid || inverter_off_grid_takeover();
-#else
-  return user_selected_inverter_offgrid;
-#endif
 }
 
 static EVENTS_LEVEL_TYPE effective_level(EVENTS_ENUM_TYPE event) {

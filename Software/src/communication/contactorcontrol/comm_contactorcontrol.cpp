@@ -6,9 +6,7 @@
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/led_handler.h"
 #include "../../inverter/INVERTERS.h"
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 #include "../inverter_off_grid/comm_inverter_off_grid.h"
-#endif
 #ifndef UNIT_TEST
 #include "driver/gpio.h"  // gpio_hold_en / gpio_hold_dis / gpio_deep_sleep_hold_en
 #endif
@@ -569,7 +567,6 @@ enum class PeriodicResetVerdict {
    string literal. Note that an unknown SOC reads as 0 and therefore also defers the reset
    while the low SOC guard is enabled, which is the safe direction. */
 static PeriodicResetVerdict periodic_bms_reset_verdict(const char** reason) {
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
   /* An inverter running off grid has the battery as its only source besides PV, and the reset
      pauses the battery, so the backed up loads would lose their power. Checked first, so that no
      other guard lets the reset through meanwhile. */
@@ -577,7 +574,6 @@ static PeriodicResetVerdict periodic_bms_reset_verdict(const char** reason) {
     *reason = "inverter is off grid";
     return PeriodicResetVerdict::SkipOffGrid;
   }
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
 
   // Low SOC defers: there is little point recalibrating against a nearly empty pack, and we
   // want the reset to happen as soon as it is worthwhile rather than a whole period later.

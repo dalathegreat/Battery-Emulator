@@ -6,6 +6,8 @@
    off grid, such as the 12 V the Fronius GEN24 puts on IO 0 to lock out the grid contactors, and
    an optocoupler brings that to a GPIO. */
 
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+
 // "Skip reset when inverter goes off grid", on unless switched off in the settings.
 extern bool inverter_off_grid_skip_reset;
 
@@ -21,6 +23,18 @@ bool inverter_is_off_grid();
 /* True while the inverter is off grid with the setting on: the BMS resets that are not started
    by hand are skipped, and the offgrid behaviour applies whether that setting is ticked or not. */
 bool inverter_off_grid_takeover();
+
+#else
+
+// The other boards have no such input, so to them the inverter is never off grid.
+inline bool inverter_is_off_grid() {
+  return false;
+}
+inline bool inverter_off_grid_takeover() {
+  return false;
+}
+
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
 
 #ifdef HW_UNIFIED_S3
 // Claims and sets up the input the board config enables. Call once the config has loaded.
