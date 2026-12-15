@@ -539,10 +539,10 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
 
-// Fills out, which may be nullptr when we only want the findings. Returns false
-// when the document cannot be used at all, as opposed to individual ports being
+// Fills cfg, which the caller passes in freshly constructed. Returns false when
+// the document cannot be used at all, as opposed to individual ports being
 // rejected.
-bool parse_document(const char* json, size_t length, BoardConfig* out, std::vector<ConfigIssue>& issues) {
+bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vector<ConfigIssue>& issues) {
   if (length == 0 || length > BOARD_CONFIG_MAX_BYTES) {
     issues.push_back({ConfigIssueLevel::Error, "",
                       "File is empty or larger than the " + std::to_string(BOARD_CONFIG_MAX_BYTES) + " byte limit"});
@@ -576,9 +576,6 @@ bool parse_document(const char* json, size_t length, BoardConfig* out, std::vect
     return false;
   }
 
-  BoardConfig scratch;
-  BoardConfig& cfg = (out != nullptr) ? *out : scratch;
-  cfg = BoardConfig();
   cfg.name = doc["board"]["name"] | "Unnamed board";
   cfg.pin_layout = doc["board"]["pin_layout"] | "";
   cfg.revision = doc["board"]["revision"] | "";
@@ -1051,7 +1048,13 @@ bool interface_for_description(const char* description, comm_interface& out) {
 
 bool validate_board_config(const char* json, size_t length, std::vector<ConfigIssue>& issues) {
   issues.clear();
-  if (!parse_document(json, length, nullptr, issues)) {
+  // On the heap: the upload handler runs this on the 4 KB AsyncTCP task stack.
+  std::unique_ptr<BoardConfig> scratch(new (std::nothrow) BoardConfig());
+  if (!scratch) {
+    issues.push_back({ConfigIssueLevel::Error, "", "Not enough memory to check the file"});
+    return false;
+  }
+  if (!parse_document(json, length, *scratch, issues)) {
     return false;
   }
   for (const auto& issue : issues) {
@@ -1072,7 +1075,11 @@ void erase_board_config() {
   } else {
     logging.println("Board config: filesystem could not be formatted");
   }
-  board_config = BoardConfig();
+  // On the heap: both factory resets run this on a 4 KB task stack.
+  std::unique_ptr<BoardConfig> fresh(new (std::nothrow) BoardConfig());
+  if (fresh) {
+    board_config = std::move(*fresh);
+  }
 }
 
 bool store_board_config(const char* json, size_t length) {
@@ -1137,7 +1144,8 @@ void init_board_config() {
   f.close();
 
   std::vector<ConfigIssue> issues;
-  bool usable = parse_document(buffer.get(), length, &board_config, issues);
+  board_config = BoardConfig();
+  bool usable = parse_document(buffer.get(), length, board_config, issues);
   board_config.issues = issues;
 
   if (!usable) {
