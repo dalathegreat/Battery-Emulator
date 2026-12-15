@@ -101,6 +101,26 @@ static uint64_t read_clock_us() {
 }
 #endif
 
+// An inverter that sends its time more often than this sets the clock only this often
+static constexpr uint64_t HOURLY_SYNC_MS = 3600 * 1000;
+
+bool HourlyClockSync::offer(uint64_t utc_s) {
+  const uint64_t now_ms = millis64();
+  if (synced && now_ms - synced_ms < HOURLY_SYNC_MS) {
+    return false;
+  }
+  const bool first = !clock_valid;
+  if (!clock_set_utc(utc_s)) {
+    return false;
+  }
+  synced = true;
+  synced_ms = now_ms;
+  if (first) {
+    logging.println("Clock set from the inverter's time");
+  }
+  return true;
+}
+
 static uint32_t anchor_checksum() {
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&anchor);
   uint32_t hash = 2166136261u;  // FNV-1a
