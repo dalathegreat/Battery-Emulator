@@ -359,19 +359,19 @@ uint16_t RenaultZoeGen2Battery::handle_pid(uint16_t pid, uint32_t value, const u
       battery_balance_capacity_total = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_TOTAL:
-      battery_balance_time_total = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_time_total = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_CAPACITY_SLEEP:
       battery_balance_capacity_sleep = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_SLEEP:
-      battery_balance_time_sleep = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_time_sleep = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_CAPACITY_WAKE:
       battery_balance_capacity_wake = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BALANCE_TIME_WAKE:
-      battery_balance_time_wake = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      battery_balance_time_wake = value;  // 3-4 byte value (CanZE): keep every byte
       break;
     case POLL_BMS_STATE:
       battery_bms_state = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];

@@ -217,11 +217,11 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t battery_charging_status = 0;
   uint16_t battery_remaining_charge = 0;
   uint32_t battery_balance_capacity_total = 0;
-  uint16_t battery_balance_time_total = 0;
+  uint32_t battery_balance_time_total = 0;
   uint32_t battery_balance_capacity_sleep = 0;
-  uint16_t battery_balance_time_sleep = 0;
+  uint32_t battery_balance_time_sleep = 0;
   uint32_t battery_balance_capacity_wake = 0;
-  uint16_t battery_balance_time_wake = 0;
+  uint32_t battery_balance_time_wake = 0;
   uint16_t battery_bms_state = 0;
   uint16_t battery_balance_switches = 0;
   uint16_t battery_energy_complete = 0;
