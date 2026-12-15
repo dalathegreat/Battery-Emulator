@@ -65,6 +65,7 @@ class TeslaLegacyBattery : public CanBattery {
   TeslaBattery::SocHold soc_hold;          // the held UI SOC for the inverter
   uint16_t nominal_full_x10_received = 0;  // 0x382 bits 0-9, 1023 = not available
   TeslaBattery::EnergyHold nominal_full_hold;
+  uint32_t hwid_capacity_Wh = 30000;  // the capacity of the hardware ID, the 30 kWh default until the ID arrives
   TeslaBattery::EnergyHold nominal_remaining_hold;  // Wh
   uint16_t nominal_remaining_x10_received = 0;      // 0x382 bits 11-21, 0x7FF = not available
   uint8_t battery_BMS_state = 0;

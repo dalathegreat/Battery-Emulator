@@ -64,8 +64,8 @@ void init_stored_settings() {
   datalayer.system.info.equipment_stop_active = settings.getBool("EQUIPMENT_STOP", false);
   if (datalayer.system.info.equipment_stop_active) {
     DEBUG_PRINTF("Equipment stop status set in boot.");
-    set_event(EVENT_EQUIPMENT_STOP, 1);
   }
+  sync_state_events();
 
   //settings.clear();  // If this clear function is executed, no settings will be read from storage. For dev
 

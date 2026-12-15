@@ -67,7 +67,7 @@ static uint64_t rtc_ticks() {
 // At the rate the RTC clock runs at now, measured afresh. If that fails, the result is too long to
 // restore from
 static uint64_t rtc_ticks_to_us(uint64_t ticks) {
-  const uint32_t period = rtc_clk_cal(RTC_CAL_RTC_MUX, 1024);
+  const uint32_t period = rtc_clk_cal(CLK_CAL_RTC_SLOW, 1024);
   return period ? rtc_time_slowclk_to_us(ticks, period) : UINT64_MAX;
 }
 

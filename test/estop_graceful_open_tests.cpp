@@ -98,3 +98,49 @@ TEST_F(EstopGracefulOpenTest, InverterCommandedOpeningStaysImmediate) {
   EXPECT_EQ(contactorStatus, DISCONNECTED)
       << "Inverter-commanded opening keeps today's immediate behavior - the inverter has already stopped power";
 }
+
+// Clearing the event log must not lift an equipment stop that is still latched: the
+// event drives system_status to FAULT, so it has to be back as soon as the log is cleared.
+TEST_F(EstopGracefulOpenTest, ClearingEventsKeepsEquipmentStopFault) {
+  init_events();  // Event levels are only assigned here; FAULT needs EQUIPMENT_STOP at ERROR
+  setBatteryPause(true, false, EquipmentStop::STOP, false);
+  ASSERT_EQ(datalayer.system.status.system_status, FAULT);
+
+  reset_all_events();
+  EXPECT_EQ(get_event_pointer(EVENT_EQUIPMENT_STOP)->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+
+  setBatteryPause(false, false, EquipmentStop::RESUME, false);
+  reset_all_events();
+  EXPECT_EQ(get_event_pointer(EVENT_EQUIPMENT_STOP)->state, EVENT_STATE_INACTIVE);
+  EXPECT_NE(datalayer.system.status.system_status, FAULT);
+}
+
+// A clear asked for from another task is only recorded; core_loop carries it out.
+TEST_F(EstopGracefulOpenTest, RequestedEventResetIsDeferredToCoreLoop) {
+  set_event(EVENT_PAUSE_END, 0);
+  request_reset_all_events();
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->state, EVENT_STATE_ACTIVE) << "Nothing cleared off core_loop";
+
+  handle_reset_all_events_request();
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->state, EVENT_STATE_INACTIVE);
+
+  set_event(EVENT_PAUSE_END, 0);
+  handle_reset_all_events_request();
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->state, EVENT_STATE_ACTIVE) << "One request clears once";
+}
+
+// set_or_clear_event only touches an event that disagrees with its condition.
+TEST_F(EstopGracefulOpenTest, SetOrClearEventIsIdempotent) {
+  set_or_clear_event(EVENT_PAUSE_END, true);
+  set_or_clear_event(EVENT_PAUSE_END, true);
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->occurences, 1) << "Unchanged condition must not re-raise";
+
+  set_or_clear_event(EVENT_PAUSE_END, false);
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_END)->state, EVENT_STATE_INACTIVE);
+
+  set_event_latched(EVENT_PAUSE_BEGIN, 0);
+  set_or_clear_event(EVENT_PAUSE_BEGIN, true);
+  EXPECT_EQ(get_event_pointer(EVENT_PAUSE_BEGIN)->state, EVENT_STATE_ACTIVE_LATCHED) << "Latched counts as set";
+}
