@@ -11,10 +11,11 @@
 //Do not add new integrations below
 #include "AFORE-CAN.h"
 #include "BYD-CAN.h"
-#include "BYD-MODBUS.h"
 #include "FERROAMP-CAN.h"
 #include "FOXESS-CAN.h"
 #include "FOXESS-EP-CAN.h"
+#include "FRONIUS-MODBUS-V1.h"
+#include "FRONIUS-MODBUS-V2.h"
 #include "GROWATT-HV-CAN.h"
 #include "GROWATT-LV-CAN.h"
 #include "GROWATT-WIT-CAN.h"
@@ -60,6 +61,8 @@ bool user_selected_pylon_invert_byteorder = false;
 bool user_selected_inverter_deye_workaround = false;
 bool user_selected_primo_gen24 =
     false;  //Used by BYD-Modbus (Fronius Primo Gen24) inverters to determine if we should cap voltage to 450V or not
+bool user_selected_fronius_iso_check =
+    false;  //Used by Fronius Generic Storage: should the inverter include the battery in its insulation test?
 
 bool inverter_low_pass_filter = false;  //Should the charge/discharge limits be filtered with a low pass filter?
 
@@ -91,6 +94,7 @@ bool inverter_type_uses_rs485(InverterProtocolType type) {
   // Modbus protocol here, or the settings page will hide the interface it needs.
   switch (type) {
     case InverterProtocolType::BydModbus:
+    case InverterProtocolType::FroniusGenericStorage:
     case InverterProtocolType::Kostal:
     case InverterProtocolType::PylonLV485:
 #ifndef SMALL_FLASH_DEVICE
@@ -103,6 +107,9 @@ bool inverter_type_uses_rs485(InverterProtocolType type) {
 }
 static_assert(std::is_base_of<ModbusInverterProtocol, BydModbusInverter>::value,
               "inverter_type_uses_rs485() lists BydModbus, which no longer derives from ModbusInverterProtocol");
+static_assert(std::is_base_of<ModbusInverterProtocol, FroniusGenericStorageInverter>::value,
+              "inverter_type_uses_rs485() lists FroniusGenericStorage, which no longer derives from "
+              "ModbusInverterProtocol");
 static_assert(std::is_base_of<Rs485InverterProtocol, KostalInverterProtocol>::value,
               "inverter_type_uses_rs485() lists Kostal, which no longer derives from Rs485InverterProtocol");
 static_assert(std::is_base_of<Rs485InverterProtocol, PylonLV485InverterProtocol>::value,
@@ -144,6 +151,9 @@ extern const char* name_for_inverter_type(InverterProtocolType type) {
 
     case InverterProtocolType::FoxessEp:
       return FoxessEpCanInverter::Name;
+
+    case InverterProtocolType::FroniusGenericStorage:
+      return FroniusGenericStorageInverter::Name;
 
     case InverterProtocolType::GrowattHv:
       return GrowattHvInverter::Name;
@@ -256,6 +266,10 @@ bool setup_inverter() {
 
     case InverterProtocolType::FoxessEp:
       inverter = new FoxessEpCanInverter();
+      break;
+
+    case InverterProtocolType::FroniusGenericStorage:
+      inverter = new FroniusGenericStorageInverter();
       break;
 
     case InverterProtocolType::GrowattHv:

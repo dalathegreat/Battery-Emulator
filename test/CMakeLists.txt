@@ -183,11 +183,12 @@ add_executable(tests
     ../Software/src/battery/VOLVO-SPA-HYBRID-BATTERY.cpp
     ../Software/src/inverter/AFORE-CAN.cpp
     ../Software/src/inverter/BYD-CAN.cpp
-    ../Software/src/inverter/BYD-MODBUS.cpp
     ../Software/src/inverter/DEYE-BOS-CAN.cpp
     ../Software/src/inverter/FERROAMP-CAN.cpp
     ../Software/src/inverter/FOXESS-CAN.cpp
     ../Software/src/inverter/FOXESS-EP-CAN.cpp
+    ../Software/src/inverter/FRONIUS-MODBUS-V1.cpp
+    ../Software/src/inverter/FRONIUS-MODBUS-V2.cpp
     ../Software/src/inverter/GIVENERGY-LV-FRAMES.cpp
     ../Software/src/inverter/GIVENERGY-LV-RS485.cpp
     ../Software/src/inverter/GROWATT-HV-CAN.cpp

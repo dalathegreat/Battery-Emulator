@@ -1,5 +1,5 @@
-#ifndef BYD_MODBUS_H
-#define BYD_MODBUS_H
+#ifndef FRONIUS_MODBUS_V1_H
+#define FRONIUS_MODBUS_V1_H
 
 #include <bitset>
 
@@ -14,36 +14,46 @@ class BydModbusInverter : public ModbusInverterProtocol {
    * else alone: colder than -20 C is a fault, not weather. Pure, so it can be tested directly */
   static int16_t clamp_cold_temperature(int16_t temperature_dC);
 
-  BydModbusInverter() : ModbusInverterProtocol(21) {}
+  // control_block is the first register of the ControlData block the inverter writes: 400 in
+  // GenericStorage v1, which this driver speaks, and 500 from v2 on (Fronius Generic Storage)
+  explicit BydModbusInverter(uint16_t control_block = 400) : ModbusInverterProtocol(21), control_block(control_block) {}
   const char* name() override { return Name; }
   bool setup() override;
-  void update_values();
-  static constexpr const char* Name = "BYD HVS/HVM over Modbus";
+  void update_values() override;
+  static constexpr const char* Name = "Fronius Generic Storage v1";
 
  protected:
   // Fills the registers that never change, and creates the FaultBuffers. Called once from setup()
-  void handle_static_data();
-
- private:
+  virtual void handle_static_data();
   void verify_temperature();
   // What this inverter reports, after the cold-weather cap. Kept here rather than written back
   // into the datalayer, which every other consumer reads.
   int16_t reported_temperature_min_dC = 0;
   int16_t reported_temperature_max_dC = 0;
   void verify_inverter_modbus();
-  // Consumes the ControlData block the inverter writes: WatchDogTimeout (402), UTC (403-406)
-  // and RebootCommand (407)
+  // Consumes the ControlData block the inverter writes: WatchDogTimeout (+2), UTC (+3 to +6),
+  // RebootCommand (+7) and DarkstartEnable (+8), counted from control_block
   void handle_inverter_control_data();
-  void handle_update_data_modbusp201_byd();
-  void handle_update_data_modbusp301_byd();
-  int16_t byd_power_W();
+  const uint16_t control_block;
+
+  /* FaultBuffers, 10 entries of 10 registers from 1000 on, which the inverter reads every 20 s. The
+     same block in both map versions, and the same BYD2 codes: version 2 names that table in
+     MsgPrefix, and for version 1 the inverter picks it by itself */
+  static constexpr uint16_t REG_FAULTS = 1000;
+  static constexpr uint8_t FAULT_ENTRIES = 10;
+  static constexpr uint8_t FAULT_ENTRY_SIZE = 10;
   // Turns emulator events into FaultBuffers entries, which the inverter shows in its event log
   void update_fault_buffers();
+  // A uint64 over four registers, high word first
+  void put_u64(uint16_t reg, uint64_t value);
+
+ private:
   void push_fault(uint16_t type, uint16_t severity, uint8_t battery, int16_t data, uint32_t now_ms);
   // Gives the entries written while the clock was not yet valid the time they were raised
   void stamp_faults(uint32_t now_ms);
-  // A uint64 over four registers, high word first
-  void put_u64(uint16_t reg, uint64_t value);
+  void handle_update_data_modbusp201_byd();
+  void handle_update_data_modbusp301_byd();
+  int16_t byd_power_W();
 
   // Register 303 status bits sent back to the inverter: bit 7 = normal operation,
   // bit 0 = charging, bit 1 = discharging
@@ -68,10 +78,6 @@ class BydModbusInverter : public ModbusInverterProtocol {
   uint16_t bms_char_dis_status = BYD_MODE_IDLE;
   bool all_401_values_equal = false;
 
-  // FaultBuffers, 10 entries of 10 registers from 1000 on, which the inverter reads every 20 s
-  static constexpr uint16_t REG_FAULTS = 1000;
-  static constexpr uint8_t FAULT_ENTRIES = 10;
-  static constexpr uint8_t FAULT_ENTRY_SIZE = 10;
   uint16_t fault_count = 0;
   /* Fault entries are stamped from the ESP32's clock, which the inverter's own clock sets (see
      system_clock.h). A fault raised before that clock is valid goes into the buffers with no
