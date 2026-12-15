@@ -129,7 +129,7 @@ body:
     id: battery_other
     attributes:
       label: Other Battery
-      description: Specify the battery if you selected Other.
+      description: Specify the battery if you selected **Other**.
 
   - type: dropdown
     id: inverter
@@ -171,7 +171,7 @@ body:
     id: inverter_other
     attributes:
       label: Other Inverter Protocol
-      description: Specify the protocol if you selected Other.
+      description: Specify the protocol if you selected **Other**.
 
   - type: input
     id: components_other
@@ -206,10 +206,21 @@ body:
     attributes:
       label: Battery-Emulator Firmware
       options:
+        - please select...
         - Unified firmware image
         - Hardware-specific, dedicated firmware image
     validations:
       required: true
+
+  - type: textarea
+    id: unified_config
+    attributes:
+      label: HAL config file
+      description: In case the error happens running an Unified image, paste your config json here
+      placeholder: Download from Hardware Configuration > Backup > board.json, paste contents of that file
+      render: json
+    validations:
+      required: false
 
   - type: checkboxes
     id: features
