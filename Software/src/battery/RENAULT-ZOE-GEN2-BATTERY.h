@@ -1,6 +1,7 @@
 #ifndef RENAULT_ZOE_GEN2_BATTERY_H
 #define RENAULT_ZOE_GEN2_BATTERY_H
 
+#include "RENAULT-ZOE-GEN2-CLOCK.h"
 #include "UdsCanBattery.h"
 
 class RenaultZoeGen2Battery : public UdsCanBattery {
@@ -232,14 +233,13 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t battery_fan_control = 0;
   uint16_t battery_fan_duty = 0;
   uint16_t battery_temporisation = 255;
-  uint16_t battery_time = 0;
+  uint32_t battery_time = 0;
   uint16_t battery_pack_time = 0;
   uint16_t battery_soc_min = 0;
   uint16_t battery_soc_max = 0;
   uint16_t temporary_variable = 0;
-  uint32_t ZOE_376_time_now_s = 1745452800;  // Initialized to make the battery think it is April 24, 2025
-  unsigned long kProductionTimestamp_s =
-      1614454107;  // Production timestamp in seconds since January 1, 1970. Production timestamp used: February 25, 2021 at 8:08:27 AM GMT
+  // The vehicle time sent in 0x376: held back until a time is known that cannot be behind (see RENAULT-ZOE-GEN2-CLOCK.h)
+  RenaultZoeGen2Clock vehicle_clock;
 
   CAN_frame ZOE_0EE = {//Pedal position
                        .FD = false,

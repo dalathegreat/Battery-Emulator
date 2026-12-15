@@ -1,9 +1,12 @@
 #include "RENAULT-ZOE-GEN2-BATTERY.h"
 #include <Arduino.h>
+#include <time.h>  // gmtime_r(), strftime()
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
 #include "../devboard/utils/common_functions.h"  //For CRC table
 #include "../devboard/utils/events.h"
+#include "../devboard/utils/logging.h"
+#include "../devboard/utils/system_clock.h"  // clock_utc_s(): real time for 0x376
 
 /* TODO
 - Add //NVROL Reset
@@ -158,6 +161,27 @@ String RenaultZoeGen2Battery::get_uds_info_html() {
              "<h4>Pack time: "              << battery_pack_time              << "</h4>"
              "<h4>SoC min: "                << battery_soc_min                << "</h4>"
              "<h4>SoC max: "                << battery_soc_max                << "</h4>";
+
+  content << "<h4>Vehicle time sent (0x376): ";
+  if (vehicle_clock.known()) {
+    char when[24];
+    const time_t t = (time_t)vehicle_clock.utc_s();
+    struct tm tm_utc;
+    gmtime_r(&t, &tm_utc);
+    strftime(when, sizeof(when), "%Y-%m-%d %H:%M UTC", &tm_utc);
+    content << when << " (" << RenaultZoeGen2Clock::source_name(vehicle_clock.time_source()) << ")";
+  } else {
+    content << "not yet, " << RenaultZoeGen2Clock::source_name(vehicle_clock.time_source());
+  }
+  content << "</h4>";
+  if (vehicle_clock.has_pack_saved()) {
+    char when[24];
+    const time_t t = (time_t)RenaultZoeGen2Clock::PRODUCTION_UTC_S + (time_t)vehicle_clock.pack_saved() * 60;
+    struct tm tm_utc;
+    gmtime_r(&t, &tm_utc);
+    strftime(when, sizeof(when), "%Y-%m-%d %H:%M UTC", &tm_utc);
+    content << "<h4>Vehicle time saved in pack: " << when << "</h4>";
+  }
 
   content << "<h4>Temporisation: ";
   if      (battery_temporisation == 255) content << "Not read yet";
@@ -391,7 +415,14 @@ uint16_t RenaultZoeGen2Battery::handle_pid(uint16_t pid, uint32_t value, const u
       battery_temporisation = (bool)(value);  //rx_frame.data.u8[4] >> 7;
       break;
     case POLL_TIME:
-      battery_time = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
+      // The vehicle time the pack saved, in the same three base-255 digits as 0x376
+      battery_time = value;
+      if (length >= 3) {
+        uint32_t saved_minutes;
+        if (RenaultZoeGen2Clock::decode(data, &saved_minutes)) {
+          vehicle_clock.set_pack_saved_minutes(saved_minutes);
+        }
+      }
       break;
     case POLL_PACK_TIME:
       battery_pack_time = (uint16_t)(value);  //(rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5];
@@ -471,14 +502,21 @@ void RenaultZoeGen2Battery::transmit_can(unsigned long currentMillis) {
 
     transmit_can_frame(&ZOE_373);  //HEVC Wakeup / Sleep message
     transmit_can_frame(&ZOE_375);  //HEVC Status message
-    transmit_can_frame_376();      //HEVC Time and Date
+    if (vehicle_clock.known()) {
+      transmit_can_frame_376();  //HEVC Time and Date. Held back until a time is known that cannot go backwards
+    }
   }
 
   if (currentMillis - previousMillis1000 >= INTERVAL_1_S) {
     previousMillis1000 = currentMillis;
 
-    // Time in seconds emulated
-    ZOE_376_time_now_s++;  // Increment by 1 second
+    // The vehicle time for 0x376: from the pack's saved time, never backwards
+    const bool was_known = vehicle_clock.known();
+    vehicle_clock.tick(clock_utc_s());
+    if (!was_known && vehicle_clock.known()) {
+      logging.printf("Zoe Gen2: sending vehicle time, from the %s\n",
+                     RenaultZoeGen2Clock::source_name(vehicle_clock.time_source()));
+    }
 
     transmit_can_frame(&ZOE_5F8);  //Vehicle ID
     transmit_can_frame(&ZOE_6BF);  //Total Boost Time
@@ -505,6 +543,7 @@ void RenaultZoeGen2Battery::setup(void) {  // Performs one time setup at startup
   // UDS: send requests to 0x18DADBF1, accept replies from the BMS on 0x18DAF1DB.
   setup_uds(0x18DADBF1, 0x18DAF1DB);
   static const uint16_t pid_scan_list[] = {
+      POLL_TIME,  // First: 0x376 is held back until the pack's saved vehicle time is known
       POLL_SOC,
       POLL_USABLE_SOC,
       POLL_SOH,
@@ -541,7 +580,6 @@ void RenaultZoeGen2Battery::setup(void) {  // Performs one time setup at startup
       POLL_FAN_CONTROL,
       POLL_FAN_DUTY,
       POLL_TEMPORISATION,
-      POLL_TIME,
       POLL_PACK_TIME,
       POLL_SOC_MIN,
       POLL_SOC_MAX,
@@ -646,22 +684,15 @@ void RenaultZoeGen2Battery::setup(void) {  // Performs one time setup at startup
 }
 
 void RenaultZoeGen2Battery::transmit_can_frame_376(void) {
-  unsigned int secondsSinceProduction = ZOE_376_time_now_s - kProductionTimestamp_s;
-  float minutesSinceProduction = (float)secondsSinceProduction / 60.0f;
-  float yearUnfloored = minutesSinceProduction / 255.0f / 255.0f;
-  int yearSeg = floor(yearUnfloored);
-  float remainderYears = yearUnfloored - yearSeg;
-  float remainderHoursUnfloored = (remainderYears * 255.0f);
-  int hourSeg = floor(remainderHoursUnfloored);
-  float remainderHours = remainderHoursUnfloored - hourSeg;
-  int minuteSeg = floor(remainderHours * 255.0f);
+  uint8_t digits[3];
+  RenaultZoeGen2Clock::encode(vehicle_clock.minutes_since_epoch(), digits);
 
-  ZOE_376.data.u8[0] = yearSeg;
-  ZOE_376.data.u8[1] = hourSeg;
-  ZOE_376.data.u8[2] = minuteSeg;
-  ZOE_376.data.u8[3] = yearSeg;
-  ZOE_376.data.u8[4] = hourSeg;
-  ZOE_376.data.u8[5] = minuteSeg;
+  ZOE_376.data.u8[0] = digits[0];
+  ZOE_376.data.u8[1] = digits[1];
+  ZOE_376.data.u8[2] = digits[2];
+  ZOE_376.data.u8[3] = digits[0];
+  ZOE_376.data.u8[4] = digits[1];
+  ZOE_376.data.u8[5] = digits[2];
 
   transmit_can_frame(&ZOE_376);
 }

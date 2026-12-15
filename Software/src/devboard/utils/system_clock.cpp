@@ -53,7 +53,9 @@ static uint64_t read_clock_s() {
   return (test_clock_us + (millis64() - test_clock_set_ms) * 1000) / US_PER_S;
 }
 #else
+#include <Arduino.h>   // configTime()
 #include <esp_attr.h>  // RTC_NOINIT_ATTR
+#include <esp_sntp.h>  // sntp_set_time_sync_notification_cb()
 #include <soc/rtc.h>   // rtc_time_get(), rtc_clk_cal(), rtc_time_slowclk_to_us()
 #include <sys/time.h>  // settimeofday()
 #include <time.h>      // time()
@@ -107,6 +109,29 @@ bool clock_set_utc(uint64_t utc_s) {
 uint64_t clock_utc_s() {
   return clock_valid ? read_clock_s() : 0;
 }
+
+#ifdef UNIT_TEST
+void clock_start_ntp() {}
+#else
+// Called by SNTP after each sync (the first one and then every hour). SNTP has set the system time
+// already; this marks it valid and anchors it, so it survives a restart of the firmware
+static void on_ntp_sync(struct timeval* tv) {
+  const bool first = !clock_valid;
+  if (clock_set_utc((uint64_t)tv->tv_sec) && first) {
+    logging.println("Clock set from network time (NTP)");
+  }
+}
+
+void clock_start_ntp() {
+  static bool started = false;
+  if (started) {
+    return;
+  }
+  started = true;
+  sntp_set_time_sync_notification_cb(on_ntp_sync);
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+}
+#endif
 
 void clock_restore() {
   if (anchor.magic != ANCHOR_MAGIC || anchor.checksum != anchor_checksum()) {
