@@ -58,6 +58,11 @@ class Kia64FDBattery : public UdsCanBattery {
   uint16_t crc16_xmodem_update(uint16_t crc, uint8_t data);
   bool hkg_canfd_crc_ok(uint32_t can_id, const uint8_t* d, uint8_t len);
 
+  bool soc_fallback_latched = false;                               // Latched: once true, stays true until reboot
+  static constexpr uint16_t SOC_DIVERGENCE_THRESHOLD_PPTT = 3000;  // 30.00% in 0.01% units (pptt)
+  static constexpr uint8_t SOC_DIVERGENCE_DEBOUNCE_CYCLES = 10;    // consecutive bad cycles before latching
+  uint8_t soc_divergence_counter = 0;
+
   static const int MAX_PACK_VOLTAGE_96S_DV = 4032;  //5000 = 500.0V
   static const int MIN_PACK_VOLTAGE_96S_DV = 2400;
   static const int MAX_PACK_VOLTAGE_108S_DV = 4536;
