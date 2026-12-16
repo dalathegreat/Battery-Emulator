@@ -13,9 +13,9 @@
 #include "../../devboard/hal/board_config.h"
 #endif
 #include "../../devboard/network/hostname.h"
-#include "../../devboard/safety/tesla_lfp_soc100.h"
 #include "../../devboard/network/ntp.h"
 #include "../../devboard/safety/safety.h"
+#include "../../devboard/safety/tesla_lfp_soc100.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
