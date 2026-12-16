@@ -27,7 +27,6 @@ class SmaSBSBydHvsInverter : public SmaInverterBase {
   bool transmit_can_batch_finished = false;
 
   uint8_t pairing_events = 0;
-  uint32_t inverter_time = 0;
   uint16_t inverter_voltage = 0;
   int16_t inverter_current = 0;
   uint16_t timeWithoutInverterAllowsContactorClosing = 0;
