@@ -167,8 +167,7 @@ void SmaBydHInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
 
     case 0x420:  //Message originating from SMA inverter - Timestamp
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE * 3;
-      inverter_time =
-          (rx_frame.data.u8[0] << 24) | (rx_frame.data.u8[1] << 16) | (rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3];
+      offer_inverter_time(rx_frame);
       break;
 
     case 0x560:  //Message originating from SMA inverter - Init
