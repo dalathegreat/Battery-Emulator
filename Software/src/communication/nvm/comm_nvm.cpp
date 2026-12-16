@@ -14,6 +14,8 @@
 #endif
 #include "../../devboard/network/hostname.h"
 #include "../../devboard/safety/tesla_lfp_soc100.h"
+#include "../../devboard/network/ntp.h"
+#include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
@@ -368,6 +370,8 @@ void init_stored_settings() {
   wifi_static_gateway = settings.getIP("GATEWAY");
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
+  // The clock NTP sets stays UTC, so no timezone or DST setting goes next to it: that is for the UI
+  ntp_server = settings.getString("NTPSERVER").c_str();
 
   mqtt_server = settings.getString("MQTTSERVER").c_str();
   mqtt_port = settings.getUInt("MQTTPORT", 1883);

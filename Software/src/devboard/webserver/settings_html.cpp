@@ -12,6 +12,7 @@
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
+#include "../network/ntp.h"       // ntp_dhcp_server()
 #include "html_escape.h"
 #include "hw_settings_filter.h"
 #include "index_html.h"
@@ -956,6 +957,17 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   if (var == "DNSPH") {
     IPAddress dns = WiFi.dnsIP();
     return (WiFi.isConnected() && dns != IPAddress(0, 0, 0, 0)) ? dns.toString() : String();
+  }
+
+  // No timezone or DST setting goes next to the NTP server on purpose: the clock stays UTC, and any
+  // local time is for the UI to work out
+  if (var == "NTPSERVER") {
+    return settings.getString("NTPSERVER");
+  }
+
+  // The server in use when the field is left empty
+  if (var == "NTPSERVERPH") {
+    return ntp_dhcp_server();
   }
 
   // Emitted once per use so the regex is stored in flash a single time, not once per input field.
@@ -2320,6 +2332,21 @@ String qnhck_zero_text(uint16_t zero_mV) {
               field.value = field.placeholder;
             }
           });
+        });
+        </script>
+
+        <label>NTP server: </label>
+        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
+        placeholder="%NTPSERVERPH%" />
+
+        <script> //Like the addresses, ticking static IP adopts the NTP server DHCP hands out, as there is no DHCP then
+        document.querySelector('input[name="STATICIP"]').addEventListener('change', function() {
+          const field = document.querySelector('input[name="NTPSERVER"]');
+          if (this.checked && !field.value) {
+            field.value = field.placeholder;
+          } else if (!this.checked && field.value == field.placeholder) {
+            field.value = '';  // Unticked before saving: it keeps following DHCP
+          }
         });
         </script>
 

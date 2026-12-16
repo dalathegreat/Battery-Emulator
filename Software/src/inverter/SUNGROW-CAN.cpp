@@ -355,10 +355,15 @@ void SungrowInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
       break;
     case 0x101:
       // SH10RS init @ 13,000ms (SH15T as well?)
-      // System time as epoch in b0->b3
+      // System time as epoch in b0->b3: Unix seconds (UTC), little-endian
       // b4->b7 all 0x00
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
       transmit_can_init = true;
+      // The first time sets the ESP32's clock, and then one an hour does
+      if (rx_frame.DLC >= 4) {
+        clock_sync.offer(rx_frame.data.u8[0] | ((uint32_t)rx_frame.data.u8[1] << 8) |
+                         ((uint32_t)rx_frame.data.u8[2] << 16) | ((uint32_t)rx_frame.data.u8[3] << 24));
+      }
       break;
     case 0x102:
       // SH10RS init @ 13,000ms

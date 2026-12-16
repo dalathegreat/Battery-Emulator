@@ -15,15 +15,18 @@ class SystemClockTest : public ::testing::Test {
   void SetUp() override {
     set_millis64(10000);
     clock_valid = false;
+    clock_from_ntp = false;
   }
 
   void TearDown() override {
     clock_valid = false;
+    clock_from_ntp = false;
     set_millis64(0);
   }
 
   void restart() {
     clock_valid = false;
+    clock_from_ntp = false;
     clock_restore();
   }
 };
@@ -73,4 +76,50 @@ TEST_F(SystemClockTest, APowerCycleDoesNotKeepIt) {
   restart();
 
   EXPECT_FALSE(clock_valid);
+}
+
+TEST_F(SystemClockTest, NtpSetsTheClockToTheMillisecond) {
+  ASSERT_TRUE(clock_set_ntp_us(1794299900123456));
+
+  EXPECT_TRUE(clock_valid);
+  EXPECT_TRUE(clock_from_ntp);
+  EXPECT_EQ(clock_utc_ms(), 1794299900123u);
+  EXPECT_EQ(clock_utc_s(), 1794299900u);
+}
+
+TEST_F(SystemClockTest, ATimeBefore2025FromNtpDoesNotSetTheClock) {
+  EXPECT_FALSE(clock_set_ntp_us(86400ull * 1000000));  // 1970-01-02
+
+  EXPECT_FALSE(clock_valid);
+  EXPECT_FALSE(clock_from_ntp);
+  EXPECT_EQ(clock_utc_ms(), 0u);
+}
+
+// NTP wins: the inverter's time only sets the clock once NTP has not set it for 2 hours, such as
+// while there is no internet
+TEST_F(SystemClockTest, TheInvertersTimeTakesOverTwoHoursAfterNtp) {
+  ASSERT_TRUE(clock_set_ntp_us(1794299900000000));
+  set_millis64(10000 + 2 * HOUR_MS - 1000);
+  EXPECT_FALSE(clock_set_utc(1794307000));
+  EXPECT_TRUE(clock_from_ntp);
+  EXPECT_EQ(clock_utc_s(), 1794299900u + 7199);
+
+  set_millis64(10000 + 2 * HOUR_MS);
+  EXPECT_TRUE(clock_set_utc(1794307000));
+  EXPECT_FALSE(clock_from_ntp);
+  EXPECT_EQ(clock_utc_s(), 1794307000u);
+
+  // NTP takes it back as soon as it answers again
+  ASSERT_TRUE(clock_set_ntp_us(1794307101000000));
+  EXPECT_TRUE(clock_from_ntp);
+  EXPECT_EQ(clock_utc_s(), 1794307101u);
+}
+
+TEST_F(SystemClockTest, ARestartKeepsTheTimeFromNtp) {
+  ASSERT_TRUE(clock_set_ntp_us(1794299900000000));
+  set_millis64(10000 + 60000);
+  restart();
+
+  EXPECT_TRUE(clock_valid);
+  EXPECT_EQ(clock_utc_s(), 1794299900u + 60);
 }
