@@ -236,7 +236,7 @@ class BmwI3Battery : public CanBattery {
   volatile SocCalStep soc_cal_step = CAL_IDLE;
   volatile SocCalFailure soc_cal_failure = CAL_FAIL_NONE;
   uint8_t soc_cal_nrc = 0;      // negative response code behind CAL_FAIL_REFUSED / CAL_FAIL_READ
-  int32_t soc_cal_before = -1;  // raw SOC 0xDDC4 in 0.01 %, -1 = not read
+  int32_t soc_cal_before = -1;  // dash SOC in 0.01 %, -1 = not read
   int32_t soc_cal_after = -1;
   unsigned long soc_cal_step_ms = 0;
   bool soc_cal_answered = false;     // the SME answered the request of the current SOC_CAL slot

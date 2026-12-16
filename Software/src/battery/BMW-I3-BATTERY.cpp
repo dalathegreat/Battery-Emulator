@@ -576,7 +576,8 @@ void BmwI3Battery::handle_soc_cal_answer() {
     case CAL_READ_BEFORE:
     case CAL_READ_AFTER:
       if (uds_rx_length >= 5 && uds_rx[0] == 0x62 && uds_rx[1] == 0xDD && uds_rx[2] == 0xC4) {
-        const int32_t soc = ((int32_t)uds_rx[3] << 8) | uds_rx[4];
+        // Shown as dash SOC, the one the emulator uses. The raw SOC in the answer is on another scale.
+        const int32_t soc = SOC_dash();
         if (soc_cal_step == CAL_READ_BEFORE) {
           soc_cal_before = soc;
           soc_cal_set_step(CAL_WRITE);
@@ -604,8 +605,7 @@ static String soc_cal_percent(int32_t soc) {
   if (soc < 0) {
     return "?";
   }
-  const int32_t hundredths = soc % 100;
-  return String(soc / 100) + (hundredths < 10 ? ".0" : ".") + String(hundredths) + " %";
+  return String(soc / 100.0f, 1) + " %";
 }
 
 static String soc_cal_hex(uint8_t value) {

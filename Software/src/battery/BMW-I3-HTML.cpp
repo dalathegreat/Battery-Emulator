@@ -217,8 +217,20 @@ String BmwI3HtmlRenderer::get_command_prefix_html(const char* identifier) {
       content += "</h4>";
     }
   } else if (strcmp(identifier, "socCalibration") == 0) {
-    content += "</div><div class='battery-panel'><h3>SOC calibration</h3>";
-    content += "<h4>SOC raw: " + String(batt.SOC_raw() / 100.0, 2) + " %</h4>";
+    // The (i) in the heading folds the help text out, also on touch screens
+    content +=
+        "</div><div class='battery-panel'><details><summary style='cursor:pointer;list-style:none;'>"
+        "<h3 style='display:inline-block;'>SOC calibration <span title='When to use it' "
+        "style='display:inline-block;width:1.3em;line-height:1.3em;border:1px solid;border-radius:50%;"
+        "text-align:center;font-size:0.75em;'>i</span></h3></summary>"
+        "<p><b>When to use it</b><br>Use this when the SOC clearly does not match the battery voltage, for example "
+        "if it shows 0 % but the cell voltages say it should be about 60 %. Do not use it for small differences of "
+        "a few percent.</p>"
+        "<p><b>What happens</b><br>Power is set to 0 W and the contactors are opened. The battery then sets its SOC "
+        "from the cell rest voltage. It takes about a minute, then the contactors may close again.</p>"
+        "<p><b>For the best result</b><br>Let the battery rest without charging or discharging for a while first. "
+        "The voltage is not accurate right after high power.</p></details>";
+    content += "<h4>SOC (dash): " + String(batt.SOC_dash() / 100.0f, 1) + " %</h4>";
     const String cal = batt.soc_calibration_text();
     if (cal.length()) {
       content += "<h4>Last SOC calibration: " + cal + "</h4>";
