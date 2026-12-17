@@ -181,6 +181,8 @@ struct SensorConfig {
   // A function that returns true for the battery instance if it supports this config.
   // Plain function pointer: unlike std::function it needs no heap allocation.
   bool (*condition)(Battery*);
+  // If nonzero, mark the entity unavailable after this many missed state-publish cycles.
+  uint8_t expire_after_intervals = 0;
 };
 
 static bool always(Battery* b) {
@@ -305,6 +307,8 @@ static const SensorConfig batterySensorConfigTemplate[] = {
     {"state_of_health", "State of Health", "%", "", always},
     {"temperature_min", "Temperature Min", "°C", "temperature", always},
     {"temperature_max", "Temperature Max", "°C", "temperature", always},
+    {"temperature_contactor", "Contactor Temperature", "°C", "temperature",
+     mqtt_detail::supports_contactor_temperature<Battery>, 3},
     {"stat_batt_power", "Battery Power", "W", "power", always},
     {"battery_current", "Battery Current", "A", "current", always},
     {"cell_max_voltage", "Cell Max Voltage", "V", "voltage", always},
@@ -617,6 +621,10 @@ void set_battery_attributes(JsonDocument& doc, const DATALAYER_BATTERY_TYPE& bat
   }
   doc["temperature_min"] = ((float)((int16_t)battery_data.status.temperature_min_dC)) / 10.0f;
   doc["temperature_max"] = ((float)((int16_t)battery_data.status.temperature_max_dC)) / 10.0f;
+  int16_t contactor_temperature_dC;
+  bool contactor_temperature_valid;
+  get_contactor_temperature_data(battery_data.status, contactor_temperature_dC, contactor_temperature_valid);
+  mqtt_detail::set_contactor_temperature_attribute(doc, contactor_temperature_dC, contactor_temperature_valid);
   // A current sensor fitted in place of the batteries' own stands in for these (pack_current_dA())
   doc["stat_batt_power"] = ((float)pack_power_W(battery_data.status));
   doc["battery_current"] = ((float)pack_current_dA(battery_data.status)) / 10.0f;
@@ -859,6 +867,11 @@ static bool publish_sensor_discovery(const SensorConfig& config, const char* id_
   const String default_entity_object_id = default_entity_id_prefix + String(entity_id);
   doc["default_entity_id"] = generateSensorDefaultEntityId(default_entity_object_id);
   doc["value_template"] = value_template;
+  if (config.expire_after_intervals > 0) {
+    const uint32_t expire_after_ms = static_cast<uint32_t>(mqtt_publish_interval_ms) * config.expire_after_intervals;
+    const uint32_t expire_after_seconds = (expire_after_ms + 999u) / 1000u;
+    doc["expire_after"] = (expire_after_seconds > 0u) ? expire_after_seconds : 1u;
+  }
   if (config.unit != nullptr && strlen(config.unit) > 0) {
     doc["unit_of_measurement"] = config.unit;
   }

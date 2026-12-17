@@ -78,6 +78,24 @@ extern const char* ha_device_id;
 
 extern char* mqtt_msg;
 
+class Battery;
+
+namespace mqtt_detail {
+template <typename BatteryType>
+inline bool supports_contactor_temperature(BatteryType* battery) {
+  return battery != nullptr && battery->supports_contactor_temperature();
+}
+
+template <typename JsonDocumentType>
+inline void set_contactor_temperature_attribute(JsonDocumentType& doc, int16_t temperature_dC, bool valid) {
+  if (valid) {
+    doc["temperature_contactor"] = static_cast<float>(temperature_dC) / 10.0f;
+  } else {
+    doc["temperature_contactor"] = nullptr;
+  }
+}
+}  // namespace mqtt_detail
+
 uint32_t mqtt_firmware_signature(void);
 bool init_mqtt(void);
 void mqtt_client_loop(void);

@@ -219,6 +219,32 @@ void Kia64FDBattery::update_values() {
 
   datalayer_battery->status.temperature_max_dC = (int8_t)temperatureMax * 10;  //Increase decimals, 18C -> 18.0C
 
+  // Reuse the existing 60-second CAN-alive window for DID freshness as well. A complete
+  // response refreshes this timestamp; a silent/failed DID cannot remain valid indefinitely
+  // just because unrelated CAN frames are still arriving.
+  const uint32_t contactor_temperature_max_age_ms = static_cast<uint32_t>(CAN_STILL_ALIVE) * 1000u;
+  if (!temperature_contactor_available || datalayer_battery->status.CAN_battery_still_alive == 0 ||
+      (millis() - temperature_contactor_last_update_ms) >= contactor_temperature_max_age_ms) {
+    temperature_contactor_available = false;
+  }
+  const bool contactor_temperature_is_valid =
+      temperature_contactor_available && datalayer_battery->status.CAN_battery_still_alive > 0;
+  if (contactor_temperature_is_valid) {
+    set_contactor_temperature_data(datalayer_battery->status, temperature_contactor * 10, true);
+  } else {
+    set_contactor_temperature_data(datalayer_battery->status, 0, false);
+  }
+
+  // The UDS PID scanner retries diagnostic timeouts and then skips a DID without
+  // calling handle_pid(). Expire this value with the same CAN-alive window used
+  // by the contactor temperature so a missed DID response cannot stay available.
+  const uint32_t insulation_resistance_max_age_ms = static_cast<uint32_t>(CAN_STILL_ALIVE) * 1000u;
+  if (!insulation_resistance_received || datalayer_battery->status.CAN_battery_still_alive == 0 ||
+      (millis() - insulation_resistance_last_update_ms) >= insulation_resistance_max_age_ms) {
+    insulation_resistance_received = false;
+    datalayer_battery->status.insulation_resistance_available = false;
+  }
+
   uint16_t actual_min_mV = UINT16_MAX;
   uint16_t actual_max_mV = 0;
   uint8_t valid_cell_count = 0;
@@ -260,6 +286,17 @@ inline String& operator<<(String& str, const T& value) {
   str += value;
   return str;
 }
+
+String Kia64FDBattery::get_contactor_temperature_html() const {
+  int16_t temperature_dC = 0;
+  bool valid = false;
+  get_contactor_temperature_data(datalayer_battery->status, temperature_dC, valid);
+  if (!valid) {
+    return "<h4>Contactor temperature: unavailable</h4>";
+  }
+  return "<h4>Contactor temperature: " + String(temperature_dC / 10) + " &deg;C</h4>";
+}
+
 String Kia64FDBattery::get_uds_info_html() {
   String content;
   content.reserve(1600);
@@ -278,6 +315,8 @@ String Kia64FDBattery::get_uds_info_html() {
                 "<h4>Inverter voltage: " + String(inverterVoltage) + " V</h4>"
                 "<h4>Temperature, water inlet: " + String(temperature_water_inlet) + " &deg;C</h4>"
                 "<h4>Temperature, heater: " + String(heatertemp) + " &deg;C</h4>"
+                "<h4>Temperature, water cooler inlet: " + String(temperature_water_cooler_inlet) + " &deg;C</h4>"
+                + get_contactor_temperature_html() +
                 "<h4>Batterymanagement mode: " + String(batteryManagementMode) + "</h4>"
                 "<h4>Cumulative Charge Energy: " + String(cumulativeChargeEnergy) + " Wh</h4>"
                 "<h4>Cumulative Discharge Energy: " + String(cumulativeDischargeEnergy) + " Wh</h4>"
@@ -294,6 +333,15 @@ uint16_t Kia64FDBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t*
   // bytes (without the SID/DID header). Return 0 to continue the scan list.
   switch (pid) {
     case POLL_GROUP_1:  //59 bytes
+      // The UDS superclass has already matched this response to DID 0x0101 and
+      // removed the 0x62 + two DID bytes. Require the complete value payload
+      // before using any of its indexed fields.
+      if (data == nullptr || length < 59) {
+        insulation_resistance_received = false;
+        datalayer_battery->status.insulation_resistance_available = false;
+        break;
+      }
+
       // Frame 10 (ef fb e7)
       //data[0-2] We are not sure what these are.
 
@@ -332,6 +380,10 @@ uint16_t Kia64FDBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t*
       inverterVoltage = (((data[51] << 8) + data[52]) / 2);  //Flow over
       batteryRelay = data[51] & 0x01;
       //Frame 28 (c9 00 00 00 00 0b b8) data52-58
+      datalayer_battery->status.insulation_resistance_kOhm = (static_cast<uint16_t>(data[57]) << 8) | data[58];
+      datalayer_battery->status.insulation_resistance_available = true;
+      insulation_resistance_received = true;
+      insulation_resistance_last_update_ms = millis();
       break;
     case POLL_GROUP_2:  //Cellvoltages (Cell 1-32)
       process_cell_voltage_group(data, 0);
@@ -365,7 +417,25 @@ uint16_t Kia64FDBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t*
       //Frame26 00 15 15 15 16 aa aa //data38-44
       break;
     case POLL_GROUP_6:
-      batteryManagementMode = data[14];
+      // Only update fields present in a successful response. Incomplete values
+      // leave the decoded value intact but make it unavailable.
+      if (data == nullptr) {
+        temperature_contactor_available = false;
+        break;
+      }
+      if (length > 14) {
+        batteryManagementMode = data[14];
+      }
+      if (length > 20) {
+        // Candidate SG2 mapping from the supplied capture: B4 is a signed
+        // 1-degree C value; B20 is a signed value scaled by 2 for Celsius.
+        temperature_water_cooler_inlet = static_cast<int8_t>(data[4]);
+        temperature_contactor = static_cast<int16_t>(static_cast<int8_t>(data[20])) * 2;
+        temperature_contactor_available = true;
+        temperature_contactor_last_update_ms = millis();
+      } else {
+        temperature_contactor_available = false;
+      }
       break;
     default:  //Unknown pid
       break;
@@ -478,6 +548,8 @@ void Kia64FDBattery::transmit_can(unsigned long currentMillis) {
 void Kia64FDBattery::setup(void) {  // Performs one time setup at startup
   strncpy(datalayer.system.info.battery_protocol, Name, 63);
   datalayer.system.info.battery_protocol[63] = '\0';
+  insulation_resistance_received = false;
+  datalayer_battery->status.insulation_resistance_available = false;
   datalayer_battery->info.number_of_cells = 96;  //Start in 96 cell mode, will be updated if 108s cells are detected
   datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_108S_DV;  //Start wide, narrow down later
   datalayer_battery->info.min_design_voltage_dV = MIN_PACK_VOLTAGE_96S_DV;
