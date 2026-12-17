@@ -117,12 +117,17 @@ void FiskerOceanBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
 // Same conditions the other CAN contactor batteries close on (see BYD Atto 3).
 bool FiskerOceanBattery::wake_traffic_allowed() const {
-  return !manual_open_requested && !datalayer.system.info.equipment_stop_active &&
-         datalayer.system.status.inverter_allows_contactor_closing && datalayer.system.status.system_status != FAULT;
+  return !manual_open_requested && !datalayer.system.info.equipment_stop_active && pack_may_close_contactors() &&
+         datalayer.system.status.system_status != FAULT;
 }
 
 void FiskerOceanBattery::transmit_can(unsigned long currentMillis) {
-  if (wake_traffic_allowed()) {
+  // The pack gives no known contactor feedback, so report the commanded state, like Relion LV (not used
+  // for dc_bus_live): closed while the keep-closed frames are sent.
+  const bool contactors_commanded_closed = wake_traffic_allowed();
+  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
+
+  if (contactors_commanded_closed) {
     if (currentMillis - previousMillis093 >= INTERVAL_20_MS) {
       previousMillis093 = currentMillis;
       transmit_ready_frame(&FISKER_READY_093, wake_093_counter, 0xE0, 0xBB);

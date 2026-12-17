@@ -90,6 +90,15 @@ void TestFakeBattery::
 
   //Fake that we get CAN messages
   datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+
+#ifndef SMALL_FLASH_DEVICE
+  // Mirror contactor status for this pack: engaged only if it may close (inverter/controller, and the
+  // voltage match for pack 2/3) AND equipment stop is not active
+  report_pack_contactor_state((pack_may_close_contactors() && !datalayer.system.info.equipment_stop_active)
+                                  ? PACK_CONTACTORS_CLOSED
+                                  : PACK_CONTACTORS_OPEN,
+                              false);
+#endif
 }
 
 // Edit handler for the blue card below. Static, so it stays in flash and off the stack.

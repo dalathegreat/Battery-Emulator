@@ -1,5 +1,8 @@
 #include "BATTERIES.h"
 #include <type_traits>
+#ifndef SMALL_FLASH_DEVICE
+#include "../communication/can/CONTROLLER-CAN.h"
+#endif
 #include "../datalayer/datalayer_extended.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/utils/logging.h"
@@ -148,6 +151,10 @@ const char* name_for_battery_type(BatteryType type) {
       return EnnoidBms::Name;
     case BatteryType::FiskerOcean:
       return FiskerOceanBattery::Name;
+#ifndef SMALL_FLASH_DEVICE
+    case BatteryType::InterUnitController:
+      return "Inter-Unit Controller";
+#endif
     case BatteryType::FordMachE:
       return FordMachEBattery::Name;
     case BatteryType::Foxess:
@@ -323,6 +330,10 @@ Battery* create_battery(BatteryType type) {
       return new EnnoidBms();
     case BatteryType::FiskerOcean:
       return new FiskerOceanBattery();
+#ifndef SMALL_FLASH_DEVICE
+    case BatteryType::InterUnitController:
+      return new InterUnitControllerBattery();
+#endif
     case BatteryType::FordMachE:
       return new FordMachEBattery();
     case BatteryType::Foxess:

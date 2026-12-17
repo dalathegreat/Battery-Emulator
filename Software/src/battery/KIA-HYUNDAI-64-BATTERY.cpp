@@ -218,6 +218,13 @@ void KiaHyundai64Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
 void KiaHyundai64Battery::transmit_can(unsigned long currentMillis) {
 
+  // The close frames below are sent only while this is true. batteryRelay has two conflicting decodes
+  // (0x5A3 bit and UDS group 1), so report the commanded state, like Relion LV (not used for
+  // dc_bus_live).
+  const bool contactors_commanded_closed = startedUp && (datalayer.system.status.system_status != FAULT) &&
+                                           own_join_gate(contactor_closing_allowed) && pack_may_close_contactors();
+  report_pack_contactor_state(contactors_commanded_closed ? PACK_CONTACTORS_CLOSED : PACK_CONTACTORS_OPEN, false);
+
   if (!startedUp || (datalayer.system.status.system_status == FAULT)) {
     return;  // Don't send any CAN messages towards battery until it has started up. Also stop sending if we are in critical FAULT mode
   }
@@ -229,8 +236,7 @@ void KiaHyundai64Battery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis100 >= INTERVAL_100_MS) {
     previousMillis100 = currentMillis;
 
-    if ((contactor_closing_allowed == nullptr || *contactor_closing_allowed) &&
-        datalayer.system.status.inverter_allows_contactor_closing) {
+    if (contactors_commanded_closed) {
       transmit_can_frame(&KIA64_553);
       transmit_can_frame(&KIA64_57F);
       transmit_can_frame(&KIA64_2A1);
@@ -241,8 +247,7 @@ void KiaHyundai64Battery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis10 >= INTERVAL_10_MS) {
     previousMillis10 = currentMillis;
 
-    if ((contactor_closing_allowed == nullptr || *contactor_closing_allowed) &&
-        datalayer.system.status.inverter_allows_contactor_closing) {
+    if (contactors_commanded_closed) {
 
       switch (counter_200) {
         case 0:
