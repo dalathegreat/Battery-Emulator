@@ -330,7 +330,8 @@ static void run_contactors() {
 
     //handle contactor control SHUTDOWN_REQUESTED. Logged on entry only: the fault counter keeps
     //counting while latched, so this condition stays true on every following pass
-    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED)) {
+    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED) &&
+        (get_event_pointer(EVENT_EQUIPMENT_STOP)->state != EVENT_STATE_ACTIVE)) {
       dbg_contactors("OPEN (fault, latched)");
       contactorStatus = SHUTDOWN_REQUESTED;
     }
@@ -698,6 +699,7 @@ void handle_BMSpower() {
         // There's still current, and we don't want to weld the contactors, so give up.
 
         datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
+        setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
         set_event(EVENT_PERIODIC_BMS_RESET_FAILURE, 0);  // also printing a log entry
         clear_event(EVENT_PERIODIC_BMS_RESET_FAILURE);
       }

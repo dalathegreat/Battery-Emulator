@@ -678,6 +678,24 @@ TEST(NissanLeafHealthTests, ShouldPreferReportedLevelOverUnreadableCells) {
   EXPECT_NE(get_event_pointer(EVENT_12V_LOW)->state, EVENT_STATE_ACTIVE);
 }
 
+void feed_failsafe_status(NissanLeafBattery* battery, uint8_t status) {
+  CAN_frame frame = leaf_frame(0x1DB, {0x00, (uint8_t)(status & 0x07), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+  frame.data.u8[7] = battery->calculate_crc(frame);
+  battery->handle_incoming_can_frame(frame);
+}
+
+TEST(NissanLeafFailsafeTests, ShouldClearTheCautionOnceTheLampRequestEnds) {
+  auto battery = battery_polling();
+
+  feed_failsafe_status(battery, 4);
+  battery->update_values();
+  ASSERT_EQ(get_event_pointer(EVENT_BATTERY_CAUTION)->state, EVENT_STATE_ACTIVE);
+
+  feed_failsafe_status(battery, 0);
+  battery->update_values();
+  EXPECT_EQ(get_event_pointer(EVENT_BATTERY_CAUTION)->state, EVENT_STATE_INACTIVE);
+}
+
 TEST(NissanLeafCellTests, ShouldTreatSentinelCellsAsUnknown) {
   auto battery = battery_polling();
 
