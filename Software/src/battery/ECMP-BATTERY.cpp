@@ -1468,6 +1468,7 @@ void EcmpBattery::transmit_can(unsigned long currentMillis) {
     ECMP_345.data.u8[7] = (uint8_t)(0x3 << 4 | (data_345_content[counter_100ms] & 0X0F));
     ECMP_3D0.data.u8[7] = counter_100ms << 4 | checksum_calc(counter_100ms, ECMP_3D0);
 
+    transmit_can_frame(&ECMP_1E0_DISABLE_ISOLATION); //Inform BMS to disable isolation monitoring
     transmit_can_frame(&ECMP_382);  //PSA Specific VCU (BSIInfo_382)
     transmit_can_frame(&ECMP_345);  //DC1_345
     transmit_can_frame(&ECMP_3A2);  //OBC2_3A2
