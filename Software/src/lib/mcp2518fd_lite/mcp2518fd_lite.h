@@ -80,6 +80,18 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   // Pauses all communication (and stops acknowledging messages)
   void pause(bool paused);
 
+#if ASYNC_SPI_BUS_SHARED_INT
+  // The INT pin is wired to other MCP2518FDs on the same bus. Call before
+  // begin(): the chip then drives INT open-drain, and has the others stepped
+  // when it finds the line still low with nothing to do.
+  void shareInt() { _int_shared = true; }
+
+  // For a chip on a shared INT line that will not be started: resets it, which
+  // leaves its interrupts disabled, and makes its INT pin open-drain, so it
+  // stops driving the line high against the others.
+  bool releaseInt();
+#endif
+
   // Debugging: prints the chip's key registers and the driver's state
   int debugState(char* buf, size_t n);
 
@@ -94,6 +106,9 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   int _sck, _mosi, _miso;
   uint8_t _cs;
   int8_t _int_pin;  // -1: no external interrupt pin
+#if ASYNC_SPI_BUS_SHARED_INT
+  bool _int_shared = false;  // INT is wired to other chips on the bus
+#endif
   uint32_t _poll_us;
   esp_timer_handle_t _poll_timer = nullptr;
   bool _started = false;  // Whether begin() has attached the INT handler

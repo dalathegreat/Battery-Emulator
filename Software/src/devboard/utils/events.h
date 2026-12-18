@@ -9,6 +9,17 @@
 #define GENERATE_ENUM(ENUM) ENUM,
 #define GENERATE_STRING(STRING) #STRING,
 
+// Events only the Unified build has, last so every other event keeps its number
+#ifdef HW_UNIFIED_S3
+#define EVENTS_UNIFIED_ONLY(XX) \
+  XX(EVENT_CANFD_3_BUFFER_FULL) \
+  XX(EVENT_CANFD_3_BUS_ERROR)   \
+  XX(EVENT_CANFD_4_BUFFER_FULL) \
+  XX(EVENT_CANFD_4_BUS_ERROR)
+#else
+#define EVENTS_UNIFIED_ONLY(XX)
+#endif
+
 /* NOTE ON THE PER-BATTERY EVENTS BELOW
    Every battery specific event exists once per pack. Pack 1 carries no digit and packs 2 and 3
    are suffixed, matching EVENT_CANFD_BUFFER_FULL / EVENT_CANFD_2_BUFFER_FULL and
@@ -280,6 +291,7 @@
   XX(EVENT_GPIO_NOT_DEFINED)                 \
   XX(EVENT_GPIO_CONFLICT)                    \
   XX(EVENT_INVERTER_REBOOT_DECLINED)         \
+  EVENTS_UNIFIED_ONLY(XX)                    \
   XX(EVENT_NOF_EVENTS)
 
 typedef enum { EVENTS_ENUM_TYPE(GENERATE_ENUM) } EVENTS_ENUM_TYPE;
