@@ -28,6 +28,9 @@ extern uint16_t user_selected_tesla_GTW_mapRegion;
 extern uint16_t user_selected_tesla_GTW_chassisType;
 extern uint16_t user_selected_tesla_GTW_packEnergy;
 
+// Value for 0x333 UI_chargeTerminationPct in 0.1 % (1000 = 100 %)
+uint16_t tesla_charge_termination_pct_x10();
+
 class TeslaBattery : public CanBattery {
  public:
   bool mandatory_charge_taper() { return true; }
@@ -747,6 +750,18 @@ class TeslaBattery : public CanBattery {
   uint8_t BMS_state = 0;
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
+  //0x2F2 754 BMS_vehNm (network management: why the BMS stays awake or wakes up)
+  bool BMS_vehNm_seen = false;
+  bool BMS_nmGoingToSleep = false;
+  bool BMS_hvsBusAsleep = false;
+  uint8_t BMS_nmKeepAwakeReason = 0;
+  uint8_t BMS_nmWakeUpReason = 0;
+  //0x472 1138 BMS_chargeInfo (8-byte layout; older firmware sends a different 4-byte frame)
+  uint8_t BMS_chargeInfo_format = 0;             // 0 = not received, 1 = 8-byte layout, 2 = other length
+  uint16_t BMS_voltageRegCurrentTarget = 0;      // 0.5 A
+  uint16_t BMS_vehicleChargeDcCurrentLimit = 0;  // 0.5 A
+  uint8_t BMS_userChargeCurrentLimitMode = 0;
+  uint8_t BMS_chargeCurrentLimitMode = 0;
   bool BMS_chargeRequest = false;    //Change to bool
   bool BMS_keepWarmRequest = false;  //Change to bool
   uint8_t BMS_uiChargeStatus = 0;
