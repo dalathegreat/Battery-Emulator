@@ -182,6 +182,11 @@ enum espnow_key_t {
                                         false once the AP is torn down on provisioning
                                         timeout even though the setting stays enabled */
 
+  /* the power supply's alarm inputs: Unified firmware only, and each only sent while the board
+     config enables its port (powersupply_ac_ok, powersupply_bat_low) */
+  ESPNOW_KEY_POWERSUPPLY_AC_OK = 0x13,   /* BOOL   the power supply reports AC mains present */
+  ESPNOW_KEY_POWERSUPPLY_BAT_LOW = 0x14, /* BOOL   the power supply reports its backup battery low */
+
   /* ---- battery nameplate (ESPNOW_FRAME_BATTERY) ---- */
   ESPNOW_KEY_NUMBER_OF_CELLS = 0x30,       /* UINT8  cells in the pack */
   ESPNOW_KEY_CHEMISTRY = 0x31,             /* UINT8  battery_chemistry_enum (types.h) */
