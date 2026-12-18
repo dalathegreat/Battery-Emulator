@@ -493,7 +493,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_12V_LOW:
       return "12V battery source below required voltage to safely close contactors. Inspect the supply/battery!";
     case EVENT_SOC_PLAUSIBILITY_ERROR:
-      return "SOC reported by battery not plausible. Restart battery!";
+      return "SOC reported by battery not plausible. Reset BMS!";
     case EVENT_SOC_UNAVAILABLE:
       return "SOC not sent by BMS. Check the BMS, some like RJXZS need the SOC calibrated via their app.";
     case EVENT_STALE_VALUE:
