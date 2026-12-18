@@ -61,6 +61,10 @@ String unavailable_settings_css() {
     hide_block(css, "if-perbmsreset");
     hide_field(css, "REMBMSRESET");
   }
+  // Acts on the inverter's off grid signal, so without its input there is nothing to set
+  if (!cfg.has_inverter_off_grid()) {
+    hide_field(css, "OFFGRIDSKIP");
+  }
   if (!cfg.has_precharge_control()) {
     hide_field(css, "EXTPRECHARGE");
     hide_block(css, "if-extprecharge");

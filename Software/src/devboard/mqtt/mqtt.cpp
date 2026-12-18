@@ -9,6 +9,7 @@
 #include "../../battery/BMW-I3-BATTERY.h"
 #endif  // SMALL_FLASH_DEVICE
 #include "../../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
@@ -1377,8 +1378,15 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
 
   if (remote_bms_reset) {
     if (strcmp(topic, button_command_topics[BTN_BMSRESET].c_str()) == 0) {
-      logging.println("MQTT: Triggering BMS reset");
-      start_bms_reset();
+      // While the inverter runs off grid the reset would take the backed up loads down with the
+      // battery. One started by hand on the settings page still runs.
+      if (inverter_off_grid_takeover()) {
+        LOG_SET_NEXT_SEVERITY(5);  // notice
+        logging.println("MQTT: BMS reset skipped, inverter is off grid");
+      } else {
+        logging.println("MQTT: Triggering BMS reset");
+        start_bms_reset();
+      }
     }
   }
 
@@ -1391,8 +1399,13 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
   }
 
   if (strcmp(topic, button_command_topics[BTN_RESTART].c_str()) == 0) {
-    hold_pins_across_reset();
-    graceful_restart();
+    if (inverter_off_grid_takeover()) {
+      LOG_SET_NEXT_SEVERITY(5);  // notice
+      logging.println("MQTT: restart skipped, inverter is off grid");
+    } else {
+      hold_pins_across_reset();
+      graceful_restart();
+    }
   }
 
   if (strcmp(topic, button_command_topics[BTN_STOP].c_str()) == 0) {
