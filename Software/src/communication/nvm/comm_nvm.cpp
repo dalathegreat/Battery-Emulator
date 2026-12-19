@@ -256,7 +256,7 @@ void init_stored_settings() {
                                     100);  // Stored as start SOC in whole percent, used as band in pptt
   charge_taper_floor_W = settings.getUInt("CHGTAPERFLOOR", 400);
   contactor_control_inverted_logic = settings.getBool("NCCONTACTOR", false);
-  precharge_time_ms = settings.getUInt("PRECHGMS", 100);
+  precharge_time_ms = clamp_precharge_time_ms(settings.getUInt("PRECHGMS", 100));
   contactor_control_enabled_double_battery = settings.getBool("CNTCTRLDBL", false);
   contactor_control_enabled_triple_battery = settings.getBool("CNTCTRLTRI", false);
   pwm_contactor_control = settings.getBool("PWMCNTCTRL", false);
