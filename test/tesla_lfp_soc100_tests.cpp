@@ -13,8 +13,8 @@
 #include "../Software/src/devboard/safety/tesla_lfp_soc100.h"
 #include "../Software/src/devboard/utils/events.h"
 
-/* "Balancing at SOC100%" (Tesla Model 3/Y, LFP): each time SOC reaches 100 %, pause after 2 s
-   and open the contactors (equipment stop) after 10 s. Fires on the rising edge only. */
+/* "Balancing at SOC100%" (Tesla Model 3/Y, LFP): each time SOC reaches 100 %, pause after 5 s
+   and open the contactors (equipment stop) after 20 s. Fires on the rising edge only. */
 
 // Defined in TESLA-BATTERY.cpp
 void write_signal_value(CAN_frame* frame, uint16_t start_bit, uint8_t bit_length, int64_t value, bool is_signed);
@@ -69,22 +69,22 @@ class TeslaLfpSoc100Test : public ::testing::Test {
   bool contactors_opened() const { return datalayer.system.info.equipment_stop_active; }
 };
 
-TEST_F(TeslaLfpSoc100Test, PausesAfter2sAndOpensContactorsAfter10s) {
+TEST_F(TeslaLfpSoc100Test, PausesAfter5sAndOpensContactorsAfter20s) {
   run(T0 - 100, T0 - 10);  // Arms at 95 %
   set_soc(10000);
-  run(T0, T0 + 1990);
-  EXPECT_FALSE(paused()) << "No pause before 2 s";
+  run(T0, T0 + 4990);
+  EXPECT_FALSE(paused()) << "No pause before 5 s";
   EXPECT_FALSE(contactors_opened());
 
-  run(T0 + 2000, T0 + 2000);
-  EXPECT_TRUE(paused()) << "Paused at 2 s";
-  EXPECT_FALSE(contactors_opened()) << "Contactors still closed at 2 s";
+  run(T0 + 5000, T0 + 5000);
+  EXPECT_TRUE(paused()) << "Paused at 5 s";
+  EXPECT_FALSE(contactors_opened()) << "Contactors still closed at 5 s";
 
-  run(T0 + 2010, T0 + 9990);
-  EXPECT_FALSE(contactors_opened()) << "No contactor opening before 10 s";
+  run(T0 + 5010, T0 + 19990);
+  EXPECT_FALSE(contactors_opened()) << "No contactor opening before 20 s";
 
-  run(T0 + 10000, T0 + 10000);
-  EXPECT_TRUE(contactors_opened()) << "Contactors opened at 10 s";
+  run(T0 + 20000, T0 + 20000);
+  EXPECT_TRUE(contactors_opened()) << "Contactors opened at 20 s";
   EXPECT_EQ(get_event_pointer(EVENT_EQUIPMENT_STOP)->state, EVENT_STATE_ACTIVE);
 }
 
@@ -92,7 +92,7 @@ TEST_F(TeslaLfpSoc100Test, DoesNothingWhenSettingOff) {
   user_selected_tesla_lfp_balancing_soc100 = false;
   run(T0 - 100, T0 - 10);
   set_soc(10000);
-  run(T0, T0 + 6000);
+  run(T0, T0 + 21000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
@@ -101,7 +101,7 @@ TEST_F(TeslaLfpSoc100Test, DoesNothingForNonLfpChemistry) {
   user_selected_battery_chemistry = battery_chemistry_enum::NCA;
   run(T0 - 100, T0 - 10);
   set_soc(10000);
-  run(T0, T0 + 6000);
+  run(T0, T0 + 21000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
@@ -110,14 +110,14 @@ TEST_F(TeslaLfpSoc100Test, DoesNothingForOtherBatteryTypes) {
   user_selected_battery_type = BatteryType::TeslaModelSX;
   run(T0 - 100, T0 - 10);
   set_soc(10000);
-  run(T0, T0 + 6000);
+  run(T0, T0 + 21000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
 
 TEST_F(TeslaLfpSoc100Test, DoesNotFireWhenAlreadyAt100AtBoot) {
   set_soc(10000);  // First valid SOC is already 100 %: no rising edge
-  run(T0, T0 + 6000);
+  run(T0, T0 + 21000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
@@ -128,7 +128,7 @@ TEST_F(TeslaLfpSoc100Test, IgnoresSocBeforeBatteryIsHeardFrom) {
   run(T0 - 100, T0 - 10);  // Must not arm on the power-on 0 %
   datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
   set_soc(10000);
-  run(T0, T0 + 6000);
+  run(T0, T0 + 21000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
@@ -136,12 +136,12 @@ TEST_F(TeslaLfpSoc100Test, IgnoresSocBeforeBatteryIsHeardFrom) {
 TEST_F(TeslaLfpSoc100Test, DoesNotRefireAfterUserResumesAt100) {
   run(T0 - 100, T0 - 10);
   set_soc(10000);
-  run(T0, T0 + 10000);
+  run(T0, T0 + 20000);
   ASSERT_TRUE(contactors_opened());
 
   // User presses "Close Contactors" while still at 100 %
   setBatteryPause(false, false, EquipmentStop::RESUME);
-  run(T0 + 11000, T0 + 25000);
+  run(T0 + 21000, T0 + 45000);
   EXPECT_FALSE(paused());
   EXPECT_FALSE(contactors_opened());
 }
@@ -149,20 +149,20 @@ TEST_F(TeslaLfpSoc100Test, DoesNotRefireAfterUserResumesAt100) {
 TEST_F(TeslaLfpSoc100Test, FiresAgainAfterSocDropsBelow99) {
   run(T0 - 100, T0 - 10);
   set_soc(10000);
-  run(T0, T0 + 10000);
+  run(T0, T0 + 20000);
   ASSERT_TRUE(contactors_opened());
   setBatteryPause(false, false, EquipmentStop::RESUME);
 
   set_soc(9950);  // 99.5 %: inside the hysteresis, not re-armed
-  run(T0 + 11000, T0 + 12000);
+  run(T0 + 21000, T0 + 22000);
   set_soc(10000);
-  run(T0 + 12010, T0 + 25000);
+  run(T0 + 22010, T0 + 45000);
   EXPECT_FALSE(contactors_opened());
 
   set_soc(9800);  // Below 99 %: re-armed
-  run(T0 + 25010, T0 + 26000);
+  run(T0 + 45010, T0 + 46000);
   set_soc(10000);
-  run(T0 + 26010, T0 + 36010);
+  run(T0 + 46010, T0 + 66010);
   EXPECT_TRUE(paused());
   EXPECT_TRUE(contactors_opened());
 }
@@ -173,13 +173,13 @@ TEST_F(TeslaLfpSoc100Test, WorksAcrossMillisWrap) {
   update_tesla_lfp_soc100(wrap);  // Arm
   set_soc(10000);
   update_tesla_lfp_soc100(wrap + 10);  // Trigger at wrap + 10
-  update_tesla_lfp_soc100(wrap + 10 + 1990);
+  update_tesla_lfp_soc100(wrap + 10 + 4990);
   EXPECT_FALSE(paused());
-  update_tesla_lfp_soc100(wrap + 10 + 2000);  // Wrapped past 0
+  update_tesla_lfp_soc100(wrap + 10 + 5000);  // Wrapped past 0
   EXPECT_TRUE(paused());
-  update_tesla_lfp_soc100(wrap + 10 + 9990);
+  update_tesla_lfp_soc100(wrap + 10 + 19990);
   EXPECT_FALSE(contactors_opened());
-  update_tesla_lfp_soc100(wrap + 10 + 10000);
+  update_tesla_lfp_soc100(wrap + 10 + 20000);
   EXPECT_TRUE(contactors_opened());
 }
 

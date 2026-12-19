@@ -55,7 +55,7 @@ void update_tesla_lfp_soc100(uint32_t currentMillis) {
       if (soc >= TESLA_LFP_SOC100_TRIGGER_PPTT) {
         soc100_reached_ms = currentMillis;
         state = TeslaLfpSoc100State::WaitingForPause;
-        logging.println("Balancing at SOC100%: SOC 100% reached, pausing in 2 s, opening contactors in 10 s");
+        logging.println("Balancing at SOC100%: SOC 100% reached, pausing in 5 s, opening contactors in 20 s");
       }
       break;
 
