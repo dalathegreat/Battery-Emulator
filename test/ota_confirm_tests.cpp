@@ -217,6 +217,30 @@ TEST_F(OtaConfirmGate, GracefulRestartArmsTheConfirmation) {
   EXPECT_TRUE(ota_confirm_take_pending()) << "a requested restart inside the window would revert the update";
 }
 
+/* The confirmation write stalls the core tick (#3167). The tick's overrun
+ * check is excused while the write runs and for a short grace after it ends,
+ * and only then.
+ */
+TEST_F(OtaConfirmGate, TheStallFromTheConfirmationWriteIsExpected) {
+  EXPECT_FALSE(ota_confirm_stall_expected(50000)) << "no write has happened yet";
+
+  ota_confirm_write_begin();
+  EXPECT_TRUE(ota_confirm_stall_expected(50000));
+
+  ota_confirm_write_end(50100);
+  EXPECT_TRUE(ota_confirm_stall_expected(50100));
+  EXPECT_TRUE(ota_confirm_stall_expected(50100 + OTA_CONFIRM_STALL_GRACE_MS - 1));
+  EXPECT_FALSE(ota_confirm_stall_expected(50100 + OTA_CONFIRM_STALL_GRACE_MS));
+  EXPECT_FALSE(ota_confirm_stall_expected(60000)) << "a later genuine overrun must still be reported";
+}
+
+TEST_F(OtaConfirmGate, TheStallGraceSurvivesMillisWrap) {
+  ota_confirm_write_begin();
+  ota_confirm_write_end(UINT32_MAX - 10);
+  EXPECT_TRUE(ota_confirm_stall_expected(5));
+  EXPECT_FALSE(ota_confirm_stall_expected(OTA_CONFIRM_STALL_GRACE_MS));
+}
+
 /* ---- the source-readable half ---- */
 
 /* The mark is in runtime cadence, not in setup(). Two things would be wrong if

@@ -66,6 +66,17 @@ void ota_confirm_request(void);
 // runs flat out. The failing write says so in the log instead.
 bool ota_confirm_take_pending(void);
 
+// The confirmation write stalls every task, the core tick included (a flash op
+// suspends the scheduler), so the tick's overrun check would report it. The
+// write side brackets the write with begin/end, and the tick skips the overrun
+// event while a write is under way or ended less than OTA_CONFIRM_STALL_GRACE_MS
+// ago. A time window rather than a consume-once flag, because the two sides
+// can run on different cores.
+constexpr uint32_t OTA_CONFIRM_STALL_GRACE_MS = 50;
+void ota_confirm_write_begin(void);
+void ota_confirm_write_end(uint32_t now_ms);
+bool ota_confirm_stall_expected(uint32_t now_ms);
+
 #ifdef UNIT_TEST
 // Test seam only: the gate is a boot-lifetime latch, and the host tests need to
 // run more than one boot.
