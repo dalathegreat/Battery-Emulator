@@ -9,6 +9,7 @@
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
+#include "../display/display_modes.h"
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
@@ -147,6 +148,12 @@ static const std::map<int, String> led_modes = {{0, "Classic"}, {1, "Energy Flow
 static const std::map<int, String> bms_reset_intervals = {{24, "24h"}, {48, "48h"}};
 
 #ifndef SMALL_FLASH_DEVICE
+// OLED page. 0 is Status. 3 rotates the three pages. Anything else is also Status.
+static const std::map<int, String> display_modes = {{0, "Status"},
+                                                    {1, "Health"},
+                                                    {2, "Cell bars"},
+                                                    {3, "Cycle (every 5 s)"}};
+
 static const std::map<int, String> bmw_i3_soc_havrla_modes = {{0, "Disable (use BMS SOC)"},
                                                               {1, "Auto (use Havrla if &gt;5% difference)"},
                                                               {2, "Enable (always use Havrla)"}};
@@ -485,6 +492,10 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
 #ifndef SMALL_FLASH_DEVICE
+  if (var == "DISPMODE") {
+    return options_from_map(static_cast<int>(display_mode_from_raw(settings.getUInt("DISPMODE", 0))), display_modes);
+  }
+
   if (var == "CTATTEN") {
     return options_for_enum_with_none(
         (adc_attenuation_enum)settings.getUInt("CTATTEN", (int)adc_attenuation_enum::ADC_11db),
@@ -1446,6 +1457,21 @@ String qnhck_zero_text(uint16_t zero_mV) {
   return String(zero_mV / 1000.0f, 3) + (zero_mV == QNHCK_NOMINAL_ZERO_MV ? " V (default)" : " V (calibrated)");
 }
 #endif  // SMALL_FLASH_DEVICE
+
+#ifndef SMALL_FLASH_DEVICE
+#define DISPMODE_SETTING \
+  R"rawliteral(
+    <label for="DISPMODE">Display mode:</label>
+    <div>
+      <select id="DISPMODE" name="DISPMODE">
+        %DISPMODE%
+      </select>
+      <div style="font-size:0.85em;margin-top:4px;">Cycle shows Status, Health and Cell bars in turn, 5 seconds each. Status is the default.</div>
+    </div>
+  )rawliteral"
+#else
+#define DISPMODE_SETTING ""
+#endif
 
 #ifdef HW_LILYGO2CAN
 #define GPIOOPT1_SETTING \
@@ -2790,6 +2816,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         )rawliteral" GPIOOPT4_SETTING R"rawliteral(
         )rawliteral" GPIOOPT5_SETTING R"rawliteral(
         )rawliteral" GPIOOPT6_SETTING R"rawliteral(
+        )rawliteral" DISPMODE_SETTING R"rawliteral(
 
         </div>
         </div>
