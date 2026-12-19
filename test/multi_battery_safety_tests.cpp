@@ -133,7 +133,7 @@ TEST_F(MultiBatterySafetyTest, Pack2ChargeBlockReleasesOnlyBelowTheHysteresis) {
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
 }
 
-// Overheat trips above 50.0 C and clears only once the pack is back down to 45.0 C
+// Overheat trips above 50.0 C and clears only once the pack is back down to 48.0 C
 TEST_F(MultiBatterySafetyTest, OverheatClearsOnlyAtTheRecoverTemperature) {
   const uint32_t after_boot_ms = INTERVAL_5_S + 1000;  // Temperatures are ignored for the first 5 s
   datalayer.battery.status.temperature_min_dC = 200;
@@ -146,9 +146,11 @@ TEST_F(MultiBatterySafetyTest, OverheatClearsOnlyAtTheRecoverTemperature) {
   EXPECT_EQ(state(EVENT_BATTERY_OVERHEAT), EVENT_STATE_INACTIVE);
   cycle_at(501);
   EXPECT_EQ(state(EVENT_BATTERY_OVERHEAT), EVENT_STATE_ACTIVE);
-  cycle_at(460);  // Cooler than the limit, but not yet at the recover temperature
+  cycle_at(490);  // Cooler than the limit, but not yet at the recover temperature
   EXPECT_EQ(state(EVENT_BATTERY_OVERHEAT), EVENT_STATE_ACTIVE);
-  cycle_at(450);
+  cycle_at(481);
+  EXPECT_EQ(state(EVENT_BATTERY_OVERHEAT), EVENT_STATE_ACTIVE);
+  cycle_at(480);
   EXPECT_EQ(state(EVENT_BATTERY_OVERHEAT), EVENT_STATE_INACTIVE);
 }
 
