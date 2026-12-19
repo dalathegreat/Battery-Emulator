@@ -583,8 +583,9 @@ void core_loop(void*) {
 
     loopPhase = 1 - loopPhase;  // Spread out slower tasks across multiple iterations
     if (currentMillis - previousMillis10ms >= INTERVAL_10_MS && loopPhase == 0) {
+      // The OTA confirmation write stalls this task once after an update; that is not an overrun.
       if ((currentMillis - previousMillis10ms >= INTERVAL_10_MS_DELAYED) &&
-          (milliseconds(currentMillis) > esp32hal->BOOTUP_TIME())) {
+          (milliseconds(currentMillis) > esp32hal->BOOTUP_TIME()) && !ota_confirm_stall_expected(currentMillis)) {
         set_event(EVENT_TASK_OVERRUN, (currentMillis - previousMillis10ms));
       }
       previousMillis10ms = currentMillis;
