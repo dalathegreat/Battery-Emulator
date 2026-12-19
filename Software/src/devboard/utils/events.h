@@ -332,6 +332,8 @@ const char* get_event_level_string(EVENTS_ENUM_TYPE event);
 const char* get_event_level_string(EVENTS_LEVEL_TYPE event_level);
 
 EVENTS_LEVEL_TYPE get_event_level(void);
+// An active ERROR other than the deep-discharge ones forced recovery charge may override
+bool error_blocks_recovery_charge(void);
 EMULATOR_STATUS get_emulator_status();
 const char* get_emulator_status_string(EMULATOR_STATUS status);
 
