@@ -1375,6 +1375,14 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
 
   //logging.printf("MQTT message arrived: [%.*s]\n", topic_len, topic);
 
+  // The broker hands a retained command out again on every reconnect and after every boot, so
+  // acting on one would press the button again each time. Only live commands are acted on.
+  if (retained) {
+    logging.printf("MQTT: retained command on %s ignored, publish it without retain\n", topic);
+    free(topic);
+    return;
+  }
+
   if (remote_bms_reset) {
     if (strcmp(topic, button_command_topics[BTN_BMSRESET].c_str()) == 0) {
       logging.println("MQTT: Triggering BMS reset");
@@ -1471,13 +1479,10 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
   // Runtime change of the SOC rescale limits. Payload: {"max_pct": 50.0-100.0, "min_pct": -10.0-50.0}.
   // Either key may be omitted to leave that limit unchanged. Only the window in use is moved: the
   // saved one stays as it is, also through a later save from the settings page, so a reboot
-  // restores it. A retained copy is not applied, since the broker hands it out again on every
-  // reconnect and after every boot, which would undo exactly that.
+  // restores it.
   if (strcmp(topic, button_command_topics[BTN_SET_SCALESOC].c_str()) == 0) {
     if (!datalayer.battery_settings.soc_scaling_active) {
       // Limits have no effect without "Rescale SOC", so the command is ignored.
-    } else if (retained) {
-      logging.println("MQTT: SET_SCALESOC retained copy ignored, publish it without retain");
     } else {
       JsonDocument doc;
       char* data_str = strndup(data, data_len);
