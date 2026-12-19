@@ -350,6 +350,21 @@ static EVENTS_ENUM_TYPE battery_event_base(EVENTS_ENUM_TYPE event) {
   return static_cast<EVENTS_ENUM_TYPE>(event - (event - EVENT_BATTERY_FUSE) % 3);
 }
 
+/* Forced recovery charge exists to charge past the deep-discharge faults; every other ERROR still faults. */
+bool error_blocks_recovery_charge(void) {
+  for (int i = 0; i < EVENT_NOF_EVENTS; i++) {
+    const EVENTS_ENUM_TYPE event = static_cast<EVENTS_ENUM_TYPE>(i);
+    const EVENTS_ENUM_TYPE base = battery_event_base(event);
+    const bool active =
+        events.entries[i].state == EVENT_STATE_ACTIVE || events.entries[i].state == EVENT_STATE_ACTIVE_LATCHED;
+    if (active && effective_level(event) == EVENT_LEVEL_ERROR && base != EVENT_CELL_CRITICAL_UNDER_VOLTAGE &&
+        base != EVENT_BATTERY_DISCHG_STOP_REQ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Resolve the EVENT_BATTERY_* variant plus a pack number into the concrete event.
    Resolution is index arithmetic over the enum, so a bad argument would quietly land on an
    unrelated event. Anything that is not a EVENT_BATTERY_* base with a pack number of 1..3
@@ -654,7 +669,8 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_RECOVERY_START:
       return "CAUTION! Emergency low charge recovery started! Make sure battery cells do not overheat!";
     case EVENT_RECOVERY_END:
-      return "Emergency charge recovery max time reached. Reboot and inspect if battery is able to continue normally";
+      return "Emergency charge recovery ended. Data: 0 max time reached, 255 a cell below 2.0 V, 254 another "
+             "fault. Reboot and inspect if battery is able to continue normally";
     case EVENT_RESET_UNKNOWN:
       return "The board was reset unexpectedly, and reason can't be determined";
     case EVENT_RESET_POWERON:
@@ -878,7 +894,7 @@ static void update_bms_status(void) {
       break;
     case EVENT_LEVEL_ERROR:
       // Normally FAULT mode is set if a catastrophic event has triggered, but incase user has forced a recovery charge, we override any FAULT and continue temporarily in active mode
-      if (datalayer.battery_settings.user_requests_forced_charging_recovery_mode) {
+      if (datalayer.battery_settings.user_requests_forced_charging_recovery_mode && !error_blocks_recovery_charge()) {
         datalayer.system.status.system_status = ACTIVE;  //Edge case which is active for 30min max
       } else {
         datalayer.system.status.system_status = FAULT;  //We will in 99.999% of the time go here

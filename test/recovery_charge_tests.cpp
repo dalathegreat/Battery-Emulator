@@ -136,3 +136,21 @@ TEST_F(RecoveryChargeTest, StartsAFullPeriodAgainAfterBeingStopped) {
   run_cycle(restart_ms + RECOVERY_PERIOD_MS - 1);  // The second run gets its own 30 minutes
   EXPECT_TRUE(recovering());
 }
+
+// Recovery exists to charge past the deep-discharge faults. An overheat raised during it used to
+// leave the system ACTIVE and the 5 A flowing for up to 30 minutes.
+TEST_F(RecoveryChargeTest, AnOverheatEndsItAndFaults) {
+  datalayer.battery_settings.user_requests_forced_charging_recovery_mode = true;
+  run_cycle(1000);
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE);  // Past the critical undervoltage
+
+  set_event(EVENT_BATTERY_OVERHEAT, 60);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+  run_cycle(2000);
+
+  EXPECT_FALSE(recovering());
+  EXPECT_EQ(event(EVENT_RECOVERY_END)->data, 254);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+  EXPECT_EQ(datalayer.aggregate.max_charge_current_dA, 0);
+  EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 0u);
+}

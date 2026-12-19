@@ -653,6 +653,9 @@ void update_machineryprotection(uint32_t currentMillis) {
     if (datalayer.aggregate.cell_min_voltage_mV < LOWEST_ALLOWED_CELLVOLTAGE_RECOVERY_CHARGE_MV) {
       datalayer.battery_settings.user_requests_forced_charging_recovery_mode = false;
       set_event(EVENT_RECOVERY_END, 255);
+    } else if (error_blocks_recovery_charge()) {  // Overheat, high cell, lost CAN and the like: stop, and fault
+      datalayer.battery_settings.user_requests_forced_charging_recovery_mode = false;
+      set_event(EVENT_RECOVERY_END, 254);
     }
   }
   /* Timed out, aborted or stopped by the user: the next start gets a full period of its own. A stop
