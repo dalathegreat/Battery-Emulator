@@ -304,10 +304,6 @@ inline void print3(char* buf, int value) {
   printn(buf, value, 3);
 }
 
-inline void print4(char* buf, int value) {
-  printn(buf, value, 4);
-}
-
 static void print3d1(char* buf, int value) {
   print3(buf, value / 10);
 
@@ -348,7 +344,7 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
 
   // Top row: signed amps and watts, with the pack number when there are several
   char field[STATUS_FIELD_COLS + 1];
-  format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1 ? (uint8_t)num : 0);
+  format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1);
   if (num_batteries > 1) {
     // The pack number is drawn as a small digit cut out of a white box
     uint8_t label[PACK_LABEL_PX];

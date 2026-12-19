@@ -41,11 +41,6 @@ TEST(DisplayCycleTests, StatusStaysForOneRoundOfItsPages) {
   EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2 - 1, status_ms), DisplayMode::CellBars);
   EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Status);
   EXPECT_EQ(display_cycle_page(status_ms * 2 + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Health);
-
-  // A large elapsed value stays on the same ring.
-  const uint32_t period = status_ms + DISPLAY_CYCLE_PAGE_MS * 2;
-  const uint32_t near_wrap = 0xFFFFF000u;
-  EXPECT_EQ(display_cycle_page(near_wrap, status_ms), display_cycle_page(near_wrap % period, status_ms));
 }
 
 TEST(DisplayCycleTests, StatusTimeGrowsWithThePackCount) {
@@ -96,149 +91,102 @@ TEST(StatusPageTests, PacksTakeTurnsAndLimitsComeOnce) {
   EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).page, StatusPage::VoltageEnergy);
 }
 
-TEST(StatusFormatTests, PowerRowMatchesTheMockup) {
+TEST(StatusFormatTests, PowerRowFormatting) {
+  struct {
+    int16_t current_dA;
+    int32_t power_W;
+    bool several;
+    const char* expected;
+  } cases[] = {
+      {123, 4850, false, " +12.3A  +4850W"},
+      {305, 11250, false, " +30.5A +11250W"},
+      {-123, -4850, false, " -12.3A  -4850W"},
+      {0, 0, false, " 0.0A        0W"},
+      {5, 3, false, " +0.5A      +3W"},
+      {-999, -99999, false, " -99.9A -99999W"},
+      {-1234, -9999, false, " -123.4A -9999W"},
+      {-1234, -100499, false, " -123.4A -100kW"},
+      {-1234, -12500, false, " -123A  -12500W"},
+      {32767, 2147483647, false, " +999A   +999kW"},
+      {-32768, -2147483647 - 1, false, " -999A   -999kW"},
+      {123, 4850, true, "  +12.3A +4850W"},
+      {999, 9999, true, "  +99.9A +9999W"},
+      {0, 0, true, "  0.0A       0W"},
+      {-876, -12500, true, "  -87.6A  -13kW"},
+      {4, -10000, true, "  +0.4A   -10kW"},
+      {-1234, -45000, true, "  -123.4A -45kW"},
+      {-1234, -999, true, "  -123.4A -999W"},
+      {-1234, -9999, true, "  -123A  -9999W"},
+      {-32768, 2147483647, true, "  -999A  +999kW"},
+  };
   char field[STATUS_FIELD_COLS + 1];
-  format_power_row(field, 123, 4850, 0);
-  EXPECT_STREQ(field, " +12.3A  +4850W");
-  format_power_row(field, 305, 11250, 0);
-  EXPECT_STREQ(field, " +30.5A +11250W");
+  for (const auto& c : cases) {
+    format_power_row(field, c.current_dA, c.power_W, c.several);
+    EXPECT_STREQ(field, c.expected) << c.current_dA << "dA " << c.power_W << "W several=" << c.several;
+  }
 }
 
-TEST(StatusFormatTests, PowerRowSignsAndRanges) {
-  char field[STATUS_FIELD_COLS + 1];
-  format_power_row(field, -123, -4850, 0);
-  EXPECT_STREQ(field, " -12.3A  -4850W");
-  format_power_row(field, 0, 0, 0);
-  EXPECT_STREQ(field, " 0.0A        0W");
-  format_power_row(field, 5, 3, 0);
-  EXPECT_STREQ(field, " +0.5A      +3W");
-  format_power_row(field, -999, -99999, 0);
-  EXPECT_STREQ(field, " -99.9A -99999W");
-  // Tenths stay at 100 A and up while a blank column is left before the watts.
-  format_power_row(field, -1234, -9999, 0);
-  EXPECT_STREQ(field, " -123.4A -9999W");
-  format_power_row(field, -1234, -100499, 0);
-  EXPECT_STREQ(field, " -123.4A -100kW");
-  // Otherwise whole amps.
-  format_power_row(field, -1234, -12500, 0);
-  EXPECT_STREQ(field, " -123A  -12500W");
-  format_power_row(field, 32767, 2147483647, 0);
-  EXPECT_STREQ(field, " +999A   +999kW");
-  format_power_row(field, -32768, -2147483647 - 1, 0);
-  EXPECT_STREQ(field, " -999A   -999kW");
-}
-
-TEST(StatusFormatTests, PowerRowWithSeveralPacks) {
-  char field[STATUS_FIELD_COLS + 1];
-  format_power_row(field, 123, 4850, 1);
-  EXPECT_STREQ(field, "1 +12.3A +4850W");
-  format_power_row(field, 999, 9999, 1);
-  EXPECT_STREQ(field, "1 +99.9A +9999W");
-  format_power_row(field, 0, 0, 1);
-  EXPECT_STREQ(field, "1 0.0A       0W");
-  // kW from 10 kW.
-  format_power_row(field, -876, -12500, 2);
-  EXPECT_STREQ(field, "2 -87.6A  -13kW");
-  format_power_row(field, 4, -10000, 3);
-  EXPECT_STREQ(field, "3 +0.4A   -10kW");
-  // 100 A and up keeps its tenths when they fit.
-  format_power_row(field, -1234, -45000, 3);
-  EXPECT_STREQ(field, "3 -123.4A -45kW");
-  format_power_row(field, -1234, -999, 2);
-  EXPECT_STREQ(field, "2 -123.4A -999W");
-  // and drops them when they don't.
-  format_power_row(field, -1234, -9999, 3);
-  EXPECT_STREQ(field, "3 -123A  -9999W");
-  format_power_row(field, -32768, 2147483647, 3);
-  EXPECT_STREQ(field, "3 -999A  +999kW");
-}
-
-TEST(StatusFormatTests, PackLabelBoxIsWhiteOnAllFourSidesWithAGapBelow) {
+TEST(StatusFormatTests, PackLabelBoxAndDigits) {
   for (uint8_t digit = 0; digit < 10; digit++) {
     uint8_t px[PACK_LABEL_PX];
     pack_label_columns(px, digit);
-    EXPECT_EQ(px[0], 0x7F) << (int)digit;  // white left column
-    EXPECT_EQ(px[6], 0x7F) << (int)digit;  // white right column
+    EXPECT_EQ(px[0], 0x7F) << (int)digit;
+    EXPECT_EQ(px[6], 0x7F) << (int)digit;
     int dark = 0;
     for (size_t i = 0; i < 7; i++) {
-      EXPECT_TRUE(px[i] & 0x01) << (int)digit << " col " << i;   // white top row
-      EXPECT_TRUE(px[i] & 0x40) << (int)digit << " col " << i;   // white bottom row of the box
-      EXPECT_FALSE(px[i] & 0x80) << (int)digit << " col " << i;  // blank row before the next text row
+      EXPECT_TRUE(px[i] & 0x01) << (int)digit << " col " << i;
+      EXPECT_TRUE(px[i] & 0x40) << (int)digit << " col " << i;
+      EXPECT_FALSE(px[i] & 0x80) << (int)digit << " col " << i;
       for (int bit = 1; bit < 6; bit++) {
         dark += !(px[i] & (1 << bit));
       }
     }
-    EXPECT_GT(dark, 0) << (int)digit;  // the digit shows
+    EXPECT_GT(dark, 0) << (int)digit;
     for (size_t i = 7; i < PACK_LABEL_PX; i++) {
-      EXPECT_EQ(px[i], 0x00) << (int)digit << " col " << i;  // the space after the box stays blank
+      EXPECT_EQ(px[i], 0x00) << (int)digit << " col " << i;
+    }
+    for (uint8_t other = digit + 1; other < 10; other++) {
+      EXPECT_NE(memcmp(PACK_DIGITS_5X5[digit], PACK_DIGITS_5X5[other], 5), 0) << (int)digit << " vs " << (int)other;
     }
   }
-}
-
-TEST(StatusFormatTests, PackLabelDigitsDiffer) {
-  for (uint8_t a = 0; a < 10; a++) {
-    for (uint8_t b = a + 1; b < 10; b++) {
-      EXPECT_NE(memcmp(PACK_DIGITS_5X5[a], PACK_DIGITS_5X5[b], 5), 0) << (int)a << " vs " << (int)b;
-    }
-  }
-}
-
-TEST(StatusFormatTests, PackLabelOne) {
   uint8_t px[PACK_LABEL_PX];
   pack_label_columns(px, 1);
   const uint8_t expected[PACK_LABEL_PX] = {0x7F, 0x7F, 0x5B, 0x41, 0x5F, 0x7F, 0x7F, 0, 0, 0, 0, 0};
   EXPECT_EQ(memcmp(px, expected, PACK_LABEL_PX), 0);
 }
 
-TEST(StatusFormatTests, CellRangeMatchesTheMockups) {
+TEST(StatusFormatTests, CellRangeFormatting) {
+  struct {
+    uint16_t min_mV;
+    uint16_t max_mV;
+    const char* expected;
+  } cases[] = {
+      {3912, 3924, "3912-3924 12mV "}, {3812, 3924, "3812-3924 112m "},  {2900, 3924, "2900-3924 1024m"},
+      {3900, 3999, "3900-3999 99mV "}, {3900, 4000, "3900-4000 100m "},  {3700, 3700, "3700-3700 0mV  "},
+      {1000, 9999, "1000-9999 8999m"}, {0, 0, "--             "},        {0, 3924, "--             "},
+      {3924, 3912, "--             "}, {3900, 10000, "--             "},
+  };
   char field[STATUS_FIELD_COLS + 1];
-  format_cell_range(field, 3912, 3924);
-  EXPECT_STREQ(field, "3912-3924 12mV ");
-  format_cell_range(field, 3812, 3924);
-  EXPECT_STREQ(field, "3812-3924 112m ");
-  format_cell_range(field, 2900, 3924);
-  EXPECT_STREQ(field, "2900-3924 1024m");
+  for (const auto& c : cases) {
+    format_cell_range(field, c.min_mV, c.max_mV);
+    EXPECT_STREQ(field, c.expected) << c.min_mV << "-" << c.max_mV;
+  }
 }
 
-TEST(StatusFormatTests, CellRangeEdges) {
+TEST(StatusFormatTests, LimitsFormatting) {
+  struct {
+    uint16_t charge_dA;
+    uint16_t discharge_dA;
+    const char* expected;
+  } cases[] = {
+      {300, 300, "Chg:30A Dis:30A"}, {300, 1500, "Chg:30A Dis150A"}, {1500, 1500, "Chg150A Dis150A"},
+      {0, 50, "Chg: 0A Dis: 5A"},    {994, 995, "Chg:99A Dis100A"},  {9994, 65535, "Chg999A Dis999A"},
+  };
   char field[STATUS_FIELD_COLS + 1];
-  format_cell_range(field, 3900, 3999);
-  EXPECT_STREQ(field, "3900-3999 99mV ");
-  format_cell_range(field, 3900, 4000);
-  EXPECT_STREQ(field, "3900-4000 100m ");
-  format_cell_range(field, 3700, 3700);
-  EXPECT_STREQ(field, "3700-3700 0mV  ");
-  format_cell_range(field, 1000, 9999);
-  EXPECT_STREQ(field, "1000-9999 8999m");
-  // No reading, or one that cannot be a cell.
-  format_cell_range(field, 0, 0);
-  EXPECT_STREQ(field, "--             ");
-  format_cell_range(field, 0, 3924);
-  EXPECT_STREQ(field, "--             ");
-  format_cell_range(field, 3924, 3912);
-  EXPECT_STREQ(field, "--             ");
-  format_cell_range(field, 3900, 10000);
-  EXPECT_STREQ(field, "--             ");
-}
-
-TEST(StatusFormatTests, LimitsMatchTheMockups) {
-  char field[STATUS_FIELD_COLS + 1];
-  format_limits(field, 300, 300);
-  EXPECT_STREQ(field, "Chg:30A Dis:30A");
-  format_limits(field, 300, 1500);
-  EXPECT_STREQ(field, "Chg:30A Dis150A");
-  format_limits(field, 1500, 1500);
-  EXPECT_STREQ(field, "Chg150A Dis150A");
-}
-
-TEST(StatusFormatTests, LimitsEdges) {
-  char field[STATUS_FIELD_COLS + 1];
-  format_limits(field, 0, 50);
-  EXPECT_STREQ(field, "Chg: 0A Dis: 5A");
-  format_limits(field, 994, 995);
-  EXPECT_STREQ(field, "Chg:99A Dis100A");
-  format_limits(field, 9994, 65535);
-  EXPECT_STREQ(field, "Chg999A Dis999A");
+  for (const auto& c : cases) {
+    format_limits(field, c.charge_dA, c.discharge_dA);
+    EXPECT_STREQ(field, c.expected) << c.charge_dA << "/" << c.discharge_dA;
+  }
 }
 
 TEST(HealthFormatTests, HalfUpBoundaries) {

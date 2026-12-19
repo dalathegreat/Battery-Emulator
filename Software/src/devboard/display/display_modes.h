@@ -90,13 +90,13 @@ inline uint32_t round_half_up(uint32_t numerator, uint32_t denominator) {
 // The Status screen's small text runs from column 6 to 20, right of the tall SOC.
 static constexpr size_t STATUS_FIELD_COLS = 15;
 
-// Copies text into dest, padded with spaces to exactly 15 columns.
-inline void status_field(char dest[STATUS_FIELD_COLS + 1], const char* text) {
-  memset(dest, ' ', STATUS_FIELD_COLS);
-  dest[STATUS_FIELD_COLS] = '\0';
+// Copies text into dest, padded with spaces to exactly cols columns.
+inline void pad_text(char* dest, size_t cols, const char* text) {
+  memset(dest, ' ', cols);
+  dest[cols] = '\0';
   size_t n = strlen(text);
-  if (n > STATUS_FIELD_COLS) {
-    n = STATUS_FIELD_COLS;
+  if (n > cols) {
+    n = cols;
   }
   memcpy(dest, text, n);
 }
@@ -142,20 +142,18 @@ inline void pack_label_columns(uint8_t out[PACK_LABEL_PX], uint8_t digit) {
 }
 
 // Top row next to the SOC: amps from the left, watts at the right.
-// One pack (battery_num 0): " +12.3A  +4850W". Amps from column 7, watts up to 7 characters, kW
+// One pack (several false): " +12.3A  +4850W". Amps from column 7, watts up to 7 characters, kW
 // from 100 kW.
-// Several packs: "1 +12.3A +4850W". Amps right after the label, watts up to 6 characters, kW
-// from 10 kW.
+// Several packs (several true): "  +12.3A +4850W" (first two columns left blank for the pack label).
 // Amps keep their tenths whenever that still leaves a blank column before the watts, and only
 // then drop to whole amps ("-123A", capped at 999). The decimal drops only at 100 A and up.
-inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_dA, int32_t power_W,
-                             uint8_t battery_num) {
+inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_dA, int32_t power_W, bool several) {
   char amps_text[12];
   char watts_text[12];
-  status_field(dest, "");
+  pad_text(dest, STATUS_FIELD_COLS, "");
 
   const uint32_t watts = power_W < 0 ? (uint32_t)(-(int64_t)power_W) : (uint32_t)power_W;
-  if (watts <= (battery_num == 0 ? 99999u : 9999u)) {
+  if (watts <= (several ? 9999u : 99999u)) {
     snprintf(watts_text, sizeof watts_text, "%s%luW", status_sign(power_W), (unsigned long)watts);
   } else {
     uint32_t kw = round_half_up(watts, 1000);
@@ -166,7 +164,7 @@ inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_d
   }
   const size_t watts_len = strlen(watts_text);
 
-  const size_t amps_at = battery_num == 0 ? 1 : STATUS_PACK_LABEL_COLS;
+  const size_t amps_at = several ? STATUS_PACK_LABEL_COLS : 1;
   const size_t amps_room = STATUS_FIELD_COLS - amps_at - 1 - watts_len;  // keeps one blank column
   const uint32_t amps_dA = current_dA < 0 ? (uint32_t)(-(int32_t)current_dA) : (uint32_t)current_dA;
   bool tenths = false;
@@ -183,10 +181,6 @@ inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_d
     snprintf(amps_text, sizeof amps_text, "%s%uA", amps == 0 ? "" : status_sign(current_dA), (unsigned)amps);
   }
 
-  if (battery_num != 0) {
-    dest[0] = (char)('0' + battery_num % 10u);
-    dest[1] = ' ';
-  }
   memcpy(dest + amps_at, amps_text, strlen(amps_text));
   memcpy(dest + STATUS_FIELD_COLS - watts_len, watts_text, watts_len);
 }
@@ -195,34 +189,29 @@ inline void format_power_row(char dest[STATUS_FIELD_COLS + 1], int16_t current_d
 // Never more than 15 columns. "--" when there is no reading.
 inline void format_cell_range(char dest[STATUS_FIELD_COLS + 1], uint16_t min_mV, uint16_t max_mV) {
   if (min_mV == 0 || max_mV < min_mV || max_mV > 9999) {
-    status_field(dest, "--");
+    pad_text(dest, STATUS_FIELD_COLS, "--");
     return;
   }
   char text[24];
   const unsigned delta = (unsigned)(max_mV - min_mV);
   snprintf(text, sizeof text, delta < 100 ? "%u-%u %umV" : "%u-%u %um", (unsigned)min_mV, (unsigned)max_mV, delta);
-  status_field(dest, text);
-}
-
-// "Chg:30A", "Chg: 5A", "Chg150A": always 7 columns, whole amps, capped at 999.
-inline void format_limit(char dest[8], const char* label, uint16_t limit_dA) {
-  uint32_t amps = round_half_up(limit_dA, 10);
-  if (amps > 999) {
-    amps = 999;
-  }
-  snprintf(dest, 8, amps < 100 ? "%.3s:%2uA" : "%.3s%3uA", label, (unsigned)amps);
+  pad_text(dest, STATUS_FIELD_COLS, text);
 }
 
 // System charge and discharge current limits: "Chg:30A Dis150A". The colon is there under
-// 100 A, so Dis always starts at the same column.
+// 100 A, so Dis always starts at the same column. Whole amps, capped at 999.
 inline void format_limits(char dest[STATUS_FIELD_COLS + 1], uint16_t charge_dA, uint16_t discharge_dA) {
-  char chg[8];
-  char dis[8];
-  format_limit(chg, "Chg", charge_dA);
-  format_limit(dis, "Dis", discharge_dA);
-  char text[24];
-  snprintf(text, sizeof text, "%s %s", chg, dis);
-  status_field(dest, text);
+  uint32_t chg = round_half_up(charge_dA, 10);
+  uint32_t dis = round_half_up(discharge_dA, 10);
+  if (chg > 999) {
+    chg = 999;
+  }
+  if (dis > 999) {
+    dis = 999;
+  }
+  snprintf(dest, 8, chg < 100 ? "Chg:%2uA" : "Chg%3uA", (unsigned)chg);
+  dest[7] = ' ';
+  snprintf(dest + 8, 8, dis < 100 ? "Dis:%2uA" : "Dis%3uA", (unsigned)dis);
 }
 
 // One health frame. Flags are independent: a missing CAC does not blank SOC.
@@ -265,16 +254,6 @@ struct HealthHold {
 struct HealthRows {
   char line[8][22];
 };
-
-inline void health_pad(char dest[22], const char* text) {
-  memset(dest, ' ', 21);
-  dest[21] = '\0';
-  size_t n = strlen(text);
-  if (n > 21) {
-    n = 21;
-  }
-  memcpy(dest, text, n);
-}
 
 inline HealthInputs health_hold_step(HealthHold& hold, const HealthInputs& live, uint32_t now_ms) {
   if (live.soc) {
@@ -322,22 +301,22 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
   char tmp[40];
 
   if (!in.soc || in.soc_pptt > 10000) {
-    health_pad(rows.line[0], "SOC --");
+    pad_text(rows.line[0], 21, "SOC --");
   } else {
     snprintf(tmp, sizeof tmp, "SOC %u%%", (unsigned)round_half_up(in.soc_pptt, 100));
-    health_pad(rows.line[0], tmp);
+    pad_text(rows.line[0], 21, tmp);
   }
 
   if (!in.capacity) {
-    health_pad(rows.line[1], "CAPACITY --");
+    pad_text(rows.line[1], 21, "CAPACITY --");
   } else {
     snprintf(tmp, sizeof tmp, "CAPACITY %u.%ukWh", (unsigned)(in.capacity_x10 / 10u),
              (unsigned)(in.capacity_x10 % 10u));
-    health_pad(rows.line[1], strlen(tmp) <= 21 ? tmp : "CAPACITY --");
+    pad_text(rows.line[1], 21, strlen(tmp) <= 21 ? tmp : "CAPACITY --");
   }
 
   if (!in.soh || in.soh_current_x10 == 0 || in.soh_new_x10 == 0) {
-    health_pad(rows.line[2], "SOH --");
+    pad_text(rows.line[2], 21, "SOH --");
   } else {
     char current_kwh[8];
     char new_kwh[8];
@@ -352,24 +331,24 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
       snprintf(tmp, sizeof tmp, "SOH %u%% %u/%u", pct, (unsigned)round_half_up(in.soh_current_x10, 10),
                (unsigned)round_half_up(in.soh_new_x10, 10));
     }
-    health_pad(rows.line[2], strlen(tmp) <= 21 ? tmp : "SOH --");
+    pad_text(rows.line[2], 21, strlen(tmp) <= 21 ? tmp : "SOH --");
   }
 
   if (!in.imbalance) {
-    health_pad(rows.line[3], "CELL IMBAL --");
+    pad_text(rows.line[3], 21, "CELL IMBAL --");
   } else {
     snprintf(tmp, sizeof tmp, "CELL IMBAL %umV", (unsigned)in.imbalance_mV);
-    health_pad(rows.line[3], strlen(tmp) <= 21 ? tmp : "CELL IMBAL --");
+    pad_text(rows.line[3], 21, strlen(tmp) <= 21 ? tmp : "CELL IMBAL --");
   }
 
   if (!in.cac || in.cac_max_x10 < in.cac_min_x10) {
-    health_pad(rows.line[4], "CAC --");
-    health_pad(rows.line[5], "CAC IMBAL --");
+    pad_text(rows.line[4], 21, "CAC --");
+    pad_text(rows.line[5], 21, "CAC IMBAL --");
   } else {
     const unsigned lo = (unsigned)round_half_up(in.cac_min_x10, 10);
     const unsigned hi = (unsigned)round_half_up(in.cac_max_x10, 10);
     snprintf(tmp, sizeof tmp, "CAC %u - %uAh", lo, hi);
-    health_pad(rows.line[4], strlen(tmp) <= 21 ? tmp : "CAC --");
+    pad_text(rows.line[4], 21, strlen(tmp) <= 21 ? tmp : "CAC --");
 
     const uint32_t delta_x10 = (uint32_t)in.cac_max_x10 - in.cac_min_x10;
     const unsigned delta_ah = (unsigned)round_half_up(delta_x10, 10);
@@ -379,18 +358,18 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
       const unsigned pct = (unsigned)round_half_up(delta_x10 * 100u, in.cac_avg_x10);
       snprintf(tmp, sizeof tmp, "CAC IMBAL %uAh  %u%%", delta_ah, pct);
     }
-    health_pad(rows.line[5], strlen(tmp) <= 21 ? tmp : "CAC IMBAL --");
+    pad_text(rows.line[5], 21, strlen(tmp) <= 21 ? tmp : "CAC IMBAL --");
   }
 
   if (!in.socimb || in.soc_max_x10 < in.soc_min_x10 || in.soc_max_x10 > 1000) {
-    health_pad(rows.line[6], "SOC IMBAL --");
+    pad_text(rows.line[6], 21, "SOC IMBAL --");
   } else {
     const unsigned pct = (unsigned)round_half_up((uint32_t)in.soc_max_x10 - in.soc_min_x10, 10);
     snprintf(tmp, sizeof tmp, "SOC IMBAL %u%%", pct);
-    health_pad(rows.line[6], strlen(tmp) <= 21 ? tmp : "SOC IMBAL --");
+    pad_text(rows.line[6], 21, strlen(tmp) <= 21 ? tmp : "SOC IMBAL --");
   }
 
-  health_pad(rows.line[7], "");
+  pad_text(rows.line[7], 21, "");
 }
 
 // Cell bars. One column per cell on the 56px under the text row, centered in 128.
