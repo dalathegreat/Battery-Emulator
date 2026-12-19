@@ -27,6 +27,7 @@ int16_t min_value(int16_t* entries, size_t len) {
 void RenaultTwizyBattery::update_values() {
 
   datalayer.battery.status.real_soc = SOC;
+  datalayer.battery.status.soc_precision = 2;
   datalayer.battery.status.soh_pptt = SOH;
   datalayer.battery.status.voltage_dV = voltage_dV;  //value is *10 (3700 = 370.0)
   datalayer.battery.status.current_dA = current_dA;  //value is *10 (150 = 15.0)

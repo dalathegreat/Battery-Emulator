@@ -132,6 +132,11 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   uint16_t cell_min_voltage_mV = 3700;
   /** The "real" SOC reported from the battery, in integer-percent x 100. 9550 = 95.50% */
   uint16_t real_soc;
+  /** Decimal places the battery's real_soc actually has, for the web page only: 0 shows 24, 1 shows 24.3,
+   * 2 shows 24.37. The default 1 covers steps finer than whole percent, including 0.4% and 0.5%, which one
+   * decimal shows exactly. Set 0 for whole-percent packs, and 2 for packs whose steps are finer than 0.1%.
+   * Set it to match the value stored (a voltage-estimated SOC is 1). Does not change any SOC value. */
+  uint8_t soc_precision = 1;
   /** The SOC reported to the inverter, in integer-percent x 100. 9550 = 95.50%.
    * This value will either be scaled or not scaled depending on the value of
    * battery_settings.soc_scaling_active

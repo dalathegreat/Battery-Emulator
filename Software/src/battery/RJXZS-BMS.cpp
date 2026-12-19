@@ -7,6 +7,7 @@
 void RjxzsBms::update_values() {
 
   datalayer.battery.status.real_soc = battery_capacity_percentage * 100;
+  datalayer.battery.status.soc_precision = 0;
   if (battery_capacity_percentage == 0) {
     //SOC% not available. Raise warning event if we go too long without SOC
     timespent_without_soc++;

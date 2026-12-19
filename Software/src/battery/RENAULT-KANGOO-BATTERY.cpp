@@ -34,6 +34,7 @@ void RenaultKangooBattery::
   } else {
     datalayer.battery.status.real_soc = (LB_SOC * 100);  //increase LB_SOC range from 0-100 -> 100.00
   }
+  datalayer.battery.status.soc_precision = user_selected_use_estimated_SOC ? 1 : 0;  // measured SOC is whole percent
 
   datalayer.battery.status.soh_pptt = (LB_SOH * 100);  //Increase range from 99% -> 99.00%
   if (datalayer.battery.status.soh_pptt > 10000) {     // Cap value if glitched out

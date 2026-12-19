@@ -40,6 +40,7 @@ void FordMachEBattery::parseDTCResponse() {
 void FordMachEBattery::update_values() {
 
   datalayer.battery.status.real_soc = battery_soc;
+  datalayer.battery.status.soc_precision = 2;
 
   if (pid_hvb_soh < 101) {
     datalayer.battery.status.soh_pptt = pid_hvb_soh * 100;
