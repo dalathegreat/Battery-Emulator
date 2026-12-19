@@ -1559,42 +1559,30 @@ TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   memset(&t, 0, sizeof(t));
 }
 
-// 0x132 pack current SNA is 0x8000. Before any valid current, current_dA stays 0 and is not available.
-TEST_F(TeslaBatteryTest, CurrentSnaBeforeFirstValidCurrentIsZeroAndUnavailable) {
-  EXPECT_FALSE(datalayer.battery.status.current_available);
-
+// 0x132 pack current SNA is 0x8000. Before any valid current, current_dA stays 0 instead of -3276.8 A.
+TEST_F(TeslaBatteryTest, CurrentSnaBeforeFirstValidCurrentIsIgnored) {
   pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.current_dA, 0);
-  EXPECT_FALSE(datalayer.battery.status.current_available);
 }
 
-TEST_F(TeslaBatteryTest, ValidCurrentIsAvailable) {
+TEST_F(TeslaBatteryTest, ValidCurrentUpdatesCurrent) {
   pack_->handle_incoming_can_frame(HvBus(33890, 0xFFF5));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.current_dA, -11);
-  EXPECT_TRUE(datalayer.battery.status.current_available);
 }
 
-// SNA after a valid current keeps the last valid current, marked not available until a valid one returns.
-TEST_F(TeslaBatteryTest, CurrentSnaAfterValidCurrentKeepsLastValueAndIsUnavailable) {
+// SNA after a valid current keeps the last valid current until a valid one returns.
+TEST_F(TeslaBatteryTest, CurrentSnaAfterValidCurrentKeepsLastValue) {
   pack_->handle_incoming_can_frame(HvBus(33890, 225));
   pack_->update_values();
-  ASSERT_TRUE(datalayer.battery.status.current_available);
+  ASSERT_EQ(datalayer.battery.status.current_dA, 225);
 
   pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.current_dA, 225);
-  EXPECT_FALSE(datalayer.battery.status.current_available);
 
   pack_->handle_incoming_can_frame(HvBus(33890, 0xFFD4));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.current_dA, -44);
-  EXPECT_TRUE(datalayer.battery.status.current_available);
-}
-
-// Other batteries always have a current to report, so they need no change.
-TEST(CurrentAvailableDefault, OtherBatteriesDefaultToAvailable) {
-  const DATALAYER_BATTERY_STATUS_TYPE status{};
-  EXPECT_TRUE(status.current_available);
 }
