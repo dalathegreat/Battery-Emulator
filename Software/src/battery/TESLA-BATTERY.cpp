@@ -500,6 +500,9 @@ void TeslaBattery::
   datalayer_battery->status.voltage_dV = battery_volts;
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
+  // False until the first valid current and while 0x132 sends SNA. Then current_dA is a placeholder
+  // (0, or the last valid current), not a measurement, and the displays show N/A.
+  datalayer_battery->status.current_available = battery_current_valid;
 
   datalayer_battery->status.remaining_capacity_Wh =
       soc_hold.expired ? 0
@@ -1453,10 +1456,15 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       battery_volts = ((rx_frame.data.u8[1] << 8) | rx_frame.data.u8[0]) *
                       0.1;  //0|16@1+ (0.01,0) [0|655.35] "V"  //Example 37030mv * 0.01 = 3703dV
-      battery_amps =
-          ((rx_frame.data.u8[3] << 8) |
-           rx_frame.data.u8
-               [2]);  //SmoothBattCurrent : 16|16@1- (-0.1,0) [-3276.7|3276.7] "A"//Example 65492 (-4.3A) OR 225 (22.5A)
+      {
+        //SmoothBattCurrent : 16|16@1- (-0.1,0) [-3276.7|3276.7] "A"//Example 65492 (-4.3A) OR 225 (22.5A)
+        const int16_t amps = (int16_t)((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]);
+        // 0x8000 is SNA (no current reading): keep the last valid current, 0 before the first one
+        battery_current_valid = (amps != INT16_MIN);
+        if (battery_current_valid) {
+          battery_amps = amps;
+        }
+      }
       battery_raw_amps =
           ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]) * -0.05 +
           822;  //RawBattCurrent : 32|16@1- (-0.05,822) [-1138.35|2138.4] "A"  //Example 10425 * -0.05 = ?
@@ -3079,6 +3087,8 @@ void TeslaBattery::printFaultCodesPcsCp() {
 }
 
 void TeslaBattery::setup(void) {  // Performs one time setup at startup
+
+  datalayer_battery->status.current_available = false;  // No current reading until the first valid 0x132 current
 
   if (allows_contactor_closing) {
     *allows_contactor_closing = true;

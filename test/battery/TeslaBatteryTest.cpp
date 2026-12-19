@@ -1558,3 +1558,43 @@ TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_NE(DetailPage(*pack_).find("<h4>BMS State: UNKNOWN</h4>"), std::string::npos);
   memset(&t, 0, sizeof(t));
 }
+
+// 0x132 pack current SNA is 0x8000. Before any valid current, current_dA stays 0 and is not available.
+TEST_F(TeslaBatteryTest, CurrentSnaBeforeFirstValidCurrentIsZeroAndUnavailable) {
+  EXPECT_FALSE(datalayer.battery.status.current_available);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 0);
+  EXPECT_FALSE(datalayer.battery.status.current_available);
+}
+
+TEST_F(TeslaBatteryTest, ValidCurrentIsAvailable) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFF5));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -11);
+  EXPECT_TRUE(datalayer.battery.status.current_available);
+}
+
+// SNA after a valid current keeps the last valid current, marked not available until a valid one returns.
+TEST_F(TeslaBatteryTest, CurrentSnaAfterValidCurrentKeepsLastValueAndIsUnavailable) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 225));
+  pack_->update_values();
+  ASSERT_TRUE(datalayer.battery.status.current_available);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 225);
+  EXPECT_FALSE(datalayer.battery.status.current_available);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFD4));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -44);
+  EXPECT_TRUE(datalayer.battery.status.current_available);
+}
+
+// Other batteries always have a current to report, so they need no change.
+TEST(CurrentAvailableDefault, OtherBatteriesDefaultToAvailable) {
+  const DATALAYER_BATTERY_STATUS_TYPE status{};
+  EXPECT_TRUE(status.current_available);
+}
