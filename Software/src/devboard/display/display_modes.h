@@ -6,24 +6,26 @@
 #include <string.h>
 
 // OLED page selected in Settings. Stored as NVM uint8 DISPMODE.
-// 0 Status (today's tall SOC and rotating pages), 1 Health, 2 Cell bars, 3 Cycle.
-// A missing key or any other value is Status.
+// Every page keeps the same top two rows: the tall SOC and the rotating Status lines. Under them,
+// 0 Status shows events, IP and Wi-Fi, 1 Health the pack's health, 2 Cell bars its cells, and
+// 3 Cycle those three in turn. A missing key or any other value is Status.
 enum class DisplayMode : uint8_t { Status = 0, Health = 1, CellBars = 2, Cycle = 3 };
 
 inline DisplayMode display_mode_from_raw(uint32_t raw) {
   return raw <= 3 ? static_cast<DisplayMode>(raw) : DisplayMode::Status;
 }
 
-// Status pages. Each battery gets these in turn, 3 s apiece, then one limits page for the
-// whole system closes the round. Battery changes fastest: with two packs the order is
-// V/kWh 1, V/kWh 2, cells 1, cells 2, temps 1, temps 2, limits.
+// Lines of the top two rows. Each battery gets its three in a row, 3 s apiece, then one limits
+// line for the whole system closes the round. The whole screen shows the pack on the top row, so
+// a pack's lines stay together: with two packs the order is V/kWh 1, cells 1, temps 1, V/kWh 2,
+// cells 2, temps 2, limits (shown with pack 2).
 enum class StatusPage : uint8_t { VoltageEnergy = 0, CellRange = 1, Temperature = 2, Limits = 3 };
 static constexpr uint32_t STATUS_PAGES_PER_BATTERY = 3;
 static constexpr uint32_t STATUS_PAGE_MS = 3000;
 
 struct StatusSlot {
   StatusPage page;
-  uint8_t battery;  // 0 is pack 1. The limits page shows pack 1 on the top row.
+  uint8_t battery;  // 0 is pack 1. The limits line shows the last pack, so it stays on screen.
 };
 
 inline uint32_t status_slot_count(uint32_t batteries) {
@@ -41,25 +43,27 @@ inline StatusSlot status_page_slot(uint32_t elapsed_ms, uint32_t batteries) {
   const uint32_t count = status_slot_count(packs);
   const uint32_t slot = (elapsed_ms / STATUS_PAGE_MS) % count;
   if (slot == count - 1) {
-    return {StatusPage::Limits, 0};
+    return {StatusPage::Limits, static_cast<uint8_t>(packs - 1)};
   }
-  return {static_cast<StatusPage>(slot / packs), static_cast<uint8_t>(slot % packs)};
+  return {static_cast<StatusPage>(slot % STATUS_PAGES_PER_BATTERY),
+          static_cast<uint8_t>(slot / STATUS_PAGES_PER_BATTERY)};
 }
 
-// How long Cycle leaves Health and Cell bars up. Status stays for one full round of its pages.
-static constexpr uint32_t DISPLAY_CYCLE_PAGE_MS = 5000;
-
-// Page for a Cycle run that has been going for elapsed_ms, with Status up for status_ms.
-// With status_ms 12000: 0 Status, 12000 Health, 17000 Cell bars, 22000 Status again.
-inline DisplayMode display_cycle_page(uint32_t elapsed_ms, uint32_t status_ms) {
-  const uint32_t t = elapsed_ms % (status_ms + 2 * DISPLAY_CYCLE_PAGE_MS);
-  if (t < status_ms) {
+// Lower page for a Cycle run that has been going for elapsed_ms. Each page stays for one full
+// round of the top rows (round_ms), so it shows every pack. With round_ms 12000: 0 Status,
+// 12000 Health, 24000 Cell bars, 36000 Status again.
+inline DisplayMode display_cycle_page(uint32_t elapsed_ms, uint32_t round_ms) {
+  const uint32_t t = elapsed_ms % (3u * round_ms);
+  if (t < round_ms) {
     return DisplayMode::Status;
   }
-  if (t < status_ms + DISPLAY_CYCLE_PAGE_MS) {
-    return DisplayMode::Health;
-  }
-  return DisplayMode::CellBars;
+  return t < 2u * round_ms ? DisplayMode::Health : DisplayMode::CellBars;
+}
+
+// Second top row while lower is shown. The Cell bars page has no header of its own, so the
+// cell range stays there to say what the bars span.
+inline StatusPage top_line_page(StatusPage slot_page, DisplayMode lower) {
+  return lower == DisplayMode::CellBars ? StatusPage::CellRange : slot_page;
 }
 
 // Loaded from DISPMODE in init_stored_settings(). Default Status.
@@ -214,18 +218,15 @@ inline void format_limits(char dest[STATUS_FIELD_COLS + 1], uint16_t charge_dA, 
   snprintf(dest + 8, 8, dis < 100 ? "Dis:%2uA" : "Dis%3uA", (unsigned)dis);
 }
 
-// One health frame. Flags are independent: a missing CAC does not blank SOC.
-// Capacity and the SOH operands are 0.1 kWh. CAC is 0.1 Ah. SOC is 0.01 %. Brick SOC is 0.1 %.
+// One health frame. SOC and cell imbalance are on the top rows, so they are not repeated here.
+// Flags are independent: a missing CAC does not blank capacity.
+// Capacity and the SOH operands are 0.1 kWh. CAC is 0.1 Ah. Brick SOC is 0.1 %.
 struct HealthInputs {
-  bool soc = false;
-  uint16_t soc_pptt = 0;
   bool capacity = false;
   uint16_t capacity_x10 = 0;
   bool soh = false;
   uint16_t soh_current_x10 = 0;
   uint16_t soh_new_x10 = 0;
-  bool imbalance = false;
-  uint16_t imbalance_mV = 0;
   bool cac = false;
   uint16_t cac_min_x10 = 0;
   uint16_t cac_max_x10 = 0;
@@ -236,38 +237,30 @@ struct HealthInputs {
 };
 
 struct HealthHold {
-  bool soc_known = false;
   bool capacity_known = false;
   bool soh_known = false;
-  bool imbalance_known = false;
   bool cac_known = false;
   bool socimb_known = false;
-  uint32_t soc_ms = 0;
   uint32_t capacity_ms = 0;
   uint32_t soh_ms = 0;
-  uint32_t imbalance_ms = 0;
   uint32_t cac_ms = 0;
   uint32_t socimb_ms = 0;
   HealthInputs saved{};
 };
 
+// Five rows under the dashed row: capacity, SOH, CAC range, CAC imbalance, brick SOC imbalance.
+static constexpr int HEALTH_ROWS = 5;
 struct HealthRows {
-  char line[8][22];
+  char line[HEALTH_ROWS][22];
 };
 
 inline HealthInputs health_hold_step(HealthHold& hold, const HealthInputs& live, uint32_t now_ms) {
-  if (live.soc) {
-    hold.saved.soc_pptt = live.soc_pptt;
-  }
   if (live.capacity) {
     hold.saved.capacity_x10 = live.capacity_x10;
   }
   if (live.soh) {
     hold.saved.soh_current_x10 = live.soh_current_x10;
     hold.saved.soh_new_x10 = live.soh_new_x10;
-  }
-  if (live.imbalance) {
-    hold.saved.imbalance_mV = live.imbalance_mV;
   }
   if (live.cac) {
     hold.saved.cac_min_x10 = live.cac_min_x10;
@@ -280,10 +273,8 @@ inline HealthInputs health_hold_step(HealthHold& hold, const HealthInputs& live,
   }
 
   HealthInputs shown = hold.saved;
-  shown.soc = display_hold_current(live.soc, &hold.soc_known, &hold.soc_ms, now_ms);
   shown.capacity = display_hold_current(live.capacity, &hold.capacity_known, &hold.capacity_ms, now_ms);
   shown.soh = display_hold_current(live.soh, &hold.soh_known, &hold.soh_ms, now_ms);
-  shown.imbalance = display_hold_current(live.imbalance, &hold.imbalance_known, &hold.imbalance_ms, now_ms);
   shown.cac = display_hold_current(live.cac, &hold.cac_known, &hold.cac_ms, now_ms);
   shown.socimb = display_hold_current(live.socimb, &hold.socimb_known, &hold.socimb_ms, now_ms);
   return shown;
@@ -300,23 +291,16 @@ inline void format_kwh_token(char* dest, size_t n, uint16_t x10) {
 inline void format_health(const HealthInputs& in, HealthRows& rows) {
   char tmp[40];
 
-  if (!in.soc || in.soc_pptt > 10000) {
-    pad_text(rows.line[0], 21, "SOC --");
-  } else {
-    snprintf(tmp, sizeof tmp, "SOC %u%%", (unsigned)round_half_up(in.soc_pptt, 100));
-    pad_text(rows.line[0], 21, tmp);
-  }
-
   if (!in.capacity) {
-    pad_text(rows.line[1], 21, "CAPACITY --");
+    pad_text(rows.line[0], 21, "CAPACITY --");
   } else {
     snprintf(tmp, sizeof tmp, "CAPACITY %u.%ukWh", (unsigned)(in.capacity_x10 / 10u),
              (unsigned)(in.capacity_x10 % 10u));
-    pad_text(rows.line[1], 21, strlen(tmp) <= 21 ? tmp : "CAPACITY --");
+    pad_text(rows.line[0], 21, strlen(tmp) <= 21 ? tmp : "CAPACITY --");
   }
 
   if (!in.soh || in.soh_current_x10 == 0 || in.soh_new_x10 == 0) {
-    pad_text(rows.line[2], 21, "SOH --");
+    pad_text(rows.line[1], 21, "SOH --");
   } else {
     char current_kwh[8];
     char new_kwh[8];
@@ -331,24 +315,17 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
       snprintf(tmp, sizeof tmp, "SOH %u%% %u/%u", pct, (unsigned)round_half_up(in.soh_current_x10, 10),
                (unsigned)round_half_up(in.soh_new_x10, 10));
     }
-    pad_text(rows.line[2], 21, strlen(tmp) <= 21 ? tmp : "SOH --");
-  }
-
-  if (!in.imbalance) {
-    pad_text(rows.line[3], 21, "CELL IMBAL --");
-  } else {
-    snprintf(tmp, sizeof tmp, "CELL IMBAL %umV", (unsigned)in.imbalance_mV);
-    pad_text(rows.line[3], 21, strlen(tmp) <= 21 ? tmp : "CELL IMBAL --");
+    pad_text(rows.line[1], 21, strlen(tmp) <= 21 ? tmp : "SOH --");
   }
 
   if (!in.cac || in.cac_max_x10 < in.cac_min_x10) {
-    pad_text(rows.line[4], 21, "CAC --");
-    pad_text(rows.line[5], 21, "CAC IMBAL --");
+    pad_text(rows.line[2], 21, "CAC --");
+    pad_text(rows.line[3], 21, "CAC IMBAL --");
   } else {
     const unsigned lo = (unsigned)round_half_up(in.cac_min_x10, 10);
     const unsigned hi = (unsigned)round_half_up(in.cac_max_x10, 10);
     snprintf(tmp, sizeof tmp, "CAC %u - %uAh", lo, hi);
-    pad_text(rows.line[4], 21, strlen(tmp) <= 21 ? tmp : "CAC --");
+    pad_text(rows.line[2], 21, strlen(tmp) <= 21 ? tmp : "CAC --");
 
     const uint32_t delta_x10 = (uint32_t)in.cac_max_x10 - in.cac_min_x10;
     const unsigned delta_ah = (unsigned)round_half_up(delta_x10, 10);
@@ -358,26 +335,24 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
       const unsigned pct = (unsigned)round_half_up(delta_x10 * 100u, in.cac_avg_x10);
       snprintf(tmp, sizeof tmp, "CAC IMBAL %uAh  %u%%", delta_ah, pct);
     }
-    pad_text(rows.line[5], 21, strlen(tmp) <= 21 ? tmp : "CAC IMBAL --");
+    pad_text(rows.line[3], 21, strlen(tmp) <= 21 ? tmp : "CAC IMBAL --");
   }
 
   if (!in.socimb || in.soc_max_x10 < in.soc_min_x10 || in.soc_max_x10 > 1000) {
-    pad_text(rows.line[6], 21, "SOC IMBAL --");
+    pad_text(rows.line[4], 21, "SOC IMBAL --");
   } else {
     const unsigned pct = (unsigned)round_half_up((uint32_t)in.soc_max_x10 - in.soc_min_x10, 10);
     snprintf(tmp, sizeof tmp, "SOC IMBAL %u%%", pct);
-    pad_text(rows.line[6], 21, strlen(tmp) <= 21 ? tmp : "SOC IMBAL --");
+    pad_text(rows.line[4], 21, strlen(tmp) <= 21 ? tmp : "SOC IMBAL --");
   }
-
-  pad_text(rows.line[7], 21, "");
 }
 
-// Cell bars. One column per cell on the 56px under the text row, centered in 128.
+// Cell bars. One column per cell on the 48px under the top two rows, centered in 128.
 // Same scale as the web cell monitor (cellmonitor_html.cpp): bottom = lowest cell - 20 mV,
 // top = highest cell + 20 mV, linear, plus a 10% floor. Heights round to the nearest pixel.
 // A missing cell (0 mV) is a 1px dot, never a bar.
 static constexpr uint16_t CELL_BAR_PAD_MV = 20;
-static constexpr uint8_t CELL_BAR_PX = 56;
+static constexpr uint8_t CELL_BAR_PX = 48;
 static constexpr uint8_t CELL_BAR_DOT_PX = 1;
 static constexpr uint16_t CELL_BAR_MAX_CELLS = 128;
 
@@ -433,7 +408,7 @@ inline uint8_t cell_bar_height(uint16_t mv, const CellScale& scale) {
   return (uint8_t)(((uint32_t)CELL_BAR_PX * (scale.span_mV + 9u * above) + den / 2u) / den);
 }
 
-// column[x] is 0 (empty padding), 1 (missing cell) or 6..56 (bar).
+// column[x] is 0 (empty padding), 1 (missing cell) or 5..48 (bar).
 // False when there is no valid cell to scale against.
 inline bool layout_cell_bars(const uint16_t* mv, uint16_t count, uint8_t column[128]) {
   memset(column, 0, 128);
@@ -451,20 +426,6 @@ inline bool layout_cell_bars(const uint16_t* mv, uint16_t count, uint8_t column[
     column[x] = mv[i] == 0 ? CELL_BAR_DOT_PX : cell_bar_height(mv[i], scale);
   }
   return true;
-}
-
-inline bool format_cell_header(char dest[22], uint16_t min_mV, uint16_t max_mV) {
-  if (max_mV < min_mV) {
-    return false;
-  }
-  const unsigned delta = (unsigned)(max_mV - min_mV);
-  int n = snprintf(dest, 22, "%u.%03u-%u.%03uV  %umV", (unsigned)(min_mV / 1000u), (unsigned)(min_mV % 1000u),
-                   (unsigned)(max_mV / 1000u), (unsigned)(max_mV % 1000u), delta);
-  if (n < 0 || n > 21) {
-    n = snprintf(dest, 22, "%u.%03u-%u.%03uV %umV", (unsigned)(min_mV / 1000u), (unsigned)(min_mV % 1000u),
-                 (unsigned)(max_mV / 1000u), (unsigned)(max_mV % 1000u), delta);
-  }
-  return n >= 0 && n <= 21;
 }
 
 struct CellHold {

@@ -29,21 +29,20 @@ TEST(DisplayModeTests, KnownValuesRoundTrip) {
   EXPECT_EQ(display_mode_from_raw(3), DisplayMode::Cycle);
 }
 
-TEST(DisplayCycleTests, StatusStaysForOneRoundOfItsPages) {
-  EXPECT_EQ(DISPLAY_CYCLE_PAGE_MS, 5000u);
-  const uint32_t status_ms = status_dwell_ms(1);
-  ASSERT_EQ(status_ms, 12000u);
-  EXPECT_EQ(display_cycle_page(0, status_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(status_ms - 1, status_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(status_ms, status_ms), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS - 1, status_ms), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS, status_ms), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2 - 1, status_ms), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(status_ms * 2 + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Health);
+TEST(DisplayCycleTests, EachPageStaysForOneRoundOfTheTopRows) {
+  const uint32_t round_ms = status_dwell_ms(1);
+  ASSERT_EQ(round_ms, 12000u);
+  EXPECT_EQ(display_cycle_page(0, round_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms, round_ms), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(3 * round_ms - 1, round_ms), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms), DisplayMode::Health);
 }
 
-TEST(DisplayCycleTests, StatusTimeGrowsWithThePackCount) {
+TEST(DisplayCycleTests, RoundGrowsWithThePackCount) {
   EXPECT_EQ(status_dwell_ms(0), 12000u);
   EXPECT_EQ(status_dwell_ms(1), 12000u);
   EXPECT_EQ(status_dwell_ms(2), 21000u);
@@ -52,7 +51,22 @@ TEST(DisplayCycleTests, StatusTimeGrowsWithThePackCount) {
   const uint32_t two = status_dwell_ms(2);
   EXPECT_EQ(display_cycle_page(two - 1, two), DisplayMode::Status);
   EXPECT_EQ(display_cycle_page(two, two), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(two + DISPLAY_CYCLE_PAGE_MS, two), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(2 * two, two), DisplayMode::CellBars);
+  // Each page starts on the first line of pack 1.
+  EXPECT_EQ(status_page_slot(two, 2).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(two, 2).battery, 0);
+  EXPECT_EQ(status_page_slot(2 * two, 2).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(2 * two, 2).battery, 0);
+}
+
+TEST(DisplayCycleTests, CellBarsHoldTheCellRangeOnTop) {
+  const StatusPage pages[] = {StatusPage::VoltageEnergy, StatusPage::CellRange, StatusPage::Temperature,
+                              StatusPage::Limits};
+  for (StatusPage page : pages) {
+    EXPECT_EQ(top_line_page(page, DisplayMode::CellBars), StatusPage::CellRange);
+    EXPECT_EQ(top_line_page(page, DisplayMode::Status), page);
+    EXPECT_EQ(top_line_page(page, DisplayMode::Health), page);
+  }
 }
 
 TEST(StatusPageTests, OneBatteryShowsEachPageThenTheLimits) {
@@ -68,14 +82,14 @@ TEST(StatusPageTests, OneBatteryShowsEachPageThenTheLimits) {
   EXPECT_EQ(status_page_slot(4 * STATUS_PAGE_MS, 1).page, StatusPage::VoltageEnergy);
 }
 
-TEST(StatusPageTests, PacksTakeTurnsAndLimitsComeOnce) {
+TEST(StatusPageTests, EachPackKeepsItsLinesTogetherAndLimitsComeOnce) {
   struct {
     StatusPage page;
     uint8_t battery;
   } expected[] = {
-      {StatusPage::VoltageEnergy, 0}, {StatusPage::VoltageEnergy, 1}, {StatusPage::CellRange, 0},
-      {StatusPage::CellRange, 1},     {StatusPage::Temperature, 0},   {StatusPage::Temperature, 1},
-      {StatusPage::Limits, 0},
+      {StatusPage::VoltageEnergy, 0}, {StatusPage::CellRange, 0}, {StatusPage::Temperature, 0},
+      {StatusPage::VoltageEnergy, 1}, {StatusPage::CellRange, 1}, {StatusPage::Temperature, 1},
+      {StatusPage::Limits, 1},
   };
   for (uint32_t i = 0; i < 7; i++) {
     const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 2);
@@ -83,12 +97,15 @@ TEST(StatusPageTests, PacksTakeTurnsAndLimitsComeOnce) {
     EXPECT_EQ(slot.battery, expected[i].battery) << i;
   }
   EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2).battery, 0);
 
-  // Three packs: limits is the tenth and last page of the round.
+  // Three packs: limits is the tenth and last line of the round, shown with pack 3.
   EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).page, StatusPage::Temperature);
   EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).battery, 2);
   EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3).page, StatusPage::Limits);
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3).battery, 2);
   EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).battery, 0);
 }
 
 TEST(StatusFormatTests, PowerRowFormatting) {
@@ -197,15 +214,11 @@ TEST(HealthFormatTests, HalfUpBoundaries) {
 
 TEST(HealthFormatTests, MockFrameAndFullPrecisionCac) {
   HealthInputs in{};
-  in.soc = true;
-  in.soc_pptt = 7200;
   in.capacity = true;
   in.capacity_x10 = 821;
   in.soh = true;
   in.soh_current_x10 = 821;
   in.soh_new_x10 = 1000;
-  in.imbalance = true;
-  in.imbalance_mV = 18;
   // 178.4-181.6 Ah. Rounded endpoints would be 178 and 182 (delta 4); the real delta is 3.2 Ah.
   in.cac = true;
   in.cac_min_x10 = 1784;
@@ -217,14 +230,11 @@ TEST(HealthFormatTests, MockFrameAndFullPrecisionCac) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[0], "SOC 72%");
-  expect_row(rows.line[1], "CAPACITY 82.1kWh");
-  expect_row(rows.line[2], "SOH 82% (82.1/100kWh)");
-  expect_row(rows.line[3], "CELL IMBAL 18mV");
-  expect_row(rows.line[4], "CAC 178 - 182Ah");
-  expect_row(rows.line[5], "CAC IMBAL 3Ah  2%");
-  expect_row(rows.line[6], "SOC IMBAL 1%");
-  expect_row(rows.line[7], "");
+  expect_row(rows.line[0], "CAPACITY 82.1kWh");
+  expect_row(rows.line[1], "SOH 82% (82.1/100kWh)");
+  expect_row(rows.line[2], "CAC 178 - 182Ah");
+  expect_row(rows.line[3], "CAC IMBAL 3Ah  2%");
+  expect_row(rows.line[4], "SOC IMBAL 1%");
 }
 
 TEST(HealthFormatTests, CacPercentUsesUnroundedDeltaAndAverage) {
@@ -240,36 +250,28 @@ TEST(HealthFormatTests, CacPercentUsesUnroundedDeltaAndAverage) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[4], "CAC 178 - 182Ah");
-  expect_row(rows.line[5], "CAC IMBAL 3Ah  1%");
-  expect_row(rows.line[6], "SOC IMBAL 1%");
+  expect_row(rows.line[2], "CAC 178 - 182Ah");
+  expect_row(rows.line[3], "CAC IMBAL 3Ah  1%");
+  expect_row(rows.line[4], "SOC IMBAL 1%");
 }
 
 TEST(HealthFormatTests, ValidZeroAndUnavailable) {
   HealthInputs zeros{};
-  zeros.soc = true;
-  zeros.soc_pptt = 0;
-  zeros.imbalance = true;
-  zeros.imbalance_mV = 0;
   zeros.socimb = true;
   zeros.soc_min_x10 = 500;
   zeros.soc_max_x10 = 500;
 
   HealthRows rows{};
   format_health(zeros, rows);
-  expect_row(rows.line[0], "SOC 0%");
-  expect_row(rows.line[1], "CAPACITY --");
-  expect_row(rows.line[2], "SOH --");
-  expect_row(rows.line[3], "CELL IMBAL 0mV");
-  expect_row(rows.line[4], "CAC --");
-  expect_row(rows.line[5], "CAC IMBAL --");
-  expect_row(rows.line[6], "SOC IMBAL 0%");
+  expect_row(rows.line[0], "CAPACITY --");
+  expect_row(rows.line[1], "SOH --");
+  expect_row(rows.line[2], "CAC --");
+  expect_row(rows.line[3], "CAC IMBAL --");
+  expect_row(rows.line[4], "SOC IMBAL 0%");
 
   HealthInputs none{};
   format_health(none, rows);
-  expect_row(rows.line[0], "SOC --");
-  expect_row(rows.line[3], "CELL IMBAL --");
-  expect_row(rows.line[6], "SOC IMBAL --");
+  expect_row(rows.line[4], "SOC IMBAL --");
 }
 
 TEST(HealthFormatTests, SohDropsParensWhenFullLineDoesNotFit) {
@@ -281,7 +283,7 @@ TEST(HealthFormatTests, SohDropsParensWhenFullLineDoesNotFit) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[2], "SOH 100% 82.1/82.5");
+  expect_row(rows.line[1], "SOH 100% 82.1/82.5");
 }
 
 TEST(HealthFormatTests, RejectsReversedCacAndOverlongSoh) {
@@ -296,9 +298,9 @@ TEST(HealthFormatTests, RejectsReversedCacAndOverlongSoh) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[2], "SOH 4% 38.1/999.9");
-  expect_row(rows.line[4], "CAC --");
-  expect_row(rows.line[5], "CAC IMBAL --");
+  expect_row(rows.line[1], "SOH 4% 38.1/999.9");
+  expect_row(rows.line[2], "CAC --");
+  expect_row(rows.line[3], "CAC IMBAL --");
 }
 
 TEST(HealthFormatTests, CacPercentUnavailableWhenAverageMissing) {
@@ -310,8 +312,8 @@ TEST(HealthFormatTests, CacPercentUnavailableWhenAverageMissing) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[4], "CAC 178 - 182Ah");
-  expect_row(rows.line[5], "CAC IMBAL 4Ah --%");
+  expect_row(rows.line[2], "CAC 178 - 182Ah");
+  expect_row(rows.line[3], "CAC IMBAL 4Ah --%");
 }
 
 TEST(HealthFormatTests, CacImbalanceTwoDigitValuesFit) {
@@ -324,58 +326,36 @@ TEST(HealthFormatTests, CacImbalanceTwoDigitValuesFit) {
 
   HealthRows rows{};
   format_health(in, rows);
-  expect_row(rows.line[5], "CAC IMBAL 12Ah  7%");
-}
-
-TEST(HealthFormatTests, SocRoundsHalfUp) {
-  HealthInputs in{};
-  in.soc = true;
-  in.soc_pptt = 7249;
-  HealthRows rows{};
-  format_health(in, rows);
-  expect_row(rows.line[0], "SOC 72%");
-  in.soc_pptt = 7250;
-  format_health(in, rows);
-  expect_row(rows.line[0], "SOC 73%");
-  in.soc_pptt = 10000;
-  format_health(in, rows);
-  expect_row(rows.line[0], "SOC 100%");
+  expect_row(rows.line[3], "CAC IMBAL 12Ah  7%");
 }
 
 TEST(HealthFormatTests, HoldKeepsEachFieldForThirtyMinutes) {
   HealthHold hold{};
   HealthInputs live{};
-  live.soc = true;
-  live.soc_pptt = 7200;
-  live.imbalance = true;
-  live.imbalance_mV = 0;
+  live.socimb = true;
+  live.soc_min_x10 = 710;
+  live.soc_max_x10 = 720;
+  live.capacity = true;
+  live.capacity_x10 = 0;
 
   const uint32_t t0 = 1000;
   HealthInputs shown = health_hold_step(hold, live, t0);
-  EXPECT_TRUE(shown.soc);
-  EXPECT_EQ(shown.soc_pptt, 7200);
-  EXPECT_TRUE(shown.imbalance);
-  EXPECT_EQ(shown.imbalance_mV, 0u);
+  EXPECT_TRUE(shown.socimb);
+  EXPECT_EQ(shown.soc_max_x10, 720);
+  EXPECT_TRUE(shown.capacity);
+  EXPECT_EQ(shown.capacity_x10, 0u);
   EXPECT_FALSE(shown.cac);
 
   HealthInputs gone{};
   shown = health_hold_step(hold, gone, t0 + DISPLAY_VALUE_HOLD_MS);
-  EXPECT_TRUE(shown.soc);
-  EXPECT_EQ(shown.soc_pptt, 7200);
-  EXPECT_TRUE(shown.imbalance);
+  EXPECT_TRUE(shown.socimb);
+  EXPECT_EQ(shown.soc_max_x10, 720);
+  EXPECT_TRUE(shown.capacity);
 
   shown = health_hold_step(hold, gone, t0 + DISPLAY_VALUE_HOLD_MS + 1);
-  EXPECT_FALSE(shown.soc);
-  EXPECT_FALSE(shown.imbalance);
+  EXPECT_FALSE(shown.socimb);
   EXPECT_FALSE(shown.capacity);
-}
-
-TEST(CellBarTests, HeaderMatchesMock) {
-  char line[22];
-  ASSERT_TRUE(format_cell_header(line, 3912, 3930));
-  EXPECT_STREQ(line, "3.912-3.930V  18mV");
-  ASSERT_TRUE(format_cell_header(line, 3912, 3912));
-  EXPECT_STREQ(line, "3.912-3.912V  0mV");
+  EXPECT_FALSE(shown.soh);
 }
 
 // Same scale as the web cell monitor: bottom = min - 20 mV, top = max + 20 mV, 10% floor.
@@ -397,7 +377,7 @@ TEST(CellBarTests, HeightsMatchTheMockups) {
     uint8_t high_px;
   };
   // NCA/NCM mid SOC, NCA/NCM low SOC, LFP.
-  const Case cases[] = {{3860, 3915, 16, 45}, {3430, 3470, 18, 43}, {3292, 3308, 24, 38}};
+  const Case cases[] = {{3860, 3915, 14, 39}, {3430, 3470, 16, 37}, {3292, 3308, 20, 33}};
   for (const Case& c : cases) {
     const uint16_t mv[] = {c.min_mV, c.max_mV};
     const CellScale scale = cell_voltage_scale(mv, 2);
@@ -410,8 +390,8 @@ TEST(CellBarTests, EqualCellsSitAtMidHeight) {
   const uint16_t mv[] = {3912, 3912, 3912};
   const CellScale scale = cell_voltage_scale(mv, 3);
   EXPECT_EQ(scale.span_mV, 40u);
-  // 20 + 180 * 20 / 40 = 110 of 200 on the web, 30.8 of 56 here.
-  EXPECT_EQ(cell_bar_height(3912, scale), 31);
+  // 20 + 180 * 20 / 40 = 110 of 200 on the web, 26.4 of 48 here.
+  EXPECT_EQ(cell_bar_height(3912, scale), 26);
 }
 
 TEST(CellBarTests, BarsStayBetweenTheFloorAndFullHeight) {
@@ -421,7 +401,7 @@ TEST(CellBarTests, BarsStayBetweenTheFloorAndFullHeight) {
     uint8_t last = 0;
     for (uint16_t v = 2500; v <= 2500 + delta; v++) {
       const uint8_t h = cell_bar_height(v, scale);
-      ASSERT_GE(h, 6) << delta << " " << v;
+      ASSERT_GE(h, 5) << delta << " " << v;
       ASSERT_LE(h, CELL_BAR_PX) << delta << " " << v;
       ASSERT_GE(h, last) << delta << " " << v;
       last = h;

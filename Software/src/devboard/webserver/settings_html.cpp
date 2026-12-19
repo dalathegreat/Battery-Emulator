@@ -1454,7 +1454,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
       <select id="DISPMODE" name="DISPMODE">
         %DISPMODE%
       </select>
-      <div style="font-size:0.85em;margin-top:4px;">Cycle shows Status, Health and Cell bars in turn, 5 seconds each. Status is the default.</div>
+      <div style="font-size:0.85em;margin-top:4px;">The top two rows always show SOC, power and a rotating line. Under them, Status shows events, IP and Wi-Fi. Cycle shows Status, Health and Cell bars in turn. Status is the default.</div>
     </div>
   )rawliteral"
 #else
