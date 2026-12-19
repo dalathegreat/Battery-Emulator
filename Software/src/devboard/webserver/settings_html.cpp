@@ -2722,7 +2722,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <div class="if-cntctrl">
             <label>Precharge time ms: </label>
             <input type='number' name='PRECHGMS' value="%PRECHGMS%" 
-            min="1" max="65000" step="1" />
+            min="1" max="60000" step="1" />
 
             <label>Use Normally Closed logic: </label>
             <input type='checkbox' name='NCCONTACTOR' value='on' %NCCONTACTOR% />

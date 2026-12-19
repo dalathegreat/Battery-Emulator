@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "../Software/src/battery/BATTERIES.h"
+#include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/communication/precharge_control/precharge_control.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/datalayer/datalayer_extended.h"
@@ -403,4 +404,15 @@ TEST(PrechargeControlTests, AZeroReadingIsIgnoredRatherThanTreatedAsEmpty) {
   handle_precharge_control(2 * kTickMs);
 
   EXPECT_TRUE(get_tone_writes().empty()) << "an absent measurement must not regulate the loop";
+}
+
+// The contactor precharge time (PRECHGMS) is a uint16_t. A value outside 1..60000 ms used to wrap, so
+// 70000 ms became 4464 ms, a negative entry 65535 ms, and 0 closed the positive contactor at once.
+TEST(PrechargeTimeSetting, ClampsToOneToSixtyThousandMs) {
+  EXPECT_EQ(clamp_precharge_time_ms(100), 100);
+  EXPECT_EQ(clamp_precharge_time_ms(60000), 60000);
+  EXPECT_EQ(clamp_precharge_time_ms(70000), 60000);
+  EXPECT_EQ(clamp_precharge_time_ms(4294967295LL), 60000);  // A negative entry as saved by saveUInt
+  EXPECT_EQ(clamp_precharge_time_ms(-1), 1);
+  EXPECT_EQ(clamp_precharge_time_ms(0), 1);
 }
