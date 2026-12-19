@@ -855,4 +855,6 @@ void setup() {
 // it.
 void loop() {
   ota_confirm_service();
+  // Yield so this core's idle task can run; the OTA confirmation is not time critical.
+  delay(10);
 }
