@@ -405,13 +405,11 @@ bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uin
 }
 
 /* 0x333 UI_chargeTerminationPct, in 0.1 % (the car's charge limit, set from the app in a car).
-   100 % unless SOC scaling is in use: the scaling maximum only shapes the SOC shown to the
-   inverter, so with scaling off it must not tell the BMS to stop short of full. Also 100 % while
-   forced balancing or "Balancing at SOC100%" is active, as a full charge is the point of both. */
+   The SOC max percentage setting, as before, whether SOC scaling is on or not. 100 % only while
+   "Balancing at SOC100%" is active, as a full charge is its point. */
 uint16_t tesla_charge_termination_pct_x10() {
   const uint16_t full = 1000;
-  if (!datalayer.battery_settings.soc_scaling_active || datalayer.battery_settings.user_requests_balancing ||
-      tesla_lfp_soc100_active()) {
+  if (tesla_lfp_soc100_active()) {
     return full;
   }
   const uint16_t limit = datalayer.battery_settings.max_percentage / 10;

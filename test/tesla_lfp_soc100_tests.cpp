@@ -183,7 +183,8 @@ TEST_F(TeslaLfpSoc100Test, WorksAcrossMillisWrap) {
   EXPECT_TRUE(contactors_opened());
 }
 
-/* 0x333 UI_chargeTerminationPct: 100 % unless SOC scaling is in use and nothing asks for a full charge */
+/* 0x333 UI_chargeTerminationPct: the SOC max percentage setting, as in v13.8.0, and 100 % only while
+   "Balancing at SOC100%" is active */
 
 class TeslaChargeTerminationTest : public ::testing::Test {
  protected:
@@ -203,26 +204,38 @@ class TeslaChargeTerminationTest : public ::testing::Test {
   }
 };
 
-TEST_F(TeslaChargeTerminationTest, ScalingOnSendsScalingMaximum) {
+TEST_F(TeslaChargeTerminationTest, SendsSocMaxPercentage) {
   EXPECT_EQ(tesla_charge_termination_pct_x10(), 800);
   datalayer.battery_settings.max_percentage = 9550;  // 95.5 %
   EXPECT_EQ(tesla_charge_termination_pct_x10(), 955);
 }
 
-TEST_F(TeslaChargeTerminationTest, ScalingOffSends100) {
+// As in v13.8.0: SOC scaling off does not change it, nor does forced balancing
+TEST_F(TeslaChargeTerminationTest, ScalingOffStillSendsSocMaxPercentage) {
+  datalayer.battery_settings.soc_scaling_active = false;
+  EXPECT_EQ(tesla_charge_termination_pct_x10(), 800);
+}
+
+TEST_F(TeslaChargeTerminationTest, ForcedBalancingStillSendsSocMaxPercentage) {
+  datalayer.battery_settings.user_requests_balancing = true;
+  EXPECT_EQ(tesla_charge_termination_pct_x10(), 800);
+}
+
+TEST_F(TeslaChargeTerminationTest, BalancingAtSoc100Sends100) {
+  user_selected_tesla_lfp_balancing_soc100 = true;
+  EXPECT_EQ(tesla_charge_termination_pct_x10(), 1000);
   datalayer.battery_settings.soc_scaling_active = false;
   EXPECT_EQ(tesla_charge_termination_pct_x10(), 1000);
 }
 
-TEST_F(TeslaChargeTerminationTest, ForcedBalancingSends100EvenWithScaling) {
-  datalayer.battery_settings.user_requests_balancing = true;
-  EXPECT_EQ(tesla_charge_termination_pct_x10(), 1000);
-}
-
-TEST_F(TeslaChargeTerminationTest, BalancingAtSoc100Sends100EvenWithScaling) {
+// Only where the setting applies: not for other chemistries or other Tesla packs
+TEST_F(TeslaChargeTerminationTest, BalancingAtSoc100CheckboxIgnoredWhereItDoesNotApply) {
   user_selected_tesla_lfp_balancing_soc100 = true;
-  EXPECT_EQ(tesla_charge_termination_pct_x10(), 1000);
-  user_selected_battery_chemistry = battery_chemistry_enum::NCA;  // Checkbox does not apply: back to scaling max
+  datalayer.battery_settings.soc_scaling_active = false;
+  user_selected_battery_chemistry = battery_chemistry_enum::NCA;
+  EXPECT_EQ(tesla_charge_termination_pct_x10(), 800);
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  user_selected_battery_type = BatteryType::TeslaModelSX;
   EXPECT_EQ(tesla_charge_termination_pct_x10(), 800);
 }
 
@@ -233,7 +246,7 @@ TEST_F(TeslaChargeTerminationTest, NeverAbove100) {
 
 TEST_F(TeslaChargeTerminationTest, Encodes100PercentInBits16To25) {
   CAN_frame f = {.FD = false, .ext_ID = false, .DLC = 5, .ID = 0x333, .data = {0x84, 0x30, 0x84, 0x07, 0x02}};
-  datalayer.battery_settings.soc_scaling_active = false;
+  user_selected_tesla_lfp_balancing_soc100 = true;
   write_signal_value(&f, 16, 10, tesla_charge_termination_pct_x10(), false);
   const uint64_t v = (uint64_t)f.data.u8[0] | ((uint64_t)f.data.u8[1] << 8) | ((uint64_t)f.data.u8[2] << 16) |
                      ((uint64_t)f.data.u8[3] << 24) | ((uint64_t)f.data.u8[4] << 32);
