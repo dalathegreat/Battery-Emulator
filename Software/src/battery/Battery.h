@@ -84,6 +84,9 @@ extern bool user_selected_second_battery;
 extern bool user_selected_triple_battery;
 
 extern battery_chemistry_enum user_selected_battery_chemistry;
+/** True when the user selected a chemistry other than Autodetect (the default). Drivers that detect the
+ * chemistry from the cell count do not block charging while waiting for the count if this is true */
+extern bool battery_chemistry_explicitly_selected();
 
 // Abstract base class for next-generation battery implementations.
 // Defines the interface to call battery specific functionality.

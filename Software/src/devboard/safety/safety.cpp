@@ -135,6 +135,14 @@ static void check_pack_voltage(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   }
 }
 
+/* Chemistry or pack type is still being detected from the cell count, so the voltage limits are
+   not known yet. Block charging for that pack until the driver clears the flag. */
+static void check_chemistry_pending(DATALAYER_BATTERY_TYPE& pack) {
+  if (pack.info.chemistry_pending) {
+    pack.status.max_charge_power_W = 0;
+  }
+}
+
 /* Cell voltage limits, the same for every pack. Each pack is held to its own limits and raises
    its own events. combine_pack_limits() starts the inverter's limits from the lowest of any joined
    pack, so a zero written here stops the whole installation. That is what it has to do: every
@@ -405,6 +413,7 @@ void update_machineryprotection(uint32_t currentMillis) {
     // check_battery_temperatures(), called further down.
 
     check_pack_voltage(datalayer.battery, 1);
+    check_chemistry_pending(datalayer.battery);
     check_cell_voltages(datalayer.battery, 1);
 
     //If user is requesting charge to stop at a specific voltage
@@ -561,6 +570,7 @@ void update_machineryprotection(uint32_t currentMillis) {
        3650 mV) would latch an overvoltage before it ever spoke. Same gate the aggregate uses. */
     if (battery2_detected) {
       check_pack_voltage(datalayer.battery2, 2);
+      check_chemistry_pending(datalayer.battery2);
       check_cell_voltages(datalayer.battery2, 2);
       check_soc_plausibility(battery2, datalayer.battery2, 2);
       check_cell_deviation(datalayer.battery2, 2);
@@ -585,6 +595,7 @@ void update_machineryprotection(uint32_t currentMillis) {
     // Only once the pack has been heard on the bus, see battery 2 above
     if (battery3_detected) {
       check_pack_voltage(datalayer.battery3, 3);
+      check_chemistry_pending(datalayer.battery3);
       check_cell_voltages(datalayer.battery3, 3);
       check_soc_plausibility(battery3, datalayer.battery3, 3);
       check_cell_deviation(datalayer.battery3, 3);

@@ -212,6 +212,24 @@ TEST_F(MultiBatterySafetyTest, CellEventsNameThePack) {
   EXPECT_NE(pack3_message.find("(Battery 3)"), std::string::npos);
 }
 
+// While a driver is still detecting the chemistry from the cell count, that pack must not charge.
+// Discharge stays allowed, and charging resumes once the flag clears.
+TEST_F(MultiBatterySafetyTest, ChemistryPendingStopsChargingOnlyUntilItClears) {
+  datalayer.battery2.info.chemistry_pending = true;
+
+  run_cycle();
+
+  EXPECT_EQ(datalayer.battery2.status.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 5000u);
+  EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 5000u);
+
+  datalayer.battery2.info.chemistry_pending = false;
+  run_cycle();
+
+  EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
+}
+
 // The joined packs share one link but not one design window. A pack with a lower ceiling than
 // pack 1 has to stop charging at its own ceiling.
 TEST_F(MultiBatterySafetyTest, Pack2OverItsDesignVoltageStopsCharging) {
