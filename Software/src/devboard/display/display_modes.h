@@ -39,7 +39,10 @@ inline uint32_t status_dwell_ms(uint32_t batteries) {
 
 // Page for a Status screen that has been up for elapsed_ms.
 inline StatusSlot status_page_slot(uint32_t elapsed_ms, uint32_t batteries) {
-  const uint32_t packs = batteries < 1 ? 1 : batteries;
+  uint32_t packs = batteries < 1 ? 1 : batteries;
+  if (packs > 3) {
+    packs = 3;  // only three packs are supported, and the per-pack holds have three entries
+  }
   const uint32_t count = status_slot_count(packs);
   const uint32_t slot = (elapsed_ms / STATUS_PAGE_MS) % count;
   if (slot == count - 1) {

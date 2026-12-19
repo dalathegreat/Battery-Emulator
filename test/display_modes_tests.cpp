@@ -69,6 +69,20 @@ TEST(DisplayCycleTests, CellBarsHoldTheCellRangeOnTop) {
   }
 }
 
+TEST(StatusPageTests, MoreThanThreePacksAreShownAsThree) {
+  // Four or more packs follow the three-pack round, so the pack index never goes past 2.
+  for (uint32_t i = 0; i < 20; i++) {
+    const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 4);
+    const StatusSlot three = status_page_slot(i * STATUS_PAGE_MS + 1500, 3);
+    EXPECT_LE(slot.battery, 2) << i;
+    EXPECT_EQ(slot.battery, three.battery) << i;
+    EXPECT_EQ(slot.page, three.page) << i;
+  }
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 4).page, StatusPage::Limits);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4).battery, 0);
+}
+
 TEST(StatusPageTests, OneBatteryShowsEachPageThenTheLimits) {
   const StatusPage expected[] = {StatusPage::VoltageEnergy, StatusPage::CellRange, StatusPage::Temperature,
                                  StatusPage::Limits};
