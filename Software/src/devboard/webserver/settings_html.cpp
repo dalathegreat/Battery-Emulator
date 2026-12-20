@@ -10,6 +10,7 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../hal/board_config.h"
+#include "../hal/hal.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
 #include "html_escape.h"
@@ -340,6 +341,9 @@ static String soc_percentage_text(int32_t in_use, int32_t saved, const char* by)
 }
 
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings);
+#ifndef SMALL_FLASH_DEVICE
+static String oled_views_css();
+#endif
 
 String settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
   // HTML-ready values (such as select options) are returned here. These don't
@@ -358,6 +362,12 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
     return options_for_enum((comm_interface)settings.getUInt("BATTCOMM", (int)comm_interface::CanNative),
                             name_for_comm_interface);
   }
+#ifndef SMALL_FLASH_DEVICE
+  if (var == "OLEDCSS") {
+    return oled_views_css();
+  }
+#endif
+
   if (var == "HWCFGCSS") {
 #ifdef HW_UNIFIED_S3
     // Battery, inverter, charger and integration settings all describe hardware
@@ -1444,14 +1454,43 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
+// The OLED view checkboxes only make sense while the board drives an I2C display. Boards with a
+// configurable display port get a rule tied to that port's form value, which the page keeps in a
+// data- attribute, so the rows follow the dropdown. Other boards decide once, from their pins.
+static String oled_views_css() {
+  String css = ".if-oled { display: none; }";
+#if defined(HW_LILYGO2CAN)
+  css += "form[data-gpioopt1=\"" + String((int)GPIOOPT1::I2C_DISPLAY_SSD1306) +
+         "\"] .if-oled { display: contents; } form[data-gpioopt1=\"" + String((int)GPIOOPT1::I2C_DISPLAY_SSD1306) +
+         "\"] .oled-help { display: block; }";
+#elif defined(HW_LILYGO)
+  css += "form[data-gpioopt4=\"" + String((int)GPIOOPT4::I2C_DISPLAY_SSD1306) +
+         "\"] .if-oled { display: contents; } form[data-gpioopt4=\"" + String((int)GPIOOPT4::I2C_DISPLAY_SSD1306) +
+         "\"] .oled-help { display: block; }";
+#elif defined(HW_WAVESHARE)
+  css += "form[data-gpioopt6=\"" + String((int)GPIOOPT6::I2C_DISPLAY_SSD1306) +
+         "\"] .if-oled { display: contents; } form[data-gpioopt6=\"" + String((int)GPIOOPT6::I2C_DISPLAY_SSD1306) +
+         "\"] .oled-help { display: block; }";
+#else
+  if (esp32hal->DISPLAY_SDA_PIN() != GPIO_NUM_NC && esp32hal->DISPLAY_SCL_PIN() != GPIO_NUM_NC) {
+    css += ".if-oled { display: contents; } .oled-help { display: block; }";
+  }
+#endif
+  return css;
+}
+
 #define OLED_VIEWS_SETTING \
   R"rawliteral(
-    <label for='DISPHEALTH'>Include OLED health view: </label>
+    <div class='if-oled'>
+    <label for='DISPHEALTH' style='padding-left:1.5em;'>Include OLED health view: </label>
     <input type='checkbox' name='DISPHEALTH' id='DISPHEALTH' value='on' %DISPHEALTH% />
+    </div>
 
-    <label for='DISPCELLBAR'>Include OLED cell bars view: </label>
+    <div class='if-oled'>
+    <label for='DISPCELLBAR' style='padding-left:1.5em;'>Include OLED cell bars view: </label>
     <input type='checkbox' name='DISPCELLBAR' id='DISPCELLBAR' value='on' %DISPCELLBAR% />
-    <div style="font-size:0.85em;margin-top:4px;">The top two rows always show SOC, power and a rotating line. Under them, the Status view shows events, IP and Wi-Fi. Status is always shown. Check Health and/or Cell bars to also show those views, each for one full round of the top rows. With neither checked, only Status is shown.</div>
+    </div>
+    <div class='if-oled oled-help' style="grid-column:1/-1;font-size:0.85em;padding-left:1.5em;">The top two rows always show SOC, power and a rotating line. Under them, the Status view shows events, IP and Wi-Fi. Status is always shown. Check Health and/or Cell bars to also show those views, each for one full round of the top rows. With neither checked, only Status is shown.</div>
   )rawliteral"
 #else
 #define OLED_VIEWS_SETTING ""
@@ -1905,7 +1944,13 @@ String qnhck_zero_text(uint16_t zero_mV) {
     </script>
 )rawliteral"
 
-#define SETTINGS_STYLE \
+#ifndef SMALL_FLASH_DEVICE
+#define OLEDCSS_STYLE "%OLEDCSS%"
+#else
+#define OLEDCSS_STYLE ""
+#endif
+
+#define SETTINGS_STYLE       \
   INDEX_HTML_NAV_LINK R"rawliteral(
     <style>
     body { background-color: black; color: white; }
@@ -1918,6 +1963,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: none;
     }
     %HWCFGCSS%
+  )rawliteral" OLEDCSS_STYLE \
+                      R"rawliteral(
     .active {
       color: white;
     }
