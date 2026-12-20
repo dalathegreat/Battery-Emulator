@@ -37,6 +37,7 @@ void restore_defaults() {
   user_selected_inverter_offgrid = false;
   user_selected_accept_inverter_reboot = false;
   inverter_off_grid_keep_battery = true;
+  emulator_pause_request_ON = false;  // Left set by other suites, and reset_all_events() raises it again
   handle_inverter_off_grid(false);
   init_events();
   reset_all_events();
