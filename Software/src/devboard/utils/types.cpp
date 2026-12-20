@@ -1,7 +1,8 @@
 #include "types.h"
 #include "../display/display_modes.h"
 
-DisplayMode user_selected_display_mode = DisplayMode::Status;
+bool user_selected_display_health = false;
+bool user_selected_display_cell_bars = false;
 
 // Function to get string representation of system_status_enum
 std::string getBMSStatus(system_status_enum status) {

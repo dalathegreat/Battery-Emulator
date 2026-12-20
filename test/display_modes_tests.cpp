@@ -16,30 +16,49 @@ void expect_row(const char* row, const char* text) {
 
 }  // namespace
 
-TEST(DisplayModeTests, MissingAndUnknownValuesAreStatus) {
-  EXPECT_EQ(display_mode_from_raw(0), DisplayMode::Status);
-  EXPECT_EQ(display_mode_from_raw(4), DisplayMode::Status);
-  EXPECT_EQ(display_mode_from_raw(99), DisplayMode::Status);
-  EXPECT_EQ(display_mode_from_raw(0xFFFFFFFFu), DisplayMode::Status);
-}
-
-TEST(DisplayModeTests, KnownValuesRoundTrip) {
-  EXPECT_EQ(display_mode_from_raw(1), DisplayMode::Health);
-  EXPECT_EQ(display_mode_from_raw(2), DisplayMode::CellBars);
-  EXPECT_EQ(display_mode_from_raw(3), DisplayMode::Cycle);
-}
-
-TEST(DisplayCycleTests, EachPageStaysForOneRoundOfTheTopRows) {
+TEST(DisplayCycleTests, NeitherCheckedShowsOnlyStatus) {
   const uint32_t round_ms = status_dwell_ms(1);
   ASSERT_EQ(round_ms, 12000u);
-  EXPECT_EQ(display_cycle_page(0, round_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms, round_ms), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(3 * round_ms - 1, round_ms), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms), DisplayMode::Health);
+  for (uint32_t t = 0; t <= 10 * round_ms; t += round_ms / 2) {
+    EXPECT_EQ(display_cycle_page(t, round_ms, false, false), DisplayMode::Status) << t;
+  }
+}
+
+TEST(DisplayCycleTests, HealthOnlyAlternatesStatusAndHealth) {
+  const uint32_t round_ms = status_dwell_ms(1);
+  EXPECT_EQ(display_cycle_page(0, round_ms, true, false), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, true, false), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms, round_ms, true, false), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, true, false), DisplayMode::Health);
+  // Wraps back to Status, then Health again.
+  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, true, false), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, true, false), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, true, false), DisplayMode::Status);
+}
+
+TEST(DisplayCycleTests, CellBarsOnlyAlternatesStatusAndCellBars) {
+  const uint32_t round_ms = status_dwell_ms(1);
+  EXPECT_EQ(display_cycle_page(0, round_ms, false, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, false, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms, round_ms, false, true), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, false, true), DisplayMode::CellBars);
+  // Wraps back to Status, then Cell bars again.
+  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, false, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, false, true), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, false, true), DisplayMode::Status);
+}
+
+TEST(DisplayCycleTests, BothCheckedRotateStatusHealthCellBars) {
+  const uint32_t round_ms = status_dwell_ms(1);
+  EXPECT_EQ(display_cycle_page(0, round_ms, true, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, true, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(round_ms, round_ms, true, true), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, true, true), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, true, true), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(3 * round_ms - 1, round_ms, true, true), DisplayMode::CellBars);
+  // Wraps back to Status, then Health again.
+  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, true, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, true, true), DisplayMode::Health);
 }
 
 TEST(DisplayCycleTests, RoundGrowsWithThePackCount) {
@@ -49,14 +68,21 @@ TEST(DisplayCycleTests, RoundGrowsWithThePackCount) {
   EXPECT_EQ(status_dwell_ms(3), 30000u);
 
   const uint32_t two = status_dwell_ms(2);
-  EXPECT_EQ(display_cycle_page(two - 1, two), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(two, two), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * two, two), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(two - 1, two, true, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(two, two, true, true), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(2 * two, two, true, true), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(two, two, true, false), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(two, two, false, true), DisplayMode::CellBars);
   // Each page starts on the first line of pack 1.
   EXPECT_EQ(status_page_slot(two, 2).page, StatusPage::VoltageEnergy);
   EXPECT_EQ(status_page_slot(two, 2).battery, 0);
   EXPECT_EQ(status_page_slot(2 * two, 2).page, StatusPage::VoltageEnergy);
   EXPECT_EQ(status_page_slot(2 * two, 2).battery, 0);
+
+  const uint32_t three = status_dwell_ms(3);
+  EXPECT_EQ(display_cycle_page(three - 1, three, false, true), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(three, three, false, true), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(2 * three, three, false, true), DisplayMode::Status);
 }
 
 TEST(DisplayCycleTests, CellBarsHoldTheCellRangeOnTop) {

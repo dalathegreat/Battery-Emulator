@@ -627,24 +627,27 @@ void update_display() {
     return;
   }
 
-  // Every page has the same top two rows, and under them the page picked in Settings, or with
-  // Cycle the three pages in turn, each for one full round of the top rows. The whole screen
+  // Every page has the same top two rows, and under them Status, or Status in turn with the pages
+  // checked in Settings, each for one full round of the top rows. The whole screen
   // shows the pack on the top row. A millis difference picks the page, so a change does not wait
   // out the previous page's period and does not block the task.
   auto currentMillis = millis();
-  const DisplayMode selected = user_selected_display_mode;
+  const bool health = user_selected_display_health;
+  const bool cell_bars = user_selected_display_cell_bars;
 
   // A new setting starts from the first line of the first pack, so each line gets its full 3 s,
   // and a new line is drawn when its time comes rather than on the next tick.
-  static DisplayMode selected_painted = DisplayMode::Status;
+  static bool health_painted = false;
+  static bool cell_bars_painted = false;
   static bool have_painted = false;
   static uint32_t origin_ms = 0;
-  if (!have_painted || selected != selected_painted) {
+  const bool selected_changed = health != health_painted || cell_bars != cell_bars_painted;
+  if (!have_painted || selected_changed) {
     origin_ms = currentMillis;
   }
   const uint32_t elapsed_ms = (uint32_t)(currentMillis - origin_ms);
   const uint32_t round_ms = status_dwell_ms((uint32_t)num_batteries);
-  const DisplayMode lower = selected == DisplayMode::Cycle ? display_cycle_page(elapsed_ms, round_ms) : selected;
+  const DisplayMode lower = display_cycle_page(elapsed_ms, round_ms, health, cell_bars);
   const uint32_t slot_index = elapsed_ms / STATUS_PAGE_MS;
 
   static DisplayMode lower_painted = DisplayMode::Status;
@@ -654,7 +657,7 @@ void update_display() {
 
   // Events scroll on the 500 ms cadence. Health and cell bars refresh at 1 Hz.
   const uint32_t period_ms = lower == DisplayMode::Status ? 500 : 1000;
-  if (have_painted && !page_changed && !slot_changed && selected == selected_painted &&
+  if (have_painted && !page_changed && !slot_changed && !selected_changed &&
       (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
     return;
   }
@@ -663,7 +666,8 @@ void update_display() {
   if (page_changed) {
     clear();
   }
-  selected_painted = selected;
+  health_painted = health;
+  cell_bars_painted = cell_bars;
   lower_painted = lower;
   slot_painted = slot_index;
   have_painted = true;

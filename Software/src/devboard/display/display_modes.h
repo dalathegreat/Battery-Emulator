@@ -5,15 +5,11 @@
 #include <stdio.h>
 #include <string.h>
 
-// OLED page selected in Settings. Stored as NVM uint8 DISPMODE.
-// Every page keeps the same top two rows: the tall SOC and the rotating Status lines. Under them,
-// 0 Status shows events, IP and Wi-Fi, 1 Health the pack's health, 2 Cell bars its cells, and
-// 3 Cycle those three in turn. A missing key or any other value is Status.
-enum class DisplayMode : uint8_t { Status = 0, Health = 1, CellBars = 2, Cycle = 3 };
-
-inline DisplayMode display_mode_from_raw(uint32_t raw) {
-  return raw <= 3 ? static_cast<DisplayMode>(raw) : DisplayMode::Status;
-}
+// OLED pages. Every page keeps the same top two rows: the tall SOC and the rotating Status lines.
+// Under them, Status shows events, IP and Wi-Fi, Health the pack's health and Cell bars its cells.
+// Settings picks which pages join the rotation with two checkboxes, NVM bools DISPHEALTH and
+// DISPCELLBAR. Status is always shown; with neither checked it is the only page.
+enum class DisplayMode : uint8_t { Status = 0, Health = 1, CellBars = 2 };
 
 // Lines of the top two rows. Each battery gets its three in a row, 3 s apiece, then one limits
 // line for the whole system closes the round. The whole screen shows the pack on the top row, so
@@ -52,15 +48,16 @@ inline StatusSlot status_page_slot(uint32_t elapsed_ms, uint32_t batteries) {
           static_cast<uint8_t>(slot / STATUS_PAGES_PER_BATTERY)};
 }
 
-// Lower page for a Cycle run that has been going for elapsed_ms. Each page stays for one full
-// round of the top rows (round_ms), so it shows every pack. With round_ms 12000: 0 Status,
-// 12000 Health, 24000 Cell bars, 36000 Status again.
-inline DisplayMode display_cycle_page(uint32_t elapsed_ms, uint32_t round_ms) {
-  const uint32_t t = elapsed_ms % (3u * round_ms);
-  if (t < round_ms) {
+// Lower page for a rotation that has been going for elapsed_ms, from the Health and Cell bars
+// checkboxes. Each page stays for one full round of the top rows (round_ms), so it shows every
+// pack. The order is Status, then Health if checked, then Cell bars if checked, then Status again.
+inline DisplayMode display_cycle_page(uint32_t elapsed_ms, uint32_t round_ms, bool health, bool cell_bars) {
+  const uint32_t pages = 1u + (health ? 1u : 0u) + (cell_bars ? 1u : 0u);
+  const uint32_t index = (elapsed_ms / round_ms) % pages;
+  if (index == 0) {
     return DisplayMode::Status;
   }
-  return t < 2u * round_ms ? DisplayMode::Health : DisplayMode::CellBars;
+  return health && index == 1 ? DisplayMode::Health : DisplayMode::CellBars;
 }
 
 // Second top row while lower is shown. The Cell bars page has no header of its own, so the
@@ -69,8 +66,9 @@ inline StatusPage top_line_page(StatusPage slot_page, DisplayMode lower) {
   return lower == DisplayMode::CellBars ? StatusPage::CellRange : slot_page;
 }
 
-// Loaded from DISPMODE in init_stored_settings(). Default Status.
-extern DisplayMode user_selected_display_mode;
+// Loaded from DISPHEALTH and DISPCELLBAR in init_stored_settings(). Default off.
+extern bool user_selected_display_health;
+extern bool user_selected_display_cell_bars;
 
 // Last good reading stays on the glass this long after it stops being live, then the row is "--".
 static constexpr uint32_t DISPLAY_VALUE_HOLD_MS = 30UL * 60UL * 1000UL;

@@ -375,8 +375,9 @@ void init_stored_settings() {
   mqtt_password = settings.getString("MQTTPASSWORD").c_str();
 
 #ifndef SMALL_FLASH_DEVICE
-  // Missing key and any value other than Health (1), Cell bars (2) or Cycle (3) are Status.
-  user_selected_display_mode = display_mode_from_raw(settings.getUInt("DISPMODE", 0));
+  // Missing keys are off, so only Status is shown.
+  user_selected_display_health = settings.getBool("DISPHEALTH", false);
+  user_selected_display_cell_bars = settings.getBool("DISPCELLBAR", false);
 
   // CHAdeMO CT Clamp settings
   ct_clamp_offset_mV = settings.getString("CTOFFSET", "-1.0").toFloat();

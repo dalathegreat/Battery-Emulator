@@ -9,7 +9,6 @@
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
-#include "../display/display_modes.h"
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
@@ -147,12 +146,6 @@ static const std::map<int, String> led_modes = {{0, "Classic"}, {1, "Energy Flow
 static const std::map<int, String> bms_reset_intervals = {{24, "24h"}, {48, "48h"}};
 
 #ifndef SMALL_FLASH_DEVICE
-// OLED page. 0 is Status. 3 rotates the three pages. Anything else is also Status.
-static const std::map<int, String> display_modes = {{0, "Status"},
-                                                    {1, "Health"},
-                                                    {2, "Cell bars"},
-                                                    {3, "Cycle (every 5 s)"}};
-
 static const std::map<int, String> bmw_i3_soc_havrla_modes = {{0, "Disable (use BMS SOC)"},
                                                               {1, "Auto (use Havrla if &gt;5% difference)"},
                                                               {2, "Enable (always use Havrla)"}};
@@ -491,8 +484,12 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
 #ifndef SMALL_FLASH_DEVICE
-  if (var == "DISPMODE") {
-    return options_from_map(static_cast<int>(display_mode_from_raw(settings.getUInt("DISPMODE", 0))), display_modes);
+  if (var == "DISPHEALTH") {
+    return settings.getBool("DISPHEALTH") ? "checked" : "";
+  }
+
+  if (var == "DISPCELLBAR") {
+    return settings.getBool("DISPCELLBAR") ? "checked" : "";
   }
 
   if (var == "CTATTEN") {
@@ -1447,18 +1444,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #endif  // SMALL_FLASH_DEVICE
 
 #ifndef SMALL_FLASH_DEVICE
-#define DISPMODE_SETTING \
+#define OLED_VIEWS_SETTING \
   R"rawliteral(
-    <label for="DISPMODE">Display mode:</label>
-    <div>
-      <select id="DISPMODE" name="DISPMODE">
-        %DISPMODE%
-      </select>
-      <div style="font-size:0.85em;margin-top:4px;">The top two rows always show SOC, power and a rotating line. Under them, Status shows events, IP and Wi-Fi. Cycle shows Status, Health and Cell bars in turn. Status is the default.</div>
-    </div>
+    <label for='DISPHEALTH'>Include OLED health view: </label>
+    <input type='checkbox' name='DISPHEALTH' id='DISPHEALTH' value='on' %DISPHEALTH% />
+
+    <label for='DISPCELLBAR'>Include OLED cell bars view: </label>
+    <input type='checkbox' name='DISPCELLBAR' id='DISPCELLBAR' value='on' %DISPCELLBAR% />
+    <div style="font-size:0.85em;margin-top:4px;">The top two rows always show SOC, power and a rotating line. Under them, the Status view shows events, IP and Wi-Fi. Status is always shown. Check Health and/or Cell bars to also show those views, each for one full round of the top rows. With neither checked, only Status is shown.</div>
   )rawliteral"
 #else
-#define DISPMODE_SETTING ""
+#define OLED_VIEWS_SETTING ""
 #endif
 
 #ifdef HW_LILYGO2CAN
@@ -2789,7 +2785,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         )rawliteral" GPIOOPT4_SETTING R"rawliteral(
         )rawliteral" GPIOOPT5_SETTING R"rawliteral(
         )rawliteral" GPIOOPT6_SETTING R"rawliteral(
-        )rawliteral" DISPMODE_SETTING R"rawliteral(
+        )rawliteral" OLED_VIEWS_SETTING R"rawliteral(
 
         </div>
         </div>
