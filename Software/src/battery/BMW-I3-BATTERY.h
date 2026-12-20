@@ -58,6 +58,11 @@ class BmwI3Battery : public CanBattery {
   bool supports_read_DTC() { return true; }
   void read_DTC() { UserRequestDTCread = true; }
   DATALAYER_BATTERY_DTC_TYPE& dtc_data() { return datalayer_battery->dtc; }
+  // Erase DTC was sent and the DTC read after it has not finished yet (given up after DTC_REREAD_MAX_MS)
+  bool dtc_reread_pending() {
+    return dtc_erase_ms != 0 && (long)(datalayer_battery->dtc.dtc_last_read_millis - dtc_erase_ms) < 0 &&
+           millis() - dtc_erase_ms < DTC_REREAD_MAX_MS;
+  }
   // DTC 21F0A3 (SME crash flag) was among the failed or confirmed DTCs of the last DTC read. Checked once
   // after startup without filling the DTC table, and again on every Read DTC.
   bool crash_flag_active() { return crash_flag; }
@@ -159,6 +164,11 @@ class BmwI3Battery : public CanBattery {
   bool dtc_for_table = false;   // the running DTC read is the user's, not the crash flag check
   bool crash_check_due = true;  // one DTC read after startup, only to look for the crash flag
   bool crash_flag = false;
+  // Erase DTC is followed by a DTC read, DTC_REREAD_DELAY_MS after the erase was sent
+  static constexpr unsigned long DTC_REREAD_DELAY_MS = 2000;
+  static constexpr unsigned long DTC_REREAD_MAX_MS = 20000;
+  unsigned long dtc_erase_ms = 0;  // when the last erase was sent, 0 = none
+  bool dtc_reread_due = false;
 
   // ISO-TP reassembly of the SME's answers on 0x607 to our requests (tester address 0xF1). The
   // buffer holds a 19 02 answer with MAX_DTC_COUNT codes; longer answers are counted, not kept.

@@ -135,6 +135,12 @@ String BmwI3HtmlRenderer::get_status_html() {
 #ifndef SMALL_FLASH_DEVICE
 // BMW codes are shown as raw 6-digit hex and matched against bmw_i3_dtc.json by their decimal code
 String BmwI3HtmlRenderer::get_dtc_html() {
+  if (batt.dtc_reread_pending()) {  // the page reloads until the DTC read after Erase DTC is done
+    return "<h4 style='margin:20px auto 0;width:fit-content;color:#27b06c;border-bottom:2px solid #27b06c;"
+           "padding-bottom:5px;'>&#128295; Diagnostic Trouble Codes</h4>"
+           "<p style='color:#bbb;'>Reading DTCs after erase&hellip;</p>"
+           "<script>setTimeout(function(){location.reload();},3000);</script>";
+  }
   return render_dtc_section_html(batt.dtc_data(), "bmw_i3_dtc.json", false);
 }
 #endif  // SMALL_FLASH_DEVICE

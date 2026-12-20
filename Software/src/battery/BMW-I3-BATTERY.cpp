@@ -1667,6 +1667,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         UserRequestDTCreset = false;
       }
 #ifndef SMALL_FLASH_DEVICE
+      if (dtc_reread_due && currentMillis - dtc_erase_ms >= DTC_REREAD_DELAY_MS) {
+        dtc_reread_due = false;
+        UserRequestDTCread = true;  // show what is left after the erase
+      }
       // A DTC read goes ahead of the normal polling, unless an SME answer is still coming
       if (UserRequestDTCread && cmdState != OFF && cmdState != CLEAR_DTC && cmdState != READ_DTC_WAIT &&
           cmdState != SYM_INFO && cmdState != SOC_CAL && !uds_answer_pending(currentMillis)) {
@@ -1791,6 +1795,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
           break;
         case CLEAR_DTC:
           transmit_can_frame(&BMW_6F1_CLEAR_DTC);
+#ifndef SMALL_FLASH_DEVICE
+          dtc_erase_ms = currentMillis ? currentMillis : 1;
+          dtc_reread_due = true;
+#endif
           cmdState = SOC;  //jump back to normal polling
           break;
         case SOC_CAL:  // this slot is the SOC calibration request's
