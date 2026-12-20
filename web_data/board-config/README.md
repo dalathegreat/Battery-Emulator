@@ -85,7 +85,7 @@ which the firmware matches on, and an `enabled` flag.
 | `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
-| `inverter_off_grid` | `pin` | `pull`, `active_low` |
+| `inverter_off_grid` | `pin` | `pull`, `active_low`, `return_delay` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
@@ -123,7 +123,10 @@ set aside meanwhile, and a missing inverter only raises a warning. Without the p
 the setting is left out. The input counts as off grid while it reads high, with the
 optocoupler's transistor between 3.3 V and the input: `pull` defaults to `down` and
 `active_low` to `false`. For an optocoupler that pulls the input to GND instead, set
-`pull` to `up` and `active_low` to `true`.
+`pull` to `up` and `active_low` to `true`. `return_delay`, 0 to 300 seconds, 0 by
+default, is how long the input has to read on grid before the inverter counts as back
+on grid, when longer than the usual second: for a signal that comes back before the
+inverter reconnects, such as the grid's own voltage sensed ahead of the inverter.
 
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.

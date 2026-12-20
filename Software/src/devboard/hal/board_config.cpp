@@ -784,6 +784,15 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.inverter_off_grid = pin;
         cfg.inverter_off_grid_pull = pull_mode(port, "down", name, issues);
         cfg.inverter_off_grid_active_low = port["active_low"] | false;
+        JsonVariantConst delay = port["return_delay"];
+        long seconds = delay.isNull() ? 0 : delay.is<long>() ? delay.as<long>() : -1;
+        if (seconds < 0 || seconds > 300) {
+          const long used = seconds > 300 ? 300 : 0;
+          issues.push_back({ConfigIssueLevel::Warning, name,
+                            "return_delay must be 0-300, in seconds, so " + std::to_string(used) + " is used"});
+          seconds = used;
+        }
+        cfg.inverter_off_grid_return_delay_s = seconds;
 
       } else if (strcmp(type, "nativecan") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);

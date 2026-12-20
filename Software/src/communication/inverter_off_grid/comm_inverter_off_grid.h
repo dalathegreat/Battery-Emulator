@@ -8,6 +8,8 @@
 
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 
+#include <stdint.h>
+
 // "Keep battery available when inverter goes off grid", on unless switched off in the settings.
 extern bool inverter_off_grid_keep_battery;
 
@@ -24,6 +26,21 @@ bool inverter_is_off_grid();
    on the web page, the BYD Atto 3 balancing cycle and the MQTT discharge limit hold back then, and
    the offgrid behaviour applies whether that setting is ticked or not. */
 bool inverter_off_grid_takeover();
+
+/* Debounces the input, its level true while it reports off grid. A new level counts once it has held
+   for a second, and the return to on grid only once it has held for the port's return_delay, where
+   that is longer. The first level read is taken as it is, so a board starting up during an outage
+   reports it at once. */
+class OffGridDebounce {
+ public:
+  bool update(bool level, uint32_t now_ms, uint32_t return_delay_ms);
+
+ private:
+  bool first = true;
+  bool asserted = false;  // The level that counts
+  bool reading = false;   // The level last read
+  uint32_t reading_since_ms = 0;
+};
 
 #else
 

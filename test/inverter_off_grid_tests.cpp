@@ -495,3 +495,66 @@ TEST_F(InverterOffGridLimitsTest, RemoteDischargeLimitKeptWithTheSettingOff) {
 }
 
 }  // namespace
+
+/* The input's debounce. A change counts once it has held for a second; with the port's return_delay,
+   the return to on grid only once it has held that long, for a signal that comes back before the
+   inverter does - the grid's own voltage, sensed ahead of the inverter. */
+namespace {
+
+TEST(InverterOffGridDebounce, FirstReadingCountsAtOnce) {
+  OffGridDebounce off;
+  EXPECT_TRUE(off.update(true, 5000, 0));
+  OffGridDebounce on;
+  EXPECT_FALSE(on.update(false, 5000, 300000)) << "Booting with the grid there, the delay does not apply";
+}
+
+TEST(InverterOffGridDebounce, ChangeCountsAfterASecond) {
+  OffGridDebounce debounce;
+  debounce.update(false, 0, 0);
+  EXPECT_FALSE(debounce.update(true, 100, 0));
+  EXPECT_FALSE(debounce.update(true, 1099, 0));
+  EXPECT_TRUE(debounce.update(true, 1100, 0));
+  EXPECT_TRUE(debounce.update(false, 5000, 0));
+  EXPECT_TRUE(debounce.update(false, 5999, 0));
+  EXPECT_FALSE(debounce.update(false, 6000, 0));
+}
+
+TEST(InverterOffGridDebounce, ReturnDelayHoldsOffGrid) {
+  const uint32_t delay_ms = 120000;
+  OffGridDebounce debounce;
+  debounce.update(true, 0, delay_ms);
+  EXPECT_TRUE(debounce.update(false, 10000, delay_ms));
+  EXPECT_TRUE(debounce.update(false, 11000, delay_ms)) << "Not back after the usual second";
+  EXPECT_TRUE(debounce.update(false, 129999, delay_ms));
+  EXPECT_FALSE(debounce.update(false, 130000, delay_ms));
+}
+
+TEST(InverterOffGridDebounce, ReturnDelayStartsOverWhenTheSignalComesBack) {
+  const uint32_t delay_ms = 60000;
+  OffGridDebounce debounce;
+  debounce.update(true, 0, delay_ms);
+  debounce.update(false, 1000, delay_ms);
+  debounce.update(true, 30000, delay_ms);
+  EXPECT_TRUE(debounce.update(false, 30500, delay_ms));
+  EXPECT_TRUE(debounce.update(false, 90499, delay_ms)) << "Counted from the last return";
+  EXPECT_FALSE(debounce.update(false, 90500, delay_ms));
+}
+
+TEST(InverterOffGridDebounce, ReturnDelayLeavesGoingOffGridAlone) {
+  OffGridDebounce debounce;
+  debounce.update(false, 0, 300000);
+  EXPECT_FALSE(debounce.update(true, 1000, 300000));
+  EXPECT_TRUE(debounce.update(true, 2000, 300000));
+}
+
+TEST(InverterOffGridDebounce, ReturnDelayAcrossMillisWrap) {
+  const uint32_t delay_ms = 120000;
+  const uint32_t back = UINT32_MAX - 5000;
+  OffGridDebounce debounce;
+  debounce.update(true, back - 1000, delay_ms);
+  debounce.update(false, back, delay_ms);
+  EXPECT_TRUE(debounce.update(false, back + delay_ms - 1, delay_ms));
+  EXPECT_FALSE(debounce.update(false, back + delay_ms, delay_ms));
+}
+
+}  // namespace

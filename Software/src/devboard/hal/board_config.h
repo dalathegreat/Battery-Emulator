@@ -153,6 +153,7 @@ struct BoardConfig {
   gpio_num_t inverter_off_grid = GPIO_NUM_NC;
   uint8_t inverter_off_grid_pull = INPUT_PULLDOWN;  // pinMode() for the input
   bool inverter_off_grid_active_low = false;
+  uint16_t inverter_off_grid_return_delay_s = 0;  // How long on grid has to hold, when longer than a second
 
   // Native CAN
   gpio_num_t can_tx = GPIO_NUM_NC;

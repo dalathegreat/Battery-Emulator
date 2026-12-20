@@ -49,6 +49,25 @@ void handle_inverter_off_grid(bool signal) {
   }
 }
 
+/* How long a new level has to hold before it counts. Rides out contact bounce and the coil of the
+   locking relay switching beside the optocoupler, and is nothing against how long an inverter
+   runs off grid. */
+static const uint32_t OFF_GRID_SETTLE_MS = 1000;
+
+bool OffGridDebounce::update(bool level, uint32_t now_ms, uint32_t return_delay_ms) {
+  if (first || level != reading) {
+    reading = level;
+    reading_since_ms = now_ms;
+  }
+  const bool returning = asserted && !reading;
+  const uint32_t settle_ms = returning && return_delay_ms > OFF_GRID_SETTLE_MS ? return_delay_ms : OFF_GRID_SETTLE_MS;
+  if (first || now_ms - reading_since_ms >= settle_ms) {
+    asserted = reading;
+  }
+  first = false;
+  return asserted;
+}
+
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
 
 #ifdef HW_UNIFIED_S3
@@ -57,15 +76,8 @@ void handle_inverter_off_grid(bool signal) {
 #include "../../devboard/hal/board_config.h"
 #include "../../devboard/hal/hal.h"
 
-/* How long a new level has to hold before it counts. Rides out contact bounce and the coil of the
-   locking relay switching beside the optocoupler, and is nothing against how long an inverter
-   runs off grid. */
-static const uint32_t OFF_GRID_SETTLE_MS = 1000;
-
 static bool input_ready = false;
-static bool asserted = false;  // The level that counts
-static bool reading = false;   // The level last read
-static uint32_t reading_since_ms = 0;
+static OffGridDebounce debounce;
 
 void init_inverter_off_grid() {
   const gpio_num_t pin = board_config.inverter_off_grid;
@@ -76,24 +88,12 @@ void init_inverter_off_grid() {
   input_ready = true;
 }
 
-// The first read is taken as it is, so a board starting up during an outage reports it at once.
 void monitor_inverter_off_grid() {
   if (!input_ready) {
     return;
   }
-  static bool first = true;
-  const uint32_t now = millis();
   const bool level = (digitalRead(board_config.inverter_off_grid) == LOW) == board_config.inverter_off_grid_active_low;
-  if (first || level != reading) {
-    reading = level;
-    reading_since_ms = now;
-  }
-  if (first || now - reading_since_ms >= OFF_GRID_SETTLE_MS) {
-    asserted = reading;
-  }
-  first = false;
-
-  handle_inverter_off_grid(asserted);
+  handle_inverter_off_grid(debounce.update(level, millis(), board_config.inverter_off_grid_return_delay_s * 1000UL));
 }
 
 #endif  // HW_UNIFIED_S3

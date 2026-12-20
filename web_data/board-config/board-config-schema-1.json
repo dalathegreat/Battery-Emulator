@@ -717,6 +717,13 @@
           "type": "boolean",
           "default": false
         },
+        "return_delay": {
+          "description": "Seconds the input has to read on grid before the inverter counts as back on grid, when longer than the usual second. For a signal that comes back before the inverter reconnects, such as the grid's own voltage sensed ahead of the inverter: set it to the inverter's reconnection wait. Does not delay going off grid, nor the first reading at boot.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "default": 0
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
