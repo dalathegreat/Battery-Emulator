@@ -776,6 +776,17 @@ uint16_t warmup(BydAttoBattery* battery, uint8_t b0, uint8_t b1, uint32_t start_
   return link;
 }
 
+// Runs the contactor logic every 50ms with no current. The pack reports the given 0x344 b0, or stays silent.
+void run_contactors(BydAttoBattery* battery, uint8_t b0, uint32_t from_ms, uint32_t to_ms, bool silent = false) {
+  for (uint32_t ms = from_ms; ms < to_ms; ms += 50) {
+    if (!silent) {
+      rx_at(battery, contactor_state_frame(b0, (b0 & 0x80) ? 0x41 : 0x00), ms);
+    }
+    rx_at(battery, pack_voltage_frame(), ms);
+    battery->transmit_can(ms);
+  }
+}
+
 }  // namespace
 
 // Rebooting into a live pack must not fake a precharge. The first 0x344 also carries b1 = 0x41, which
@@ -862,6 +873,124 @@ TEST(BydAtto3ContactorTests, ReportsBlockedCloseReason) {
   clear_event(EVENT_DUMMY_ERROR);
 
   delete battery;
+}
+
+TEST(BydAtto3ContactorTests, WarnsWhenThePackOpensByItself) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+  const auto* event = get_event_pointer(EVENT_CONTACTOR_OPEN);
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  run_contactors(&battery, 0x00, 4000, 4900);
+  EXPECT_NE(event->state, EVENT_STATE_ACTIVE);
+  run_contactors(&battery, 0x00, 4900, 5200);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+
+  // Open then close recovers it, and the warning stays until the pack confirms closed
+  battery.request_open_contactors();
+  run_contactors(&battery, 0x00, 5200, 6000);
+  battery.request_close_contactors();
+  run_contactors(&battery, 0x00, 6000, 7000);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+  run_contactors(&battery, 0x86, 7000, 7200);
+  EXPECT_EQ(event->state, EVENT_STATE_INACTIVE);
+}
+
+TEST(BydAtto3ContactorTests, DoesNotWarnOnOneOddFrameOrACommandedOpen) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+  const auto* event = get_event_pointer(EVENT_CONTACTOR_OPEN);
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  run_contactors(&battery, 0x00, 4000, 4100);
+  run_contactors(&battery, 0x86, 4100, 6000);
+  EXPECT_EQ(event->occurences, 0);
+
+  battery.request_open_contactors();
+  run_contactors(&battery, 0x86, 6000, 13000);
+  run_contactors(&battery, 0x00, 13000, 18000);
+  ASSERT_NE(last_transmitted_frame(0x12D), nullptr);
+  EXPECT_EQ(last_transmitted_frame(0x12D)->data.u8[0], 0x50);  // the open did run
+  EXPECT_EQ(event->occurences, 0);
+}
+
+TEST(BydAtto3ContactorTests, SilenceNeitherRaisesNorClearsTheUnexpectedOpenWarning) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+  const auto* event = get_event_pointer(EVENT_CONTACTOR_OPEN);
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  run_contactors(&battery, 0x00, 4000, 4050);
+  run_contactors(&battery, 0x00, 4050, 8000, true);
+  EXPECT_EQ(event->occurences, 0);
+
+  run_contactors(&battery, 0x00, 8000, 9500);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+  run_contactors(&battery, 0x00, 9500, 20000, true);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(event->occurences, 1);
+}
+
+// Each frame lands just before a control pass, so the pass itself never sees stale feedback.
+TEST(BydAtto3ContactorTests, OpenFramesWithGapsDoNotAddUpToAWarning) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  for (uint32_t ms = 4000; ms < 8000; ms += 500) {
+    rx_at(&battery, contactor_state_frame(0x00, 0x00), ms);
+    for (uint32_t pass = ms + 20; pass < ms + 500; pass += 50) {
+      set_millis64(pass);
+      battery.transmit_can(pass);
+    }
+  }
+  EXPECT_EQ(get_event_pointer(EVENT_CONTACTOR_OPEN)->occurences, 0);
+}
+
+// The pack comes back open from a BMS power cycle, which only deserves a warning if it stays open.
+TEST(BydAtto3ContactorTests, BmsResetOnlyWarnsIfThePackStaysOpen) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+  const auto* event = get_event_pointer(EVENT_CONTACTOR_OPEN);
+  const auto reset_bms = [&](uint32_t from_ms) {
+    datalayer.system.status.bms_reset_status = BMS_RESET_POWERED_OFF;
+    run_contactors(&battery, 0x00, from_ms, from_ms + 30000, true);
+    datalayer.system.status.bms_reset_status = BMS_RESET_POWERING_ON;
+    run_contactors(&battery, 0x00, from_ms + 30000, from_ms + 33000);
+    datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
+  };
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  reset_bms(4000);
+  run_contactors(&battery, 0x00, 37000, 45000);
+  run_contactors(&battery, 0x86, 45000, 60000);
+  EXPECT_EQ(event->occurences, 0);
+
+  reset_bms(60000);
+  run_contactors(&battery, 0x00, 93000, 107000);
+  EXPECT_EQ(event->occurences, 0);
+  run_contactors(&battery, 0x00, 107000, 110000);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+}
+
+TEST(BydAtto3ContactorTests, UnexpectedOpenWarningReturnsAfterEventsAreCleared) {
+  byd_precharge_setup();
+  BydAttoBattery battery;
+  battery.setup();
+  const auto* event = get_event_pointer(EVENT_CONTACTOR_OPEN);
+
+  run_contactors(&battery, 0x86, 1000, 4000);
+  run_contactors(&battery, 0x00, 4000, 6000);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
+  reset_all_events();
+  EXPECT_NE(event->state, EVENT_STATE_ACTIVE);
+  run_contactors(&battery, 0x00, 6000, 6200);
+  EXPECT_EQ(event->state, EVENT_STATE_ACTIVE);
 }
 
 // A real close: b1 goes 0x40 well before b0 reports closed, and the car walks the link up over ~900ms.

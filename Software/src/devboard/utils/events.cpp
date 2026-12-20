@@ -401,6 +401,13 @@ void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data) {
   }
 }
 
+void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data, uint8_t battery) {
+  const EVENTS_ENUM_TYPE resolved = resolve_battery_event(event, battery);
+  if (resolved != EVENT_NOF_EVENTS) {
+    set_or_clear_event(resolved, active, data);
+  }
+}
+
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms) {
   // Suppress the buffer-full / bus-error events of a single CAN interface for a while.
   if ((uint8_t)interface >= NO_CAN_INTERFACE) {

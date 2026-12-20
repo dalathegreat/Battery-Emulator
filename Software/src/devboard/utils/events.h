@@ -343,6 +343,7 @@ void clear_event(EVENTS_ENUM_TYPE event, uint8_t battery);
 void clear_event(EVENTS_ENUM_TYPE event);
 // Set or clear an event according to the active flag.
 void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data = 0);
+void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data, uint8_t battery);
 // Suppress a CAN interface's buffer-full / bus-error events for duration_ms from now.
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms);
 void reset_all_events();          // core_loop only, from another task use request_reset_all_events()
