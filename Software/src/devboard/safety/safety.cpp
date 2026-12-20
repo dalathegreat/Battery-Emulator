@@ -21,9 +21,9 @@ static bool battery_empty_event_fired = false;
 #define LOWEST_ALLOWED_CELLVOLTAGE_RECOVERY_CHARGE_MV 2000  //If cells are below this, recovery charge not allowed
 #define HYSTERESIS_OFFSET_DV 20
 #define CELL_HYSTERESIS_MV 20  // Re-allow charge only once max cell drops this far below limit (avoids chatter at knee)
-// LFP only, overvoltage side only: re-allow charge once the highest cell is 80 mV below the ceiling
-// (3650 -> 3570 mV), so the charge stops for longer at the top. The undervoltage side keeps 20 mV.
-#define CELL_HYSTERESIS_LFP_OVERVOLTAGE_MV 80
+// LFP only, overvoltage side only: re-allow charge once the highest cell is 60 mV below the ceiling
+// (3650 -> 3590 mV), so the charge stops for longer at the top. The undervoltage side keeps 20 mV.
+#define CELL_HYSTERESIS_LFP_OVERVOLTAGE_MV 60
 
 //battery pause status begin
 bool emulator_pause_request_ON = false;

@@ -490,9 +490,9 @@ TEST_F(MultiBatterySafetyTest, CellOvervoltageClearsWithTheChargeBlock) {
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
 }
 
-/* LFP waits 80 mV below the ceiling before charging again (3650 -> 3570 mV with the LFP ceiling),
+/* LFP waits 60 mV below the ceiling before charging again (3650 -> 3590 mV with the LFP ceiling),
    so the charge stops for longer at the top. Other chemistries keep the 20 mV above. */
-TEST_F(MultiBatterySafetyTest, LfpChargeBlockReleasesOnly80mVBelowTheCeiling) {
+TEST_F(MultiBatterySafetyTest, LfpChargeBlockReleasesOnly60mVBelowTheCeiling) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
   datalayer.battery.info.max_cell_voltage_mV = 3650;
   datalayer.battery.info.min_cell_voltage_mV = 2800;
@@ -509,14 +509,14 @@ TEST_F(MultiBatterySafetyTest, LfpChargeBlockReleasesOnly80mVBelowTheCeiling) {
   EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_ACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 
-  // At 3570 mV: still blocked
-  datalayer.battery.status.cell_max_voltage_mV = 3570;
+  // At 3590 mV: still blocked
+  datalayer.battery.status.cell_max_voltage_mV = 3590;
   run_cycle();
   EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_ACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 
-  // Below 3570 mV: released, and the warning goes with it
-  datalayer.battery.status.cell_max_voltage_mV = 3569;
+  // Below 3590 mV: released, and the warning goes with it
+  datalayer.battery.status.cell_max_voltage_mV = 3589;
   run_cycle();
   EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_INACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 5000u);
