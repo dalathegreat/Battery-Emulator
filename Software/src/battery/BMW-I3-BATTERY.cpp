@@ -464,7 +464,17 @@ String BmwI3Battery::balancing_session_text() {
     return "unknown, the balancing history was not read before Start";
   }
   if (sme_be32(&r->data[4]) == session_ref_sme_time) {
-    return "no balancing recorded";
+    // The SME does not log every balancing (a 4 h session on a test pack left no record), so the cell delta is
+    // shown as well
+    String text = "not recorded by the battery";
+    if (session_start_delta_mV >= 0) {
+      if (session_end_delta_mV < 0) {
+        text += ", cell delta checking...";
+      } else if (session_end_delta_mV < session_start_delta_mV) {
+        text += ", cell delta " + String(session_start_delta_mV) + " &rarr; " + String(session_end_delta_mV) + " mV";
+      }
+    }
+    return text;
   }
   const uint32_t seconds = sme_be32(&r->data[0]);
   String text = "successful, balanced ";
