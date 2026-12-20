@@ -433,18 +433,6 @@ void BmwI3Battery::handle_dtc_answer() {
   dtc.dtc_read_failed = false;
 }
 
-void BmwI3Battery::handle_contactor_release_answer() {
-  if (uds_rx_length >= 3 && uds_rx[0] == 0x7F) {
-    contactor_release_nrc_code = uds_rx[2];
-  } else if (uds_rx_length >= 4 && uds_rx[0] == 0x62 && uds_rx[1] == 0xDD && uds_rx[2] == 0x61) {
-    contactor_release = uds_rx[3];
-    contactor_release_nrc_code = 0;
-  } else {
-    return;
-  }
-  contactor_release_answer_ms = millis();
-}
-
 static uint32_t sme_be32(const uint8_t* d) {
   return ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) | ((uint32_t)d[2] << 8) | d[3];
 }
@@ -1242,12 +1230,6 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
         }
         break;
       }
-      if (cmdState == CONTACTOR_RELEASE) {
-        if (collect_uds_answer(rx_frame)) {
-          handle_contactor_release_answer();
-        }
-        break;
-      }
       if (cmdState == SYM_INFO) {
         if (collect_uds_answer(rx_frame)) {
           handle_sym_response();
@@ -1701,8 +1683,7 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         cmdState = (CmdState)soc_cal_resume_state;
       }
       if (soc_cal_wants_uds() && cmdState != OFF && cmdState != CLEAR_DTC && cmdState != READ_DTC_WAIT &&
-          cmdState != CONTACTOR_RELEASE && cmdState != SYM_INFO && cmdState != SOC_CAL &&
-          !uds_answer_pending(currentMillis)) {
+          cmdState != SYM_INFO && cmdState != SOC_CAL && !uds_answer_pending(currentMillis)) {
         soc_cal_resume_state = cmdState;
         soc_cal_answered = false;
         start_uds_request(soc_cal_step == CAL_WRITE ? &BMW_6F1_SOC_RECAL : &BMW_6F1_SOC_RAW);
@@ -1747,14 +1728,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
           break;
         case CELL_VOLTAGE_CELLNO_LAST:
 #ifndef SMALL_FLASH_DEVICE
-          if (contactor_release_due ||
-              currentMillis - contactor_release_last_poll_ms >= CONTACTOR_RELEASE_POLL_INTERVAL_MS) {
-            contactor_release_due = false;
-            contactor_release_last_poll_ms = currentMillis;
-            start_uds_request(&BMW_6F1_CONTACTOR_RELEASE);
-            cmdState = CONTACTOR_RELEASE;
-            break;
-          }
           if (crash_check_due) {
             crash_check_due = false;
             dtc_for_table = false;
@@ -1774,7 +1747,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
           transmit_can_frame(&BMW_6F1_SOC);
           cmdState = SOC;
           break;
-        case CONTACTOR_RELEASE:
         case READ_DTC_WAIT:
 #ifndef SMALL_FLASH_DEVICE
           if (uds_answer_pending(currentMillis)) {

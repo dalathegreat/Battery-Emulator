@@ -127,17 +127,6 @@ String BmwI3HtmlRenderer::get_status_html() {
 #ifndef SMALL_FLASH_DEVICE
   content += "<h4>Internal resistance: " + String(batt.pack_resistance_mOhm()) + " m\u03a9</h4>";
   content += "<h4>SOC Havrla: " + String(batt.SOC_havrla() / 100.0f, 1) + " %</h4>";
-  content += "<h4>Contactor release (SME 0xDD61): ";
-  if (!batt.contactor_release_read()) {
-    content += "Not read yet";
-  } else if (batt.contactor_release_nrc()) {
-    content += "Negative response 0x" + String(batt.contactor_release_nrc(), HEX);
-  } else {
-    char hex[4];
-    snprintf(hex, sizeof(hex), "%02X", batt.contactor_release_value());
-    content += hex;
-  }
-  content += "</h4>";
 #endif  // SMALL_FLASH_DEVICE
 
   return content;
