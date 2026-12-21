@@ -570,9 +570,34 @@ TEST_F(ContactorSequenceTest, FaultOutlastingAnEquipmentStopLatchesShutdownOnRel
   datalayer.system.info.equipment_stop_active = false;
   clear_event(EVENT_EQUIPMENT_STOP);
   ASSERT_EQ(datalayer.system.status.system_status, FAULT);
-  tick_at(tick++);
+  for (int i = 0; i <= 10; ++i) {
+    ASSERT_NE(contactorStatus, COMPLETED);
+    tick_at(tick += 10);
+  }
 
   EXPECT_EQ(contactorStatus, SHUTDOWN_REQUESTED);
+}
+
+TEST_F(ContactorSequenceTest, PassBetweenTheStopEventAndItsFaultClearingDoesNotLatch) {
+  init_events();
+  contactorStatus = COMPLETED;
+  emulator_pause_status = PAUSED;
+  datalayer.system.info.equipment_stop_active = true;
+  set_event(EVENT_EQUIPMENT_STOP, 1);
+
+  unsigned long tick = kBootMs;
+  for (unsigned long i = 0; i <= kFaultTicksBeforeShutdown + 100; ++i) {
+    tick_at(tick++);
+  }
+
+  datalayer.system.info.equipment_stop_active = false;
+  clear_event(EVENT_EQUIPMENT_STOP);
+  datalayer.system.status.system_status = FAULT;
+  tick_at(tick++);
+  datalayer.system.status.system_status = ACTIVE;
+  tick_at(tick++);
+
+  EXPECT_EQ(contactorStatus, PRECHARGE);
 }
 
 // --- Disabled control ------------------------------------------------------

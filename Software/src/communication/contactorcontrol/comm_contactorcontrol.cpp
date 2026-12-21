@@ -39,6 +39,8 @@ const uint8_t OFF = 0;
   1000  // After successful precharge, resistor is turned off after this delay (and contactors are economized if PWM enabled)
 #define ESTOP_OPEN_TIMEOUT_MS \
   7000  // Equipment stop: max time to wait for the pause to reach zero current before opening contactors anyway
+#define ESTOP_FAULT_TICKS_LEFT \
+  10  // Equipment stop: while active, the fault latch is held this many ticks from tripping (10 = 100 ms)
 uint16_t pwm_frequency = 20000;
 uint16_t pwm_hold_duty = 250;
 uint32_t bms_power_on_ms = 0;
@@ -324,14 +326,17 @@ static void run_contactors() {
     // First check if we have any active errors, incase we do, turn off the battery
     if (datalayer.system.status.system_status == FAULT) {
       timeSpentInFaultedMode++;
+      if (get_event_pointer(EVENT_EQUIPMENT_STOP)->state == EVENT_STATE_ACTIVE) {
+        timeSpentInFaultedMode =
+            min(timeSpentInFaultedMode, (uint32_t)(MAX_ALLOWED_FAULT_TICKS - ESTOP_FAULT_TICKS_LEFT));
+      }
     } else {
       timeSpentInFaultedMode = 0;
     }
 
     //handle contactor control SHUTDOWN_REQUESTED. Logged on entry only: the fault counter keeps
     //counting while latched, so this condition stays true on every following pass
-    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED) &&
-        (get_event_pointer(EVENT_EQUIPMENT_STOP)->state != EVENT_STATE_ACTIVE)) {
+    if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED)) {
       dbg_contactors("OPEN (fault, latched)");
       contactorStatus = SHUTDOWN_REQUESTED;
     }
