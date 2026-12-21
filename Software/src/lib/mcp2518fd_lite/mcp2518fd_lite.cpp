@@ -73,7 +73,10 @@ MCP2518FD_Lite::MCP2518FD_Lite(spi_host_device_t host, int sck, int mosi, int mi
       _miso(miso),
       _cs(cs),
       _int_pin(int_pin),
-      _poll_us(poll_us) {}
+      _poll_us(poll_us) {
+  chip = "MCP2518FD";
+  rx_overflows_monitored = true;
+}
 
 MCP2518FD_Lite::~MCP2518FD_Lite() {
   if (_poll_timer) {
@@ -471,6 +474,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         if (_fifo_regs[2] & FIFOSTA_RXOVIF) {
           // RX FIFO overflow detected
           _rx_overflow = true;
+          stat_rx_overflows++;
           // Clear the RX FIFO overflow flag in the controller
           cmd16(_cmd_buf, INSTRUCTION_WRITE, REG_CiFIFOSTA(CONTROLLER_RX_FIFO_INDEX));
           _cmd_buf[2] = (uint8_t)~FIFOSTA_RXOVIF;
@@ -518,6 +522,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         // Push the received record into the RX ring buffer
         if (!_rx.write(record)) {
           _rx_overflow = true;
+          stat_ring_drops++;
         }
         // Release the FIFO slot by writing to UINC
         cmd16(_cmd_buf, INSTRUCTION_WRITE, REG_CiFIFOCON(CONTROLLER_RX_FIFO_INDEX) + 1);

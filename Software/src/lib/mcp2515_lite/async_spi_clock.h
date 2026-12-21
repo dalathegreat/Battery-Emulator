@@ -18,3 +18,11 @@ static inline uint32_t asyncSpiClockReg(uint32_t apb_hz, uint32_t clock_hz) {
   // CLKDIV_PRE from bit 18, CLKCNT_N from 12, CLKCNT_H from 6, CLKCNT_L from 0 (= N)
   return (pre - 1) << 18 | (n - 1) << 12 | (h - 1) << 6 | (n - 1);
 }
+
+// APB cycles per SPI clock cycle with a register value from asyncSpiClockReg().
+static inline uint32_t asyncSpiBitCycles(uint32_t reg) {
+  if (reg & (1u << 31)) {
+    return 1;
+  }
+  return ((reg >> 18) + 1) * (((reg >> 12) & 0x3F) + 1);
+}

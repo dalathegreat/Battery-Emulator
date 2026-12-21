@@ -39,7 +39,9 @@
 
 
 MCP2515_Lite::MCP2515_Lite(spi_host_device_t host, int sck, int mosi, int miso, int cs, int int_pin)
-    : AsyncSpiDevice(stepDevice), _host(host), _sck(sck), _mosi(mosi), _miso(miso), _cs(cs), _int_pin(int_pin) {}
+    : AsyncSpiDevice(stepDevice), _host(host), _sck(sck), _mosi(mosi), _miso(miso), _cs(cs), _int_pin(int_pin) {
+    chip = "MCP2515";
+}
 
 MCP2515_Lite::~MCP2515_Lite() {
     if (bus) {
@@ -381,6 +383,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2515_Lite::step() {
             case ST_GOT_RX:
                 if (!_rx.pushKeepingSpare()) {
                     _rx_overflow = true;
+                    stat_ring_drops++;
                 }
                 _did_work = true;
                 state = ST_FLAGS;
