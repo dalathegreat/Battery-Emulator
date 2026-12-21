@@ -189,6 +189,7 @@ TEST(PrechargeControlTests, TimeoutDuringPrechargingCausesFailure) {
 
   EXPECT_EQ(datalayer.system.status.precharge_status, AUTO_PRECHARGE_FAILURE);
   EXPECT_TRUE(event_is_active(EVENT_AUTOMATIC_PRECHARGE_FAILURE));
+  EXPECT_EQ(get_event_pointer(EVENT_AUTOMATIC_PRECHARGE_FAILURE)->data, 0);
   EXPECT_FALSE(datalayer.system.info.start_precharging) << "a failed sequence must not be retried";
 }
 
@@ -214,6 +215,7 @@ TEST(PrechargeControlTests, BmsFaultDuringPrechargingCausesFailureNotIdle) {
 
   EXPECT_EQ(datalayer.system.status.precharge_status, AUTO_PRECHARGE_FAILURE)
       << "a BMS fault must latch, not fall through to the recoverable idle path";
+  EXPECT_EQ(get_event_pointer(EVENT_AUTOMATIC_PRECHARGE_FAILURE)->data, 1);
 }
 
 // The failure state requires a reboot to leave. Nothing - not even every

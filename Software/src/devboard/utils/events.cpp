@@ -593,7 +593,8 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Contactor watchdog gave up: battery still failed to engage after all recovery attempts. "
              "Inspect battery/contactors!";
     case EVENT_AUTOMATIC_PRECHARGE_FAILURE:
-      return "Automatic precharge FAILURE. Failed to reach target voltage or BMS timeout. Reboot emulator to retry!";
+      return "Automatic precharge FAILURE. Data: 0 = not completed in time, 1 = BMS reported a fault. Reboot emulator "
+             "to retry!";
     case EVENT_INTERNAL_OPEN_FAULT:
       return "High voltage cable removed while battery running. Opening contactors!";
     case EVENT_INVERTER_OPEN_CONTACTOR:
@@ -601,6 +602,10 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_INTERFACE_MISSING:
       return "Configuration trying to use CAN interface not baked into the software. Recompile software!";
     case EVENT_ERROR_OPEN_CONTACTOR:
+      if (events.entries[event].data == 1) {
+        return "Equipment stop: current did not stop within 7 seconds, contactors opened under load. Check that the "
+               "inverter follows a pause!";
+      }
       return "Too much time spent in error state. Opening contactors, not safe to continue. "
              "Check other active ERROR code for reason. Reboot emulator after problem is solved!";
     case EVENT_MODBUS_INVERTER_MISSING:
@@ -654,6 +659,9 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_RECOVERY_START:
       return "CAUTION! Emergency low charge recovery started! Make sure battery cells do not overheat!";
     case EVENT_RECOVERY_END:
+      if (events.entries[event].data == 255) {
+        return "Emergency charge recovery aborted, a cell is too low to charge safely. Inspect battery!";
+      }
       return "Emergency charge recovery max time reached. Reboot and inspect if battery is able to continue normally";
     case EVENT_RESET_UNKNOWN:
       return "The board was reset unexpectedly, and reason can't be determined";
