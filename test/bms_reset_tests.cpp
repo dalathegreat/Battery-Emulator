@@ -202,7 +202,6 @@ static void teardown_periodic_reset_test() {
   setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
 }
 
-// The reset should follow the user configured interval rather than a hardcoded 24h.
 TEST(BmsResetTests, AbortedBmsResetResumesChargeAndDischarge) {
   set_millis64(1000000);
   remote_bms_reset = true;
@@ -223,6 +222,7 @@ TEST(BmsResetTests, AbortedBmsResetResumesChargeAndDischarge) {
   EXPECT_FALSE(emulator_pause_request_ON);
 }
 
+// The reset should follow the user configured interval rather than a hardcoded 24h.
 TEST(BmsResetTests, PeriodicBmsResetInterval) {
   setup_periodic_reset_test(48);
 
