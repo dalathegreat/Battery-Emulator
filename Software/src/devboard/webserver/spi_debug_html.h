@@ -1,5 +1,6 @@
 #ifndef SPI_DEBUG_HTML_H
 #define SPI_DEBUG_HTML_H
+#ifndef SMALL_FLASH_DEVICE  // Left out of the small flash devices
 
 class AsyncWebServerRequest;
 
@@ -14,4 +15,5 @@ void spi_debug_send_data(AsyncWebServerRequest* request);
 // Switches the timing metrics of one bus: ?host=<SPI host>&on=0|1
 void spi_debug_set_timing(AsyncWebServerRequest* request);
 
+#endif  // SMALL_FLASH_DEVICE
 #endif

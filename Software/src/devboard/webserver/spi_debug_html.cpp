@@ -1,8 +1,10 @@
+#ifndef SMALL_FLASH_DEVICE  // Left out of the small flash devices
 #include "spi_debug_html.h"
 
 #include <Arduino.h>
 #include "../../lib/ESP32Async-ESPAsyncWebServer/src/ESPAsyncWebServer.h"
 #include "../../lib/mcp2515_lite/async_spi_bus.h"
+#include "../../lib/mcp2515_lite/async_spi_clock.h"
 #include "esp_timer.h"
 #include "index_html.h"
 #ifdef HW_UNIFIED_S3
@@ -187,7 +189,7 @@ void spi_debug_send_data(AsyncWebServerRequest* request) {
       out += ",\"chip\":";
       add_json_string(out, dev->chip ? dev->chip : "SPI device");
       add_field(out, ",\"cs\":", dev->cs);
-      add_field(out, ",\"bc\":", dev->bit_cycles);
+      add_field(out, ",\"bc\":", asyncSpiBitCycles(dev->clock_reg));
       add_field(out, ",\"tr\":", dev->stat_transfers);
       add_field(out, ",\"wc\":", dev->stat_wire_cycles);
       add_field(out, ",\"int\":", dev->stat_int_edges);
@@ -223,3 +225,5 @@ void spi_debug_set_timing(AsyncWebServerRequest* request) {
   bus->setTiming(request->getParam("on")->value() == "1");
   request->send(200, "text/plain", "OK");
 }
+
+#endif  // SMALL_FLASH_DEVICE
