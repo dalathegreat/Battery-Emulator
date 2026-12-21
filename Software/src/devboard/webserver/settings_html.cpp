@@ -1456,41 +1456,43 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #ifndef SMALL_FLASH_DEVICE
 // The OLED view checkboxes only make sense while the board drives an I2C display. Boards with a
 // configurable display port get a rule tied to that port's form value, which the page keeps in a
-// data- attribute, so the rows follow the dropdown. Other boards decide once, from their pins.
+// data- attribute, so the rows follow the dropdown. Other boards decide once, from their pins:
+// fixed pins, or on the Unified firmware the display pins of the loaded board configuration.
 static String oled_views_css() {
   String css = ".if-oled { display: none; }";
 #if defined(HW_LILYGO2CAN)
-  css += "form[data-gpioopt1=\"" + String((int)GPIOOPT1::I2C_DISPLAY_SSD1306) +
-         "\"] .if-oled { display: contents; } form[data-gpioopt1=\"" + String((int)GPIOOPT1::I2C_DISPLAY_SSD1306) +
-         "\"] .oled-help { display: block; }";
+  css += "form[data-gpioopt1=\"" + String((int)GPIOOPT1::I2C_DISPLAY_SSD1306) + "\"] .if-oled { display: contents; }";
 #elif defined(HW_LILYGO)
-  css += "form[data-gpioopt4=\"" + String((int)GPIOOPT4::I2C_DISPLAY_SSD1306) +
-         "\"] .if-oled { display: contents; } form[data-gpioopt4=\"" + String((int)GPIOOPT4::I2C_DISPLAY_SSD1306) +
-         "\"] .oled-help { display: block; }";
+  css += "form[data-gpioopt4=\"" + String((int)GPIOOPT4::I2C_DISPLAY_SSD1306) + "\"] .if-oled { display: contents; }";
 #elif defined(HW_WAVESHARE)
-  css += "form[data-gpioopt6=\"" + String((int)GPIOOPT6::I2C_DISPLAY_SSD1306) +
-         "\"] .if-oled { display: contents; } form[data-gpioopt6=\"" + String((int)GPIOOPT6::I2C_DISPLAY_SSD1306) +
-         "\"] .oled-help { display: block; }";
+  css += "form[data-gpioopt6=\"" + String((int)GPIOOPT6::I2C_DISPLAY_SSD1306) + "\"] .if-oled { display: contents; }";
 #else
   if (esp32hal->DISPLAY_SDA_PIN() != GPIO_NUM_NC && esp32hal->DISPLAY_SCL_PIN() != GPIO_NUM_NC) {
-    css += ".if-oled { display: contents; } .oled-help { display: block; }";
+    css += ".if-oled { display: contents; }";
   }
 #endif
   return css;
 }
 
+// Boards that pick the display with a "Configurable port" style dropdown indent the checkboxes
+// under it. The Unified firmware and boards with fixed display pins have no such dropdown.
+#if defined(HW_LILYGO2CAN) || defined(HW_LILYGO) || defined(HW_WAVESHARE)
+#define OLED_VIEW_LABEL_STYLE " style='padding-left:1.5em;'"
+#else
+#define OLED_VIEW_LABEL_STYLE ""
+#endif
+
 #define OLED_VIEWS_SETTING \
   R"rawliteral(
     <div class='if-oled'>
-    <label for='DISPHEALTH' style='padding-left:1.5em;'>Include OLED health view: </label>
+    <label for='DISPHEALTH')rawliteral" OLED_VIEW_LABEL_STYLE R"rawliteral(>Include OLED health view: </label>
     <input type='checkbox' name='DISPHEALTH' id='DISPHEALTH' value='on' %DISPHEALTH% />
     </div>
 
     <div class='if-oled'>
-    <label for='DISPCELLBAR' style='padding-left:1.5em;'>Include OLED cell bars view: </label>
+    <label for='DISPCELLBAR')rawliteral" OLED_VIEW_LABEL_STYLE R"rawliteral(>Include OLED cell bars view: </label>
     <input type='checkbox' name='DISPCELLBAR' id='DISPCELLBAR' value='on' %DISPCELLBAR% />
     </div>
-    <div class='if-oled oled-help' style="grid-column:1/-1;font-size:0.85em;padding-left:1.5em;">The top two rows always show SOC, power and a rotating line (3 s per step). Under them, Status shows events, IP and Wi-Fi. When checked, Cell bars shows for 5 s with cell voltages and Health shows for 5 s with pack temperatures (for each pack).</div>
   )rawliteral"
 #else
 #define OLED_VIEWS_SETTING ""
