@@ -622,7 +622,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_DUMMY_ERROR:
       return "The dummy error event was set!";  // Don't change this event message!
     case EVENT_PERSISTENT_SAVE_INFO:
-      return "Failed to save user settings. Namespace full?";
+      return "Failed to open the stored user settings. Settings may not be read or saved!";
     case EVENT_SMA_PAIRING:
       return "SMA inverter trying to pair, contactors will close and open according to Enable line";
     case EVENT_OTA_UPDATE:
