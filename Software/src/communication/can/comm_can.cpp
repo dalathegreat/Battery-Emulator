@@ -372,6 +372,8 @@ bool init_CAN() {
       chip->shareInt();
     }
     logging.printf("CAN FD add-on %d (ESP32+MCP2517) selected\n", 3 + i);
+    label_spi_device(chip, i == 0 ? comm_interface::CanFdAddonMcp2518_3 : comm_interface::CanFdAddonMcp2518_4,
+                     i == 0 ? "CAN FD add-on 3" : "CAN FD add-on 4");
 
     auto bitRate = (int)it->second.speed * 1000UL;
     settings2517_extra[i] = {bitRate, bitRate * 4, port.freq};
