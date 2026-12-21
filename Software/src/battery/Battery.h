@@ -110,9 +110,9 @@ class Battery {
   virtual bool supports_reset_NVROL() { return false; }
   virtual bool supports_reset_DTC() { return false; }
   virtual bool supports_read_DTC() { return false; }
-#ifndef SMALL_FLASH_DEVICE
   // Recalibrates the SOC from the cell rest voltage in the battery's own BMS (BMW i3: SME 2E DD 78 01)
   virtual bool supports_soc_recalibration() { return false; }
+#ifndef SMALL_FLASH_DEVICE
   virtual bool supports_reset_SOH() { return false; }
 #endif
   virtual bool supports_reset_BECM() { return false; }
@@ -146,8 +146,8 @@ class Battery {
   virtual void reset_NVROL() {}
   virtual void reset_DTC() {}
   virtual void read_DTC() {}
-#ifndef SMALL_FLASH_DEVICE
   virtual void start_soc_recalibration() {}
+#ifndef SMALL_FLASH_DEVICE
   virtual void reset_SOH() {}
 #endif
   virtual void reset_BECM() {}

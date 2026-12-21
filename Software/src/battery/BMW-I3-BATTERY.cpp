@@ -311,14 +311,11 @@ uint8_t BmwI3Battery::increment_alive_counter(uint8_t counter) {
   return counter;
 }
 
-#ifndef SMALL_FLASH_DEVICE
 static uint32_t sme_be32(const uint8_t* d);
-#endif
 
 void BmwI3Battery::initiate_balancing() {
   UserRequestBalancing = REQUESTED;
   UserRequestBalancingMillis = millis();
-#ifndef SMALL_FLASH_DEVICE
   const SymDidRead* r = last_balancings();
   session_ref_valid = r != nullptr;
   session_ref_sme_time = r ? sme_be32(&r->data[4]) : 0;
@@ -327,10 +324,8 @@ void BmwI3Battery::initiate_balancing() {
   session_start_delta_mV = (cell_min > 0 && cell_max >= cell_min) ? (int16_t)(cell_max - cell_min) : -1;
   session_end_delta_mV = -1;
   balancing_session = SESSION_RUNNING;
-#endif
 }
 
-#ifndef SMALL_FLASH_DEVICE
 void BmwI3Battery::start_uds_request(const CAN_frame* request) {
   uds_rx_active = false;
   uds_rx_pending = false;
@@ -663,8 +658,6 @@ String BmwI3Battery::soc_calibration_text() {
   }
 }
 
-#endif  // SMALL_FLASH_DEVICE
-
 void BmwI3Battery::end_balancing() {
   UserRequestBalancing = NONE;
   UserRequestBalancingMillis = 0;
@@ -673,13 +666,11 @@ void BmwI3Battery::end_balancing() {
   BMW_12F.data.u8[3] = BMW_12F_BYTE3_ACTIVE;  // Restore active state
   cmdState = SOC;
   battery_info_available = false;
-#ifndef SMALL_FLASH_DEVICE
   sym_poll_due = true;  // read what the SME logged about the balancing it just did
   if (balancing_session == SESSION_RUNNING) {
     balancing_session = SESSION_ENDED;
     session_end_ms = millis();
   }
-#endif
   set_event(EVENT_BALANCING_END, 0, battery_index);
 }
 
@@ -1029,12 +1020,10 @@ void BmwI3Battery::update_values() {  //This function maps all the values fetche
 
     datalayer_battery->status.max_charge_power_W = 0;
   }
-#ifndef SMALL_FLASH_DEVICE
   if (soc_calibration_running()) {  // no current while the contactors open for the SOC calibration
     datalayer_battery->status.max_discharge_power_W = 0;
     datalayer_battery->status.max_charge_power_W = 0;
   }
-#endif                                                                          // SMALL_FLASH_DEVICE
   datalayer_battery->status.temperature_min_dC = battery_temperature_min * 10;  // Add a decimal
 
   datalayer_battery->status.temperature_max_dC = battery_temperature_max * 10;  // Add a decimal
@@ -1233,7 +1222,6 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_ID2 = rx_frame.data.u8[0];
       break;
     case 0x607:  //BMS - responses to message requests on 0x615
-#ifndef SMALL_FLASH_DEVICE
       if (cmdState == READ_DTC_WAIT) {
         if (collect_uds_answer(rx_frame)) {
           handle_dtc_answer();
@@ -1252,7 +1240,6 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
         }
         break;
       }
-#endif
       if ((cmdState == CELL_VOLTAGE_CELLNO || cmdState == CELL_VOLTAGE_CELLNO_LAST) && (rx_frame.data.u8[0] == 0xF4)) {
         if (rx_frame.DLC == 6) {
           transmit_can_frame(&BMW_6F4_CELL_CONTINUE);  // tell battery to send the cellvoltage
@@ -1289,14 +1276,12 @@ void BmwI3Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
               if (cellvoltage_temp_mV < 4500) {  // Prevents garbage data from being read on bootup
                 datalayer_battery->status.cell_max_voltage_mV = cellvoltage_temp_mV;
               }
-#ifndef SMALL_FLASH_DEVICE
               const uint16_t answer_min = (message_data[0] << 8 | message_data[1]);
               const uint16_t answer_max = (message_data[2] << 8 | message_data[3]);
               if (balancing_session == SESSION_ENDED && session_start_delta_mV >= 0 && session_end_delta_mV < 0 &&
                   answer_min > 0 && answer_max >= answer_min && answer_max < 4500) {
                 session_end_delta_mV = answer_max - answer_min;  // first fresh min/max after Stop Balancing
               }
-#endif
             }
             break;
           case SOH:
@@ -1338,11 +1323,7 @@ const char* BmwI3Battery::get_contactor_watchdog_string() {
 // the close command. This power-cycle resets the battery's precharge error latch.
 void BmwI3Battery::monitor_contactor_engagement(unsigned long currentMillis) {
   // Contactors are intentionally open during balancing and SOC calibration - disarm the watchdog.
-  bool intentionally_open = UserRequestBalancing != NONE;
-#ifndef SMALL_FLASH_DEVICE
-  intentionally_open = intentionally_open || soc_cal_holds_contactors_open();
-#endif
-  if (intentionally_open) {
+  if (UserRequestBalancing != NONE || soc_cal_holds_contactors_open()) {
     cw_state = CW_MONITOR;
     cw_close_request_start = 0;
     cw_recovery_attempts = 0;
@@ -1508,10 +1489,8 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         BMW_10B.data.u8[1] = 0x00;  // Open contactors - balancing shutdown sequence
       } else if (contactor_recovery_force_open) {
         BMW_10B.data.u8[1] = 0x00;  // Open contactors - watchdog recovery pulse (precharge reset)
-#ifndef SMALL_FLASH_DEVICE
       } else if (soc_cal_holds_contactors_open()) {
         BMW_10B.data.u8[1] = 0x00;  // Open contactors - SOC calibration
-#endif
       } else if (datalayer.system.status.system_status == FAULT) {
         BMW_10B.data.u8[1] = 0x00;  // Keep contactors open - fault condition
       } else if (startup_counter_contactor < 160) {
@@ -1676,7 +1655,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         cmdState = CLEAR_DTC;
         UserRequestDTCreset = false;
       }
-#ifndef SMALL_FLASH_DEVICE
       if (dtc_reread_due && currentMillis - dtc_erase_ms >= DTC_REREAD_DELAY_MS) {
         dtc_reread_due = false;
         UserRequestDTCread = true;  // show what is left after the erase
@@ -1703,7 +1681,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
         start_uds_request(soc_cal_step == CAL_WRITE ? &BMW_6F1_SOC_RECAL : &BMW_6F1_SOC_RAW);
         cmdState = SOC_CAL;
       }
-#endif
 
       next_data = 0;
       switch (cmdState) {
@@ -1741,7 +1718,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
           }
           break;
         case CELL_VOLTAGE_CELLNO_LAST:
-#ifndef SMALL_FLASH_DEVICE
           if (crash_check_due) {
             crash_check_due = false;
             dtc_for_table = false;
@@ -1757,12 +1733,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
             cmdState = SYM_INFO;
             break;
           }
-#endif
           transmit_can_frame(&BMW_6F1_SOC);
           cmdState = SOC;
           break;
         case READ_DTC_WAIT:
-#ifndef SMALL_FLASH_DEVICE
           if (uds_answer_pending(currentMillis)) {
             break;  // the SME is still working on it
           }
@@ -1770,12 +1744,10 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
             datalayer_battery->dtc.dtc_last_read_millis = currentMillis;
             datalayer_battery->dtc.dtc_read_failed = true;
           }
-#endif
           transmit_can_frame(&BMW_6F1_SOC);
           cmdState = SOC;
           break;
         case SYM_INFO:  // one balancing history read per 640 ms slot, then back to normal polling
-#ifndef SMALL_FLASH_DEVICE
           if (uds_answer_pending(currentMillis)) {
             break;  // the SME is still working on the last one
           }
@@ -1789,26 +1761,19 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
               sym_poll_due = true;  // no answer this round, try again
             }
           }
-#endif
           transmit_can_frame(&BMW_6F1_SOC);
           cmdState = SOC;
           break;
         case READ_DTC:
-#ifndef SMALL_FLASH_DEVICE
           dtc_for_table = true;
           dtc_answer_done = false;
           start_uds_request(&BMW_6F1_READ_DTC);
           cmdState = READ_DTC_WAIT;
-#else
-          cmdState = SOC;
-#endif
           break;
         case CLEAR_DTC:
           transmit_can_frame(&BMW_6F1_CLEAR_DTC);
-#ifndef SMALL_FLASH_DEVICE
           dtc_erase_ms = currentMillis ? currentMillis : 1;
           dtc_reread_due = true;
-#endif
           cmdState = SOC;  //jump back to normal polling
           break;
         case SOC_CAL:  // this slot is the SOC calibration request's

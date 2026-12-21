@@ -54,7 +54,6 @@ class BmwI3Battery : public CanBattery {
 
   bool supports_reset_DTC() { return true; }
   void reset_DTC() { UserRequestDTCreset = true; }
-#ifndef SMALL_FLASH_DEVICE
   bool supports_read_DTC() { return true; }
   void read_DTC() { UserRequestDTCread = true; }
   DATALAYER_BATTERY_DTC_TYPE& dtc_data() { return datalayer_battery->dtc; }
@@ -75,7 +74,6 @@ class BmwI3Battery : public CanBattery {
   bool soc_calibration_running() { return soc_cal_step != CAL_IDLE && soc_cal_step < CAL_DONE; }
   // Progress or outcome of the last SOC calibration, empty when there was none since startup
   String soc_calibration_text();
-#endif  // SMALL_FLASH_DEVICE
 
   // SOC% raw battery value. Might not always reach 100%
   uint16_t SOC_raw() { return (battery_HVBatt_SOC * 10); }
@@ -123,6 +121,7 @@ class BmwI3Battery : public CanBattery {
   uint32_t pack_resistance_mOhm() { return pack_resistance_uV_per_dA / 100; }
   // Voltage-based SOC estimate in pptt (0-10000)
   uint16_t SOC_havrla() { return soc_havrla_pptt; }
+#endif  // SMALL_FLASH_DEVICE
 
   // Balancing history the SME keeps while the pack sleeps, read over UDS 0x22 after it wakes.
   // The response layouts are not documented; they were worked out from reads before and after a balancing.
@@ -145,7 +144,6 @@ class BmwI3Battery : public CanBattery {
 
   // Outcome of the last Start/Stop Balancing session, empty when there was none since startup
   String balancing_session_text();
-#endif  // SMALL_FLASH_DEVICE
 
   // Contactor-engagement watchdog state for the web UI
   const char* get_contactor_watchdog_string();
@@ -158,7 +156,6 @@ class BmwI3Battery : public CanBattery {
 
  private:
   bool UserRequestDTCreset = false;
-#ifndef SMALL_FLASH_DEVICE
   bool UserRequestDTCread = false;
   bool dtc_answer_done = false;
   bool dtc_for_table = false;   // the running DTC read is the user's, not the crash flag check
@@ -260,7 +257,6 @@ class BmwI3Battery : public CanBattery {
   void run_soc_calibration(unsigned long currentMillis);
   void handle_soc_cal_answer();
 
-#endif  // SMALL_FLASH_DEVICE
   enum BalancingState { NONE, REQUESTED, STARTING, EXECUTING };
   BalancingState UserRequestBalancing = NONE;
   unsigned long UserRequestBalancingMillis = 0;

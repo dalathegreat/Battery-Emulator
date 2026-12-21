@@ -28,13 +28,11 @@ static const char* balancingText[16] = {"Not requested",
 
 String BmwI3HtmlRenderer::get_status_html() {
   String content;
-#ifndef SMALL_FLASH_DEVICE
   if (batt.crash_flag_active()) {
     content +=
         "<h4 style='color:#ff5252;'>SME crash flag active (DTC 21F0A3): the high voltage battery stays disabled "
         "until the flag is cleared</h4>";
   }
-#endif
 
   content += "<h4>SOC raw: " + String(batt.SOC_raw()) + "</h4>";
   content += "<h4>SOC dash: " + String(batt.SOC_dash()) + "</h4>";
@@ -119,10 +117,6 @@ String BmwI3HtmlRenderer::get_status_html() {
                                       "Invalid Signal"};
   content +=
       "<h4>Cold shutoff valve: " + String(safeArrayAccess(valveText, 16, batt.ST_cold_shutoff_valve())) + "</h4>";
-#ifdef SMALL_FLASH_DEVICE  // the other builds show it in the Balancing panel
-  content +=
-      "<h4>Balancing status: " + String(safeArrayAccess(balancingText, 16, batt.ST_balancing_status())) + "</h4>";
-#endif
   content += "<h4>Charge abort request: " + String(batt.get_abort_charging_string()) + "</h4>";
 #ifndef SMALL_FLASH_DEVICE
   content += "<h4>Internal resistance: " + String(batt.pack_resistance_mOhm()) + " m\u03a9</h4>";
@@ -132,7 +126,6 @@ String BmwI3HtmlRenderer::get_status_html() {
   return content;
 }
 
-#ifndef SMALL_FLASH_DEVICE
 // BMW codes are shown as raw 6-digit hex and matched against bmw_i3_dtc.json by their decimal code
 String BmwI3HtmlRenderer::get_dtc_html() {
   if (batt.dtc_reread_pending()) {  // the page reloads until the DTC read after Erase DTC is done
@@ -143,9 +136,7 @@ String BmwI3HtmlRenderer::get_dtc_html() {
   }
   return render_dtc_section_html(batt.dtc_data(), "bmw_i3_dtc.json", false);
 }
-#endif  // SMALL_FLASH_DEVICE
 
-#ifndef SMALL_FLASH_DEVICE
 static uint32_t be32(const uint8_t* d) {
   return ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) | ((uint32_t)d[2] << 8) | d[3];
 }
@@ -247,4 +238,3 @@ String BmwI3HtmlRenderer::get_command_prefix_html(const char* identifier) {
   }
   return content;
 }
-#endif  // SMALL_FLASH_DEVICE
