@@ -1490,7 +1490,7 @@ static String oled_views_css() {
     <label for='DISPCELLBAR' style='padding-left:1.5em;'>Include OLED cell bars view: </label>
     <input type='checkbox' name='DISPCELLBAR' id='DISPCELLBAR' value='on' %DISPCELLBAR% />
     </div>
-    <div class='if-oled oled-help' style="grid-column:1/-1;font-size:0.85em;padding-left:1.5em;">The top two rows always show SOC, power and a rotating line. Under them, the Status view shows events, IP and Wi-Fi. Status is always shown. Check Health and/or Cell bars to also show those views, each for one full round of the top rows. With neither checked, only Status is shown.</div>
+    <div class='if-oled oled-help' style="grid-column:1/-1;font-size:0.85em;padding-left:1.5em;">The top two rows always show SOC, power and a rotating line (3 s per step). Under them, Status shows events, IP and Wi-Fi. When checked, Cell bars shows for 5 s with cell voltages and Health shows for 5 s with pack temperatures (for each pack).</div>
   )rawliteral"
 #else
 #define OLED_VIEWS_SETTING ""

@@ -627,15 +627,15 @@ void update_display() {
     return;
   }
 
-  // Every page has the same top two rows, and under them Status, or Status in turn with the pages
-  // checked in Settings, each for one full round of the top rows. The whole screen
+  // Every page has the same top two rows, and under them Status, except that a checked Cell bars
+  // or Health view shows with that pack's cell range or temperature line. The whole screen
   // shows the pack on the top row. A millis difference picks the page, so a change does not wait
   // out the previous page's period and does not block the task.
   auto currentMillis = millis();
   const bool health = user_selected_display_health;
   const bool cell_bars = user_selected_display_cell_bars;
 
-  // A new setting starts from the first line of the first pack, so each line gets its full 3 s,
+  // A new setting starts from the first line of the first pack, so each line gets its full time,
   // and a new line is drawn when its time comes rather than on the next tick.
   static bool health_painted = false;
   static bool cell_bars_painted = false;
@@ -646,9 +646,9 @@ void update_display() {
     origin_ms = currentMillis;
   }
   const uint32_t elapsed_ms = (uint32_t)(currentMillis - origin_ms);
-  const uint32_t round_ms = status_dwell_ms((uint32_t)num_batteries);
-  const DisplayMode lower = display_cycle_page(elapsed_ms, round_ms, health, cell_bars);
-  const uint32_t slot_index = elapsed_ms / STATUS_PAGE_MS;
+  const StatusSlot slot = status_page_slot(elapsed_ms, (uint32_t)num_batteries, health, cell_bars);
+  const DisplayMode lower = slot.lower;
+  const uint32_t slot_index = slot.index;
 
   static DisplayMode lower_painted = DisplayMode::Status;
   static uint32_t slot_painted = 0;
@@ -673,8 +673,7 @@ void update_display() {
   have_painted = true;
 
   update_pack_live();
-  const StatusSlot slot = status_page_slot(elapsed_ms, (uint32_t)num_batteries);
-  print_battery_status(0, oled_pack(slot.battery).status, slot.battery + 1, top_line_page(slot.page, lower));
+  print_battery_status(0, oled_pack(slot.battery).status, slot.battery + 1, slot.page);
 
   if (lower == DisplayMode::Health) {
     print_battery_health(slot.battery);

@@ -8,62 +8,67 @@
 // OLED pages. Every page keeps the same top two rows: the tall SOC and the rotating Status lines.
 // Under them, Status shows events, IP and Wi-Fi, Health the pack's health and Cell bars its cells.
 // Settings picks which pages join the rotation with two checkboxes, NVM bools DISPHEALTH and
-// DISPCELLBAR. Status is always shown; with neither checked it is the only page.
+// DISPCELLBAR. The lower view follows the top line: with Cell bars checked, a pack's cell range
+// line shows that pack's Cell bars for 5 s, and with Health checked, a pack's temperature line
+// shows that pack's Health for 5 s. Every other line shows Status for 3 s.
 enum class DisplayMode : uint8_t { Status = 0, Health = 1, CellBars = 2 };
 
-// Lines of the top two rows. Each battery gets its three in a row, 3 s apiece, then one limits
-// line for the whole system closes the round. The whole screen shows the pack on the top row, so
-// a pack's lines stay together: with two packs the order is V/kWh 1, cells 1, temps 1, V/kWh 2,
-// cells 2, temps 2, limits (shown with pack 2).
+// Lines of the top two rows. Each battery gets its three in a row, then one limits line for the
+// whole system closes the round. The whole screen shows the pack on the top row, so a pack's
+// lines stay together: with two packs the order is V/kWh 1, cells 1, temps 1, V/kWh 2, cells 2,
+// temps 2, limits (shown with pack 2).
 enum class StatusPage : uint8_t { VoltageEnergy = 0, CellRange = 1, Temperature = 2, Limits = 3 };
 static constexpr uint32_t STATUS_PAGES_PER_BATTERY = 3;
 static constexpr uint32_t STATUS_PAGE_MS = 3000;
+static constexpr uint32_t STATUS_VIEW_PAGE_MS = 5000;
 
 struct StatusSlot {
   StatusPage page;
-  uint8_t battery;  // 0 is pack 1. The limits line shows the last pack, so it stays on screen.
+  uint8_t battery;    // 0 is pack 1. The limits line shows the last pack, so it stays on screen.
+  DisplayMode lower;  // View under the top two rows while this line is shown
+  uint32_t index;     // Line number in the round, 0 for the first line of pack 1
+  uint32_t dwell_ms;  // How long this line stays up
 };
 
-inline uint32_t status_slot_count(uint32_t batteries) {
-  return STATUS_PAGES_PER_BATTERY * (batteries < 1 ? 1 : batteries) + 1;
+// Packs the OLED rotates through: at least one, and at most three.
+inline uint32_t status_pack_count(uint32_t batteries) {
+  const uint32_t packs = batteries < 1 ? 1 : batteries;
+  return packs > 3 ? 3 : packs;  // only three packs are supported, and the per-pack holds have three entries
 }
 
-// One full round of Status pages: 12 s for one battery, 21 s for two, 30 s for three.
-inline uint32_t status_dwell_ms(uint32_t batteries) {
-  return status_slot_count(batteries) * STATUS_PAGE_MS;
+// One full round of lines, from the Health and Cell bars checkboxes. With neither checked every
+// line is 3 s: 12 s for one pack, 21 s for two, 30 s for three. With both checked each pack adds
+// 13 s: 16 s, 29 s and 42 s.
+inline uint32_t status_round_ms(uint32_t batteries, bool health, bool cell_bars) {
+  const uint32_t per_pack = STATUS_PAGE_MS + (cell_bars ? STATUS_VIEW_PAGE_MS : STATUS_PAGE_MS) +
+                            (health ? STATUS_VIEW_PAGE_MS : STATUS_PAGE_MS);
+  return status_pack_count(batteries) * per_pack + STATUS_PAGE_MS;
 }
 
-// Page for a Status screen that has been up for elapsed_ms.
-inline StatusSlot status_page_slot(uint32_t elapsed_ms, uint32_t batteries) {
-  uint32_t packs = batteries < 1 ? 1 : batteries;
-  if (packs > 3) {
-    packs = 3;  // only three packs are supported, and the per-pack holds have three entries
+// Line and lower view for a screen that has been up for elapsed_ms.
+inline StatusSlot status_page_slot(uint32_t elapsed_ms, uint32_t batteries, bool health, bool cell_bars) {
+  const uint32_t packs = status_pack_count(batteries);
+  uint32_t t = elapsed_ms % status_round_ms(packs, health, cell_bars);
+  uint32_t index = 0;
+  for (uint32_t pack = 0; pack < packs; pack++) {
+    for (uint32_t i = 0; i < STATUS_PAGES_PER_BATTERY; i++, index++) {
+      const StatusPage page = static_cast<StatusPage>(i);
+      DisplayMode lower = DisplayMode::Status;
+      uint32_t dwell = STATUS_PAGE_MS;
+      if (page == StatusPage::CellRange && cell_bars) {
+        lower = DisplayMode::CellBars;
+        dwell = STATUS_VIEW_PAGE_MS;
+      } else if (page == StatusPage::Temperature && health) {
+        lower = DisplayMode::Health;
+        dwell = STATUS_VIEW_PAGE_MS;
+      }
+      if (t < dwell) {
+        return {page, static_cast<uint8_t>(pack), lower, index, dwell};
+      }
+      t -= dwell;
+    }
   }
-  const uint32_t count = status_slot_count(packs);
-  const uint32_t slot = (elapsed_ms / STATUS_PAGE_MS) % count;
-  if (slot == count - 1) {
-    return {StatusPage::Limits, static_cast<uint8_t>(packs - 1)};
-  }
-  return {static_cast<StatusPage>(slot % STATUS_PAGES_PER_BATTERY),
-          static_cast<uint8_t>(slot / STATUS_PAGES_PER_BATTERY)};
-}
-
-// Lower page for a rotation that has been going for elapsed_ms, from the Health and Cell bars
-// checkboxes. Each page stays for one full round of the top rows (round_ms), so it shows every
-// pack. The order is Status, then Health if checked, then Cell bars if checked, then Status again.
-inline DisplayMode display_cycle_page(uint32_t elapsed_ms, uint32_t round_ms, bool health, bool cell_bars) {
-  const uint32_t pages = 1u + (health ? 1u : 0u) + (cell_bars ? 1u : 0u);
-  const uint32_t index = (elapsed_ms / round_ms) % pages;
-  if (index == 0) {
-    return DisplayMode::Status;
-  }
-  return health && index == 1 ? DisplayMode::Health : DisplayMode::CellBars;
-}
-
-// Second top row while lower is shown. The Cell bars page has no header of its own, so the
-// cell range stays there to say what the bars span.
-inline StatusPage top_line_page(StatusPage slot_page, DisplayMode lower) {
-  return lower == DisplayMode::CellBars ? StatusPage::CellRange : slot_page;
+  return {StatusPage::Limits, static_cast<uint8_t>(packs - 1), DisplayMode::Status, index, STATUS_PAGE_MS};
 }
 
 // Loaded from DISPHEALTH and DISPCELLBAR in init_stored_settings(). Default off.

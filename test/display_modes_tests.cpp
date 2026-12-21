@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstring>
+#include <vector>
 
 #include "../Software/src/devboard/display/display_modes.h"
 
@@ -16,110 +17,198 @@ void expect_row(const char* row, const char* text) {
 
 }  // namespace
 
-TEST(DisplayCycleTests, NeitherCheckedShowsOnlyStatus) {
-  const uint32_t round_ms = status_dwell_ms(1);
-  ASSERT_EQ(round_ms, 12000u);
-  for (uint32_t t = 0; t <= 10 * round_ms; t += round_ms / 2) {
-    EXPECT_EQ(display_cycle_page(t, round_ms, false, false), DisplayMode::Status) << t;
+namespace {
+
+struct Line {
+  StatusPage page;
+  uint8_t battery;
+  DisplayMode lower;
+  uint32_t dwell_ms;
+};
+
+// Walks one round from its start and returns each line with the time it stayed up.
+std::vector<Line> walk_round(uint32_t packs, bool health, bool cell_bars) {
+  std::vector<Line> lines;
+  const uint32_t round_ms = status_round_ms(packs, health, cell_bars);
+  for (uint32_t t = 0; t < round_ms;) {
+    const StatusSlot slot = status_page_slot(t, packs, health, cell_bars);
+    uint32_t end = t + 1;
+    while (end < round_ms && status_page_slot(end, packs, health, cell_bars).index == slot.index) {
+      end++;
+    }
+    // The line is the same from its first to its last millisecond.
+    const StatusSlot last = status_page_slot(end - 1, packs, health, cell_bars);
+    EXPECT_EQ(last.page, slot.page);
+    EXPECT_EQ(last.battery, slot.battery);
+    EXPECT_EQ(last.lower, slot.lower);
+    EXPECT_EQ(slot.index, lines.size());
+    EXPECT_EQ(end - t, slot.dwell_ms);
+    lines.push_back({slot.page, slot.battery, slot.lower, end - t});
+    t = end;
+  }
+  return lines;
+}
+
+void expect_line(const Line& line, StatusPage page, uint8_t battery, DisplayMode lower, uint32_t dwell_ms) {
+  EXPECT_EQ(line.page, page);
+  EXPECT_EQ(line.battery, battery);
+  EXPECT_EQ(line.lower, lower);
+  EXPECT_EQ(line.dwell_ms, dwell_ms);
+}
+
+}  // namespace
+
+TEST(DisplaySyncTests, NeitherCheckedKeepsStatusOnEveryLine) {
+  for (uint32_t packs = 1; packs <= 3; packs++) {
+    const std::vector<Line> lines = walk_round(packs, false, false);
+    ASSERT_EQ(lines.size(), 3 * packs + 1) << packs;
+    for (const Line& line : lines) {
+      EXPECT_EQ(line.lower, DisplayMode::Status);
+      EXPECT_EQ(line.dwell_ms, 3000u);
+    }
+    EXPECT_EQ(status_round_ms(packs, false, false), 3000u * (3 * packs + 1));
+  }
+  EXPECT_EQ(status_round_ms(1, false, false), 12000u);
+  EXPECT_EQ(status_round_ms(2, false, false), 21000u);
+  EXPECT_EQ(status_round_ms(3, false, false), 30000u);
+}
+
+TEST(DisplaySyncTests, HealthShowsForFiveSecondsWithEachPackTemperatureLine) {
+  const std::vector<Line> lines = walk_round(2, true, false);
+  ASSERT_EQ(lines.size(), 7u);
+  expect_line(lines[0], StatusPage::VoltageEnergy, 0, DisplayMode::Status, 3000);
+  expect_line(lines[1], StatusPage::CellRange, 0, DisplayMode::Status, 3000);
+  expect_line(lines[2], StatusPage::Temperature, 0, DisplayMode::Health, 5000);
+  expect_line(lines[3], StatusPage::VoltageEnergy, 1, DisplayMode::Status, 3000);
+  expect_line(lines[4], StatusPage::CellRange, 1, DisplayMode::Status, 3000);
+  expect_line(lines[5], StatusPage::Temperature, 1, DisplayMode::Health, 5000);
+  expect_line(lines[6], StatusPage::Limits, 1, DisplayMode::Status, 3000);
+  EXPECT_EQ(status_round_ms(1, true, false), 14000u);
+  EXPECT_EQ(status_round_ms(2, true, false), 25000u);
+  EXPECT_EQ(status_round_ms(3, true, false), 36000u);
+}
+
+TEST(DisplaySyncTests, CellBarsShowForFiveSecondsWithEachPackCellRangeLine) {
+  const std::vector<Line> lines = walk_round(2, false, true);
+  ASSERT_EQ(lines.size(), 7u);
+  expect_line(lines[0], StatusPage::VoltageEnergy, 0, DisplayMode::Status, 3000);
+  expect_line(lines[1], StatusPage::CellRange, 0, DisplayMode::CellBars, 5000);
+  expect_line(lines[2], StatusPage::Temperature, 0, DisplayMode::Status, 3000);
+  expect_line(lines[3], StatusPage::VoltageEnergy, 1, DisplayMode::Status, 3000);
+  expect_line(lines[4], StatusPage::CellRange, 1, DisplayMode::CellBars, 5000);
+  expect_line(lines[5], StatusPage::Temperature, 1, DisplayMode::Status, 3000);
+  expect_line(lines[6], StatusPage::Limits, 1, DisplayMode::Status, 3000);
+  EXPECT_EQ(status_round_ms(1, false, true), 14000u);
+  EXPECT_EQ(status_round_ms(2, false, true), 25000u);
+  EXPECT_EQ(status_round_ms(3, false, true), 36000u);
+}
+
+TEST(DisplaySyncTests, BothCheckedShowCellBarsThenHealthForEachPack) {
+  const std::vector<Line> lines = walk_round(1, true, true);
+  ASSERT_EQ(lines.size(), 4u);
+  expect_line(lines[0], StatusPage::VoltageEnergy, 0, DisplayMode::Status, 3000);
+  expect_line(lines[1], StatusPage::CellRange, 0, DisplayMode::CellBars, 5000);
+  expect_line(lines[2], StatusPage::Temperature, 0, DisplayMode::Health, 5000);
+  expect_line(lines[3], StatusPage::Limits, 0, DisplayMode::Status, 3000);
+
+  // Boundaries for one pack: 0-3 Status, 3-8 Cell bars, 8-13 Health, 13-16 Status.
+  EXPECT_EQ(status_page_slot(2999, 1, true, true).lower, DisplayMode::Status);
+  EXPECT_EQ(status_page_slot(3000, 1, true, true).lower, DisplayMode::CellBars);
+  EXPECT_EQ(status_page_slot(7999, 1, true, true).lower, DisplayMode::CellBars);
+  EXPECT_EQ(status_page_slot(8000, 1, true, true).lower, DisplayMode::Health);
+  EXPECT_EQ(status_page_slot(12999, 1, true, true).lower, DisplayMode::Health);
+  EXPECT_EQ(status_page_slot(13000, 1, true, true).lower, DisplayMode::Status);
+  EXPECT_EQ(status_page_slot(15999, 1, true, true).page, StatusPage::Limits);
+  // The next round starts again on the first line of pack 1.
+  EXPECT_EQ(status_page_slot(16000, 1, true, true).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(16000, 1, true, true).index, 0u);
+
+  EXPECT_EQ(status_round_ms(1, true, true), 16000u);
+  EXPECT_EQ(status_round_ms(2, true, true), 29000u);
+  EXPECT_EQ(status_round_ms(3, true, true), 42000u);
+}
+
+TEST(DisplaySyncTests, LowerViewShowsThePackOnTheTopRow) {
+  for (bool health : {false, true}) {
+    for (bool cell_bars : {false, true}) {
+      const std::vector<Line> lines = walk_round(3, health, cell_bars);
+      ASSERT_EQ(lines.size(), 10u);
+      for (size_t i = 0; i < lines.size(); i++) {
+        const Line& line = lines[i];
+        if (line.lower == DisplayMode::CellBars) {
+          EXPECT_TRUE(cell_bars);
+          EXPECT_EQ(line.page, StatusPage::CellRange) << i;
+          EXPECT_EQ(line.battery, i / 3) << i;
+        } else if (line.lower == DisplayMode::Health) {
+          EXPECT_TRUE(health);
+          EXPECT_EQ(line.page, StatusPage::Temperature) << i;
+          EXPECT_EQ(line.battery, i / 3) << i;
+        }
+        if (line.page == StatusPage::Limits) {
+          EXPECT_EQ(line.lower, DisplayMode::Status);
+          EXPECT_EQ(line.battery, 2);
+        }
+      }
+      uint32_t cell_bar_lines = 0;
+      uint32_t health_lines = 0;
+      for (const Line& line : lines) {
+        cell_bar_lines += line.lower == DisplayMode::CellBars ? 1 : 0;
+        health_lines += line.lower == DisplayMode::Health ? 1 : 0;
+      }
+      EXPECT_EQ(cell_bar_lines, cell_bars ? 3u : 0u);
+      EXPECT_EQ(health_lines, health ? 3u : 0u);
+      // Pack order on the top row: 1, 1, 1, 2, 2, 2, 3, 3, 3, limits with 3.
+      const uint8_t expected_battery[] = {0, 0, 0, 1, 1, 1, 2, 2, 2, 2};
+      for (size_t i = 0; i < lines.size(); i++) {
+        EXPECT_EQ(lines[i].battery, expected_battery[i]) << i;
+      }
+    }
   }
 }
 
-TEST(DisplayCycleTests, HealthOnlyAlternatesStatusAndHealth) {
-  const uint32_t round_ms = status_dwell_ms(1);
-  EXPECT_EQ(display_cycle_page(0, round_ms, true, false), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, true, false), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms, round_ms, true, false), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, true, false), DisplayMode::Health);
-  // Wraps back to Status, then Health again.
-  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, true, false), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, true, false), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, true, false), DisplayMode::Status);
-}
-
-TEST(DisplayCycleTests, CellBarsOnlyAlternatesStatusAndCellBars) {
-  const uint32_t round_ms = status_dwell_ms(1);
-  EXPECT_EQ(display_cycle_page(0, round_ms, false, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, false, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms, round_ms, false, true), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, false, true), DisplayMode::CellBars);
-  // Wraps back to Status, then Cell bars again.
-  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, false, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, false, true), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, false, true), DisplayMode::Status);
-}
-
-TEST(DisplayCycleTests, BothCheckedRotateStatusHealthCellBars) {
-  const uint32_t round_ms = status_dwell_ms(1);
-  EXPECT_EQ(display_cycle_page(0, round_ms, true, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms - 1, round_ms, true, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(round_ms, round_ms, true, true), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * round_ms - 1, round_ms, true, true), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * round_ms, round_ms, true, true), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(3 * round_ms - 1, round_ms, true, true), DisplayMode::CellBars);
-  // Wraps back to Status, then Health again.
-  EXPECT_EQ(display_cycle_page(3 * round_ms, round_ms, true, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(4 * round_ms, round_ms, true, true), DisplayMode::Health);
-}
-
-TEST(DisplayCycleTests, RoundGrowsWithThePackCount) {
-  EXPECT_EQ(status_dwell_ms(0), 12000u);
-  EXPECT_EQ(status_dwell_ms(1), 12000u);
-  EXPECT_EQ(status_dwell_ms(2), 21000u);
-  EXPECT_EQ(status_dwell_ms(3), 30000u);
-
-  const uint32_t two = status_dwell_ms(2);
-  EXPECT_EQ(display_cycle_page(two - 1, two, true, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(two, two, true, true), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(2 * two, two, true, true), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(two, two, true, false), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(two, two, false, true), DisplayMode::CellBars);
-  // Each page starts on the first line of pack 1.
-  EXPECT_EQ(status_page_slot(two, 2).page, StatusPage::VoltageEnergy);
-  EXPECT_EQ(status_page_slot(two, 2).battery, 0);
-  EXPECT_EQ(status_page_slot(2 * two, 2).page, StatusPage::VoltageEnergy);
-  EXPECT_EQ(status_page_slot(2 * two, 2).battery, 0);
-
-  const uint32_t three = status_dwell_ms(3);
-  EXPECT_EQ(display_cycle_page(three - 1, three, false, true), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(three, three, false, true), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(2 * three, three, false, true), DisplayMode::Status);
-}
-
-TEST(DisplayCycleTests, CellBarsHoldTheCellRangeOnTop) {
-  const StatusPage pages[] = {StatusPage::VoltageEnergy, StatusPage::CellRange, StatusPage::Temperature,
-                              StatusPage::Limits};
-  for (StatusPage page : pages) {
-    EXPECT_EQ(top_line_page(page, DisplayMode::CellBars), StatusPage::CellRange);
-    EXPECT_EQ(top_line_page(page, DisplayMode::Status), page);
-    EXPECT_EQ(top_line_page(page, DisplayMode::Health), page);
+TEST(DisplaySyncTests, RoundsRepeatAndSurviveTheMillisWrap) {
+  const uint32_t round_ms = status_round_ms(3, true, true);
+  for (uint32_t t = 0; t < round_ms; t += 250) {
+    const StatusSlot a = status_page_slot(t, 3, true, true);
+    const StatusSlot b = status_page_slot(t + 5 * round_ms, 3, true, true);
+    EXPECT_EQ(a.index, b.index) << t;
+    EXPECT_EQ(a.lower, b.lower) << t;
   }
+  // elapsed_ms is an unsigned millis difference, so it stays right across the 32-bit wrap.
+  const uint32_t origin = 0xFFFFF000u;
+  const uint32_t now = origin + 8000u;  // wrapped
+  EXPECT_EQ(status_page_slot((uint32_t)(now - origin), 1, true, true).lower, DisplayMode::Health);
 }
 
 TEST(StatusPageTests, MoreThanThreePacksAreShownAsThree) {
   // Four or more packs follow the three-pack round, so the pack index never goes past 2.
-  for (uint32_t i = 0; i < 20; i++) {
-    const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 4);
-    const StatusSlot three = status_page_slot(i * STATUS_PAGE_MS + 1500, 3);
+  EXPECT_EQ(status_round_ms(0, true, true), status_round_ms(1, true, true));
+  EXPECT_EQ(status_round_ms(4, true, true), status_round_ms(3, true, true));
+  for (uint32_t i = 0; i < 200; i++) {
+    const StatusSlot slot = status_page_slot(i * 250, 4, true, true);
+    const StatusSlot three = status_page_slot(i * 250, 3, true, true);
     EXPECT_LE(slot.battery, 2) << i;
     EXPECT_EQ(slot.battery, three.battery) << i;
     EXPECT_EQ(slot.page, three.page) << i;
+    EXPECT_EQ(status_page_slot(i * 250, 0, false, false).battery, status_page_slot(i * 250, 1, false, false).battery)
+        << i;
   }
-  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 4).page, StatusPage::Limits);
-  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4).page, StatusPage::VoltageEnergy);
-  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4).battery, 0);
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 4, false, false).page, StatusPage::Limits);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4, false, false).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 4, false, false).battery, 0);
 }
 
 TEST(StatusPageTests, OneBatteryShowsEachPageThenTheLimits) {
   const StatusPage expected[] = {StatusPage::VoltageEnergy, StatusPage::CellRange, StatusPage::Temperature,
                                  StatusPage::Limits};
   for (uint32_t i = 0; i < 4; i++) {
-    const StatusSlot first = status_page_slot(i * STATUS_PAGE_MS, 1);
-    const StatusSlot last = status_page_slot((i + 1) * STATUS_PAGE_MS - 1, 1);
+    const StatusSlot first = status_page_slot(i * STATUS_PAGE_MS, 1, false, false);
+    const StatusSlot last = status_page_slot((i + 1) * STATUS_PAGE_MS - 1, 1, false, false);
     EXPECT_EQ(first.page, expected[i]) << i;
     EXPECT_EQ(last.page, expected[i]) << i;
     EXPECT_EQ(first.battery, 0) << i;
   }
-  EXPECT_EQ(status_page_slot(4 * STATUS_PAGE_MS, 1).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(4 * STATUS_PAGE_MS, 1, false, false).page, StatusPage::VoltageEnergy);
 }
 
 TEST(StatusPageTests, EachPackKeepsItsLinesTogetherAndLimitsComeOnce) {
@@ -132,20 +221,20 @@ TEST(StatusPageTests, EachPackKeepsItsLinesTogetherAndLimitsComeOnce) {
       {StatusPage::Limits, 1},
   };
   for (uint32_t i = 0; i < 7; i++) {
-    const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 2);
+    const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 2, false, false);
     EXPECT_EQ(slot.page, expected[i].page) << i;
     EXPECT_EQ(slot.battery, expected[i].battery) << i;
   }
-  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2).page, StatusPage::VoltageEnergy);
-  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2).battery, 0);
+  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2, false, false).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2, false, false).battery, 0);
 
   // Three packs: limits is the tenth and last line of the round, shown with pack 3.
-  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).page, StatusPage::Temperature);
-  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).battery, 2);
-  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3).page, StatusPage::Limits);
-  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3).battery, 2);
-  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).page, StatusPage::VoltageEnergy);
-  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).battery, 0);
+  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3, false, false).page, StatusPage::Temperature);
+  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3, false, false).battery, 2);
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3, false, false).page, StatusPage::Limits);
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3, false, false).battery, 2);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3, false, false).page, StatusPage::VoltageEnergy);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3, false, false).battery, 0);
 }
 
 TEST(StatusFormatTests, PowerRowFormatting) {
