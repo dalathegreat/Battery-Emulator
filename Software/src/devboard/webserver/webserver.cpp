@@ -76,6 +76,7 @@ static MyTimer ota_progress_timer = MyTimer(1000);
 #include "events_html.h"
 #include "index_html.h"
 #include "settings_html.h"
+#include "spi_debug_html.h"
 
 MyTimer ota_timeout_timer = MyTimer(15000);
 bool ota_active = false;
@@ -648,6 +649,14 @@ void init_webserver() {
 
   // Route for going to event log web page
   def_route_with_auth("/events", server, HTTP_GET, [](AsyncWebServerRequest* request) { send_events_page(request); });
+
+  // SPI metrics. Each answers 404 while no SPI bus is in use.
+  def_route_with_auth("/spidebug", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_send_page(request); });
+  def_route_with_auth("/spidebugData", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_send_data(request); });
+  def_route_with_auth("/spidebugTiming", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_set_timing(request); });
 
   // Route for clearing all events
   def_route_with_auth("/clearevents", server, HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -2302,6 +2311,7 @@ static const char main_page_buttons_unconfigured[] =
     R"html(</div><style>#P0,#P1,#E0,#E1{display:none!important}</style><i id='P0'></i><i id='P1'></i><button onclick="location='/hardware'">Hardware configuration</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/update'">Perform OTA update</button> )html";
 #endif  // HW_UNIFIED_S3
 static const char main_page_log_button[] = "<button onclick=\"location='/log'\">Log</button> ";
+static const char main_page_spi_button[] = "<button onclick=\"location='/spidebug'\">SPI metrics</button> ";
 static const char main_page_more_buttons[] =
     "<button onclick='Events()'>Events</button> <button onclick='askReboot()'>Reboot Emulator</button> ";
 static const char main_page_logout_button[] = "<button onclick=\"location='/logout'\">Logout</button>";
@@ -2500,6 +2510,9 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
 #endif
       ) {
         add_part(page, main_page_log_button);
+      }
+      if (spi_debug_available()) {
+        add_part(page, main_page_spi_button);
       }
     }
     add_part(page, main_page_more_buttons);
