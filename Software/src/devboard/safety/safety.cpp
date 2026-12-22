@@ -21,6 +21,9 @@ static bool battery_empty_event_fired = false;
 #define LOWEST_ALLOWED_CELLVOLTAGE_RECOVERY_CHARGE_MV 2000  //If cells are below this, recovery charge not allowed
 #define HYSTERESIS_OFFSET_DV 20
 #define CELL_HYSTERESIS_MV 20  // Re-allow charge only once max cell drops this far below limit (avoids chatter at knee)
+// LFP only, overvoltage side only: re-allow charge once the highest cell is 60 mV below the ceiling
+// (3650 -> 3590 mV), so the charge stops for longer at the top. The undervoltage side keeps 20 mV.
+#define CELL_HYSTERESIS_LFP_OVERVOLTAGE_MV 60
 
 //battery pause status begin
 bool emulator_pause_request_ON = false;
@@ -150,10 +153,12 @@ static void check_cell_voltages(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   bool& discharge_blocked = undervoltage_discharge_blocked[number - 1];
 
   // Cell overvoltage, further charging not possible. Battery might be imbalanced.
+  const uint16_t overvoltage_hysteresis_mV =
+      (pack.info.chemistry == battery_chemistry_enum::LFP) ? CELL_HYSTERESIS_LFP_OVERVOLTAGE_MV : CELL_HYSTERESIS_MV;
   if (pack.status.cell_max_voltage_mV >= pack.info.max_cell_voltage_mV) {
     set_event(EVENT_CELL_OVER_VOLTAGE, 0, number);
     charge_blocked = true;  // Latch at the ceiling
-  } else if (pack.status.cell_max_voltage_mV < (pack.info.max_cell_voltage_mV - CELL_HYSTERESIS_MV)) {
+  } else if (pack.status.cell_max_voltage_mV < (pack.info.max_cell_voltage_mV - overvoltage_hysteresis_mV)) {
     charge_blocked = false;                        // Release only once well below the ceiling
     clear_event(EVENT_CELL_OVER_VOLTAGE, number);  // The warning follows the block
   }

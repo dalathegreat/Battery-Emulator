@@ -490,6 +490,59 @@ TEST_F(MultiBatterySafetyTest, CellOvervoltageClearsWithTheChargeBlock) {
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
 }
 
+/* LFP waits 60 mV below the ceiling before charging again (3650 -> 3590 mV with the LFP ceiling),
+   so the charge stops for longer at the top. Other chemistries keep the 20 mV above. */
+TEST_F(MultiBatterySafetyTest, LfpChargeBlockReleasesOnly60mVBelowTheCeiling) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  datalayer.battery.info.max_cell_voltage_mV = 3650;
+  datalayer.battery.info.min_cell_voltage_mV = 2800;
+  datalayer.battery.status.cell_min_voltage_mV = 3300;
+
+  datalayer.battery.status.cell_max_voltage_mV = 3650;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+
+  // Where the old 20 mV band would already release: still blocked
+  datalayer.battery.status.cell_max_voltage_mV = 3629;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+
+  // At 3590 mV: still blocked
+  datalayer.battery.status.cell_max_voltage_mV = 3590;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+
+  // Below 3590 mV: released, and the warning goes with it
+  datalayer.battery.status.cell_max_voltage_mV = 3589;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 5000u);
+}
+
+// The undervoltage side of an LFP pack keeps the 20 mV band
+TEST_F(MultiBatterySafetyTest, LfpDischargeBlockKeeps20mVHysteresis) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  datalayer.battery.info.max_cell_voltage_mV = 3650;
+  datalayer.battery.info.min_cell_voltage_mV = 2800;
+  datalayer.battery.status.cell_max_voltage_mV = 3300;
+
+  datalayer.battery.status.cell_min_voltage_mV = 2800;
+  run_cycle();
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+
+  datalayer.battery.status.cell_min_voltage_mV = 2820;
+  run_cycle();
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+
+  datalayer.battery.status.cell_min_voltage_mV = 2821;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 5000u);
+}
+
 TEST_F(MultiBatterySafetyTest, CellUndervoltageClearsWithTheDischargeBlock) {
   const uint16_t floor_mV = datalayer.battery.info.min_cell_voltage_mV;
 
