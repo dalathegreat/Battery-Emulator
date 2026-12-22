@@ -26,6 +26,12 @@ std::vector<BatteryCommand> battery_commands = {
 #endif  // SMALL_FLASH_DEVICE
     {"resetBMS", "BMS Reset", "Reset the BMS?", [](Battery* b) { return b && b->supports_reset_BMS(); },
      [](Battery* b) { b->reset_BMS(); }},
+    {"resetHVP", "HVP Reset",
+     "Reboot the HVP via UDS ECUReset? Requires the pack contactors to be OPEN first. Same reset the "
+     "software update performs after flashing.",
+     [](Battery* b) { return b && b->supports_reset_HVP(); }, [](Battery* b) { b->reset_HVP(); }},
+    {"resetPCS", "PCS Reset", "Reboot the PCS via UDS ECUReset? Requires the pack contactors to be OPEN.",
+     [](Battery* b) { return b && b->supports_reset_PCS(); }, [](Battery* b) { b->reset_PCS(); }},
     {"resetSOC", "SOC Reset", "Reset SOC?", [](Battery* b) { return b && b->supports_reset_SOC(); },
      [](Battery* b) { b->reset_SOC(); }},
     {"resetCrash", "Unlock crashed BMS",

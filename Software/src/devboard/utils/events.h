@@ -219,6 +219,13 @@
   XX(EVENT_CAN_BATTERY2_MISSING)             \
   XX(EVENT_CAN_BATTERY3_MISSING)             \
   XX(EVENT_VOLTAGE_DIFFERENCE_BAT2)          \
+  XX(EVENT_HVP_RESET_REQ_SUCCESS)            \
+  XX(EVENT_HVP_RESET_REQ_FAIL)               \
+  XX(EVENT_PCS_RESET_REQ_SUCCESS)            \
+  XX(EVENT_PCS_RESET_REQ_FAIL)               \
+  XX(EVENT_ISOLATION_CLEAR_REQ)              \
+  XX(EVENT_ISOLATION_CLEAR_SUCCESS)          \
+  XX(EVENT_ISOLATION_CLEAR_FAIL)             \
   XX(EVENT_VOLTAGE_DIFFERENCE_BAT3)          \
   XX(EVENT_SOH_DIFFERENCE)                   \
   XX(EVENT_SOH_LOW)                          \

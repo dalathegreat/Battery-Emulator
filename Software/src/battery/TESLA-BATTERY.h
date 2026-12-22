@@ -2,8 +2,8 @@
 #define TESLA_BATTERY_H
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
-#include "CanBattery.h"
 #include "TESLA-HTML.h"
+#include "UdsCanBattery.h"
 
 // Little-endian (Intel) signal from an 8 byte CAN payload: start bit and length as in a DBC "start|len@1+"
 inline uint32_t tesla_le_bits(const uint8_t* data, uint8_t start_bit, uint8_t length) {
@@ -28,7 +28,7 @@ extern uint16_t user_selected_tesla_GTW_mapRegion;
 extern uint16_t user_selected_tesla_GTW_chassisType;
 extern uint16_t user_selected_tesla_GTW_packEnergy;
 
-class TeslaBattery : public CanBattery {
+class TeslaBattery : public UdsCanBattery {
  public:
   bool mandatory_charge_taper() { return true; }
   // Use the default constructor to create the first or single battery.
@@ -40,7 +40,7 @@ class TeslaBattery : public CanBattery {
   }
   // Use this constructor for the second battery.
   TeslaBattery(DATALAYER_BATTERY_TYPE* datalayer_ptr, DATALAYER_INFO_TESLA* extended, CAN_Interface targetCan)
-      : CanBattery(targetCan), renderer(extended, datalayer_ptr) {
+      : UdsCanBattery(targetCan), renderer(extended, datalayer_ptr) {
     datalayer_battery = datalayer_ptr;
     allows_contactor_closing = nullptr;
     previous_max_percentage = datalayer.battery_settings.max_percentage;
@@ -61,11 +61,21 @@ class TeslaBattery : public CanBattery {
   bool supports_reset_SOC() { return true; }
   void reset_SOC() { user_requests_soc_reset = true; }
 
+  bool supports_reset_HVP() { return true; }
+  void reset_HVP() { user_requests_hvp_reset = true; }
+
+  bool supports_reset_PCS() { return true; }
+  void reset_PCS() { user_requests_pcs_reset = true; }
+
   bool supports_charged_energy() { return true; }
 
   bool supports_manual_balancing() { return true; }
 
-  BatteryHtmlRenderer& get_status_renderer() { return renderer; }
+  BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
+
+  // Faults are broadcast in the alert matrix, the generic UDS DTC read is not used
+  bool supports_read_DTC() override { return false; }
+  bool supports_reset_DTC() override { return false; }
 
   // Beginning of life energy (SOH estimate reference): 0x392 mux 1 (new fw) wins over 0x292 (legacy fw, reads 0 or 0.1
   // kWh on some firmware). The source is sticky: it depends only on the pack firmware, so once 0x392 mux 1 has given a
@@ -138,6 +148,63 @@ class TeslaBattery : public CanBattery {
 
  private:
   TeslaHtmlRenderer renderer;
+
+  // UDS sequence states. The first state of a sequence starts it, every other state handles the response
+  // to the request it is named after.
+  enum TeslaUdsState : uint16_t {
+    TESLA_UDS_ISO_CLEAR = 1,
+    TESLA_UDS_ISO_CLEAR_SEED,
+    TESLA_UDS_ISO_CLEAR_KEY,
+    TESLA_UDS_ISO_CLEAR_COUNTERS,
+    TESLA_UDS_ISO_CLEAR_INTERNAL,
+    TESLA_UDS_BMS_RESET,
+    TESLA_UDS_BMS_RESET_SESSION,
+    TESLA_UDS_BMS_RESET_ECU,
+    TESLA_UDS_SOC_RESET,
+    TESLA_UDS_SOC_RESET_SESSION,
+    TESLA_UDS_SOC_RESET_SEED,
+    TESLA_UDS_SOC_RESET_KEY,
+    TESLA_UDS_SOC_RESET_ROUTINE,
+    TESLA_UDS_PART_NUMBER,
+    TESLA_UDS_PART_NUMBER_SESSION,
+    TESLA_UDS_PART_NUMBER_READ,
+    TESLA_UDS_BLEED,
+    TESLA_UDS_BLEED_SESSION,
+    TESLA_UDS_BLEED_COUNT,
+    TESLA_UDS_BLEED_PAGE,
+  };
+  void on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8_t* data, uint16_t len) override;
+  void on_uds_sequence_timeout(uint16_t state) override { uds_sequence_failed(state); }
+  void uds_sequence_failed(uint16_t state);
+  bool send_security_key(uint16_t next_state, const uint8_t* seed_response, uint16_t len, uint8_t send_subfunction);
+  // Fire-and-forget ECUReset sent straight to the HVP (0x610) or PCS (0x628), off the BMS UDS channel
+  void send_ecu_reset(uint16_t req_id);
+  static constexpr uint16_t HVP_UDS_REQUEST = 0x610;
+  static constexpr uint16_t PCS_UDS_REQUEST = 0x628;
+  // "Clear Isolation Condition" routines: reset the isolation counters, then clear the
+  // internal isolation alert. 0x040A used before was for legacy S/X packs, not 3/Y.
+  static constexpr uint16_t RID_RESET_ISOLATION_COUNTERS = 0x0436;
+  static constexpr uint16_t RID_CLEAR_INTERNAL_ISOLATION_ALERT = 0x0444;
+
+  // Balancing - the BMS broadcasts balancing state on (0x372 mux 3) on 
+  // Lifetime brick bleed counter (0x3B2 mux 39, one second per second of balancing)
+  // While balancing, the lifetime bleed seconds of every brick is read every 30 s: a brick whose time moved is bleeding.
+  static constexpr uint8_t BALANCE_STATE_IDLE = 0;
+  static constexpr uint8_t BALANCE_STATE_BALANCING = 1;
+  static constexpr uint8_t BALANCE_STATE_VSH_TEST = 12;  // 2 s self test of the voltage sense harness, not balancing
+  static constexpr uint16_t TESLA_MAX_BRICKS = 112;
+  static constexpr uint32_t TESLA_BLEED_POLL_INTERVAL_MS = 30000;
+  static constexpr uint32_t TESLA_BLEED_MAX_STEP_S = 90;  // The counter is sent every 30 s, a larger step is not one
+  bool bleed_time_advancing = false;
+  uint32_t brick_bleed_time_s[TESLA_MAX_BRICKS] = {};
+  bool brick_bleed_baseline = false;   // brick_bleed_time_s holds a complete earlier read
+  uint8_t brick_bleed_counting = 0;    // Bleeding bricks found so far in the read in progress
+  uint16_t brick_bleed_requested = 0;  // First brick of the page
+  unsigned long brick_bleed_last_poll = 0;
+  void update_balancing();
+  void set_balancing_status(balancing_status_enum new_status);
+  bool request_bleed_page(uint16_t first_brick);
+  void clear_bleed_status();
 
   // OBSOLETE fallback: total capacity from the user selected GTW pack energy (50/74/62/100 kWh), set once in setup().
   // Used only when the pack reports no plausible capacity when new (0x392/0x292, legacy S/X packs report none).
@@ -571,21 +638,6 @@ class TeslaBattery : public CanBattery {
                                           .ID = 0x25D,
                                           .data = {0x37, 0x41, 0x01, 0x16, 0x08, 0x00, 0x00, 0x00}};
 
-  //0x602 BMS UDS diagnostic request: on demand
-  CAN_frame TESLA_602 = {.FD = false,
-                         .ext_ID = false,
-                         .DLC = 8,
-                         .ID = 0x602,
-                         .data = {0x02, 0x27, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00}};  // Define initial UDS request
-
-  //0x610 BMS Query UDS request: on demand
-  //Ref tesla-m3-pack-findings (fw 2019.20.4.2): CAN 0x610 = UDS_hvpRequest (HVP). On that firmware the BMS/HVBMS UDS request is 0x602 (UDS_bmsRequest) -> response 0x612. Verify addressing against target firmware.
-  static constexpr CAN_frame TESLA_610 = {
-      .FD = false,
-      .ext_ID = false,
-      .DLC = 8,
-      .ID = 0x610,
-      .data = {0x02, 0x10, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00}};  // Define initial UDS request
   //1CF needed for Digital HVIL option
   CAN_frame TESLA_1CF_digital_hvil = {.FD = false,
                                       .ext_ID = false,
@@ -596,16 +648,15 @@ class TeslaBattery : public CanBattery {
   uint8_t index_1CF = 0;
   uint8_t index_118 = 0;
   uint8_t contactor_counter = 0;
-  uint8_t stateMachineClearIsolationFault = 0xFF;
-  uint8_t stateMachineBMSReset = 0xFF;
-  uint8_t stateMachineSOCReset = 0xFF;
   // Per-pack, not datalayer.battery_settings: that struct is shared by every pack, so with two
   // or three Tesla packs a command meant for one pack could be picked up by whichever instance's
   // update_values() happens to run next, not necessarily the one the user selected.
   bool user_requests_isolation_clear = false;
   bool user_requests_bms_reset = false;
   bool user_requests_soc_reset = false;
-  uint8_t stateMachineBMSQuery = 0xFF;
+  bool user_requests_hvp_reset = false;
+  bool user_requests_pcs_reset = false;
+  uint16_t pending_ecu_reset_req_id = 0;  // HVP/PCS ECUReset to send on the next transmit, 0 = none
   uint16_t battery_cell_max_v = 3300;
   uint16_t battery_cell_min_v = 3300;
   bool cellvoltagesRead = false;

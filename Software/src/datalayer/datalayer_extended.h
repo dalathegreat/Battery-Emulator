@@ -550,6 +550,18 @@ struct DATALAYER_INFO_TESLA {
   uint8_t BMS_contactorState;
   uint8_t BMS_state;
   uint8_t BMS_hvState;
+  /** Balancing state, 0x372 mux 3: 0 idle, 1 balancing, 12 voltage sense harness test. Not sent by every firmware */
+  uint8_t BMS_balanceState;
+  bool BMS_balanceState_seen;
+  /** 0x3B2 mux 35: seconds in this balancing cycle, mux 39: lifetime seconds of balancing. Both sent every 30 s */
+  uint16_t BMS_balanceTimeThisCycle_s;
+  bool BMS_balanceTimeThisCycle_seen;
+  uint32_t BMS_cumulativeBleedTime_s;
+  bool BMS_cumulativeBleedTime_seen;
+  /** UDS routine 0x0434, read while balancing: bricks whose bleed time moved between the last two reads */
+  uint8_t brick_bleed_active;
+  uint8_t brick_bleed_count;
+  bool brick_bleed_valid;
   uint8_t BMS_notEnoughPowerForHeatPump;
   uint8_t BMS_powerLimitState;
   uint8_t BMS_inverterTQF;
