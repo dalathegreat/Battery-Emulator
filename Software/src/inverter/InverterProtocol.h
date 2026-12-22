@@ -34,6 +34,7 @@ enum class InverterProtocolType {
   DeyeBOS = 26,
   GivEnergyLV485 = 27,
 #endif
+  InterUnitNode = 28,  // This node acts as a battery Node in a multi-unit setup
   Highest
 };
 

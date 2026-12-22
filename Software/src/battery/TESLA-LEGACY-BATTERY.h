@@ -12,6 +12,9 @@ class TeslaLegacyBattery : public CanBattery {
   virtual void update_values();
   virtual void transmit_can(unsigned long currentMillis);
   static constexpr const char* Name = "Tesla Model S/X 2012-2020";
+  // Sends the keep-closed frames only while pack_may_close_contactors() holds. The reported state is the
+  // commanded one (see transmit_can)
+  bool reports_contactor_state() { return true; }
 
   bool supports_reset_BMS() { return true; }
   void reset_BMS() { user_requests_bms_reset = true; }

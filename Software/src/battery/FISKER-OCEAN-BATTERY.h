@@ -37,6 +37,10 @@ class FiskerOceanBattery : public UdsCanBattery {
 
   static constexpr const char* Name = "Fisker Ocean 106/113kWh battery";
 
+  // Sends the keep-closed frames only while pack_may_close_contactors() holds. The reported state is the
+  // commanded one (see transmit_can)
+  bool reports_contactor_state() { return true; }
+
   // Contactor closing is driven over CAN and starts automatically when allowed.
   // The battery-page buttons are a manual override: Open Contactors stops the
   // wake traffic until Close Contactors is pressed.

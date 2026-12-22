@@ -26,6 +26,12 @@ enum ListCheck { ListRight = 0, ListWrong = 1, NotCreated = 2 };
   inverter = nullptr;
   setup_inverter();
   if (!inverter) {
+#ifndef SMALL_FLASH_DEVICE
+    // The Inter-Unit Node runs node CAN and has no inverter object
+    if (type == InverterProtocolType::InterUnitNode) {
+      std::exit(inverter_type_uses_rs485(type) ? ListWrong : ListRight);
+    }
+#endif
     std::exit(NotCreated);
   }
   bool rs485 = inverter->interface_type() != InverterInterfaceType::Can;

@@ -19,6 +19,8 @@ class KiaEGmpBattery : public UdsCanBattery {
   virtual void update_values();
   virtual void transmit_can(unsigned long currentMillis);
   bool supports_contactor_close() override { return true; }
+  // Closes only while pack_may_close_contactors() holds and reports the 0x21A contactor status
+  bool reports_contactor_state() override { return true; }
   void request_open_contactors() override;
   void request_close_contactors() override;
   bool supports_reset_BMS() override { return true; }
