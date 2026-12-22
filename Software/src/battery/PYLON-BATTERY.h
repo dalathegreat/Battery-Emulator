@@ -55,6 +55,13 @@ class PylonBattery : public CanBattery {
   unsigned long previousMillis1000 = 0;  // will store last time a 1s CAN Message was sent
   unsigned long previousMillis5000 = 0;  // will store last time a 5s CAN Message was sent
 
+  unsigned long previousMillisDynessRequests = 0;
+  uint8_t dyness_request_index = 0;
+  bool dyness_hv_detected = false;
+  uint8_t dyness_reported_cell_count = 0;
+  uint8_t dyness_cell_count = 0;
+  void update_dyness_cell_count();
+
   //Actual content messages
   CAN_frame PYLON_3010 = {.FD = false,
                           .ext_ID = true,
