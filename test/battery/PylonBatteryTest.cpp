@@ -249,6 +249,26 @@ TEST(PylonBatteryTests, FaultStateBlocksContactorClose) {
 }
 
 namespace {
+CAN_frame dyness_identity() {
+  CAN_frame frame{};
+  frame.ext_ID = true;
+  frame.DLC = 8;
+  frame.ID = 0x42F0;
+  memcpy(frame.data.u8, "DynessHV", 8);
+  return frame;
+}
+
+CAN_frame dyness_cell_frame(uint16_t first_cell, uint16_t voltage) {
+  CAN_frame frame{};
+  frame.ext_ID = true;
+  frame.DLC = 8;
+  frame.ID = 0x5000 + (first_cell / 4) * 0x10;
+  for (uint8_t i = 0; i < 4; i++) {
+    put_le16(frame, i * 2, voltage + i);
+  }
+  return frame;
+}
+
 std::vector<CAN_frame> dyness_requests() {
   std::vector<CAN_frame> requests;
   for (const CAN_frame& frame : get_transmitted_frames()) {
@@ -260,15 +280,29 @@ std::vector<CAN_frame> dyness_requests() {
 }
 }  // namespace
 
-TEST(PylonBatteryTests, DynessRequestsAreOptInAndRepeatEvery30Seconds) {
+TEST(PylonBatteryTests, DynessRequestsRequireExactIdentityAndRepeatEvery30Seconds) {
   PylonBattery battery;
   constexpr uint32_t expected_ids[] = {0x18FF9701, 0x18FF9702, 0x18FF9801, 0x18FF9802};
 
-  for (unsigned long second = 1; second <= 63; second++) {
+  CAN_frame identity = dyness_identity();
+  identity.DLC = 7;
+  battery.handle_incoming_can_frame(identity);
+  clear_transmitted_frames();
+  battery.transmit_can(1000);
+  EXPECT_TRUE(dyness_requests().empty());
+
+  identity = dyness_identity();
+  identity.data.u8[7] = 'X';
+  battery.handle_incoming_can_frame(identity);
+  clear_transmitted_frames();
+  battery.transmit_can(2000);
+  EXPECT_TRUE(dyness_requests().empty());
+
+  battery.handle_incoming_can_frame(dyness_identity());
+  for (unsigned long second = 3; second <= 63; second++) {
     clear_transmitted_frames();
     battery.transmit_can(second * 1000);
     const auto requests = dyness_requests();
-#if DYNESS_STACK100_CELL_DUMP_REQUESTS
     const bool sending = (second >= 30 && second <= 33) || (second >= 60 && second <= 63);
     ASSERT_EQ(requests.size(), sending ? 1u : 0u) << "second " << second;
     if (sending) {
@@ -279,21 +313,28 @@ TEST(PylonBatteryTests, DynessRequestsAreOptInAndRepeatEvery30Seconds) {
       EXPECT_EQ(request.DLC, 1);
       EXPECT_EQ(request.data.u8[0], 0);
     }
-#else
-    EXPECT_TRUE(requests.empty()) << "second " << second;
-#endif
   }
-#if !DYNESS_STACK100_CELL_DUMP_REQUESTS
-  (void)expected_ids;
-#endif
 }
 
-#if DYNESS_STACK100_CELL_DUMP_REQUESTS
+TEST(PylonBatteryTests, DifferentManufacturerStopsDynessRequests) {
+  PylonBattery battery;
+  battery.handle_incoming_can_frame(dyness_identity());
+  battery.transmit_can(30000);
+  CAN_frame identity = dyness_identity();
+  identity.data.u8[0] = 'X';
+  battery.handle_incoming_can_frame(identity);
+  clear_transmitted_frames();
+  battery.transmit_can(31000);
+  EXPECT_TRUE(dyness_requests().empty());
+}
+
 TEST(PylonBatteryTests, DynessRequestSequencesAreIndependentPerBattery) {
   DATALAYER_BATTERY_TYPE second_datalayer{};
   bool closing_allowed = false;
   PylonBattery first;
   PylonBattery second(&second_datalayer, &closing_allowed, CAN_NATIVE);
+  first.handle_incoming_can_frame(dyness_identity());
+  second.handle_incoming_can_frame(dyness_identity());
 
   clear_transmitted_frames();
   first.transmit_can(30000);
@@ -303,4 +344,61 @@ TEST(PylonBatteryTests, DynessRequestSequencesAreIndependentPerBattery) {
   EXPECT_EQ(requests[0].ID, 0x18FF9701u);
   EXPECT_EQ(requests[1].ID, 0x18FF9701u);
 }
-#endif
+
+TEST(PylonBatteryTests, DynessModuleCountDeterminesCellFrameBounds) {
+  for (uint8_t modules : {3, 7, 12, 13, 15}) {
+    DATALAYER_BATTERY_TYPE pack{};
+    bool closing_allowed = false;
+    PylonBattery battery(&pack, &closing_allowed, CAN_NATIVE);
+    const uint16_t cells = modules * 16;
+
+    // Equipment information may arrive before the manufacturer identifier.
+    battery.handle_incoming_can_frame(pylon_7320(1, modules, 16, 358, 100));
+    battery.handle_incoming_can_frame(dyness_identity());
+    EXPECT_EQ(pack.info.number_of_cells, cells);
+
+    battery.handle_incoming_can_frame(dyness_cell_frame(cells - 4, 3300));
+    EXPECT_EQ(pack.status.cell_voltages_mV[cells - 4], 3300);
+    EXPECT_EQ(pack.status.cell_voltages_mV[cells - 1], 3303);
+
+    if (cells < MAX_AMOUNT_CELLS) {
+      battery.handle_incoming_can_frame(dyness_cell_frame(cells, 3400));
+      EXPECT_EQ(pack.status.cell_voltages_mV[cells], 0);
+    }
+    battery.update_values();
+    EXPECT_EQ(pack.info.number_of_cells, cells);
+  }
+}
+
+TEST(PylonBatteryTests, DynessConfigurationChangeClearsOldCellReadings) {
+  DATALAYER_BATTERY_TYPE pack{};
+  bool closing_allowed = false;
+  PylonBattery battery(&pack, &closing_allowed, CAN_NATIVE);
+  battery.handle_incoming_can_frame(dyness_identity());
+  battery.handle_incoming_can_frame(pylon_7320(1, 15, 16, 358, 100));
+  battery.handle_incoming_can_frame(dyness_cell_frame(236, 3300));
+  ASSERT_EQ(pack.status.cell_voltages_mV[239], 3303);
+
+  battery.handle_incoming_can_frame(pylon_7320(1, 7, 16, 358, 100));
+  EXPECT_EQ(pack.info.number_of_cells, 112);
+  EXPECT_EQ(pack.status.cell_voltages_mV[239], 0);
+  battery.handle_incoming_can_frame(dyness_cell_frame(236, 3400));
+  EXPECT_EQ(pack.status.cell_voltages_mV[239], 0);
+}
+
+TEST(PylonBatteryTests, OtherEquipmentFramesDoNotOverrideDynessStackCount) {
+  DATALAYER_BATTERY_TYPE pack{};
+  bool closing_allowed = false;
+  PylonBattery battery(&pack, &closing_allowed, CAN_NATIVE);
+  battery.handle_incoming_can_frame(dyness_identity());
+  battery.handle_incoming_can_frame(pylon_7320(1, 15, 16, 358, 100));
+
+  CAN_frame other = pylon_7320(1, 3, 16, 100, 100);
+  other.ID = 0x7321;
+  battery.handle_incoming_can_frame(other);
+  other.ID = 0x19B50000;
+  other.data.u8[7] = 48;
+  battery.handle_incoming_can_frame(other);
+  battery.update_values();
+  EXPECT_EQ(pack.info.number_of_cells, 240);
+}
