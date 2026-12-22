@@ -21,6 +21,10 @@
 // cap is here so a bad upload cannot exhaust the heap during parsing.
 #define BOARD_CONFIG_MAX_BYTES 16384
 
+// The most DS18B20 sensors a file may enable, so that their temperatures stay well within
+// the buffers they share with other values: that of the MQTT message, and the main page's.
+#define BOARD_CONFIG_MAX_DALLAS_TEMPS 16
+
 // How bad a validation finding is.
 enum class ConfigIssueLevel : uint8_t {
   Warning,  // logged, port still enabled
@@ -68,6 +72,22 @@ struct SpiBus {
   gpio_num_t sck = GPIO_NUM_NC;
   gpio_num_t mosi = GPIO_NUM_NC;
   gpio_num_t miso = GPIO_NUM_NC;
+};
+
+// A 1-Wire bus from a one_wire port, which gives nothing but its data line.
+struct OneWirePort {
+  std::string id;
+  gpio_num_t pin = GPIO_NUM_NC;
+};
+
+// A DS18B20 temperature sensor from a dallas_temp port.
+struct DallasTempPort {
+  std::string id;
+  std::string name;
+  size_t bus = 0;        // its place in BoardConfig::one_wire
+  uint64_t address = 0;  // 0 when left out, for the only device on the bus
+  uint8_t resolution = 12;
+  uint16_t update_interval_s = 60;
 };
 
 // One SPI CAN controller as described by the file.
@@ -125,6 +145,10 @@ struct BoardConfig {
   gpio_num_t precharge_dac_scl = GPIO_NUM_NC;
   uint8_t precharge_dac_address = 0x61;
   uint32_t precharge_dac_i2c_hz = 400000;  // its bus's SCL clock
+
+  // 1-Wire buses, and the DS18B20 temperature sensors on them
+  std::vector<OneWirePort> one_wire;
+  std::vector<DallasTempPort> dallas_temps;
 
   // Contactors
   gpio_num_t positive = GPIO_NUM_NC;

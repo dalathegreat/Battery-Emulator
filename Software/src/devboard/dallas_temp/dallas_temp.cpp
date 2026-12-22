@@ -1,0 +1,187 @@
+#include "dallas_temp.h"
+
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+
+#include "../utils/logging.h"
+
+namespace {
+// DS18B20 commands
+constexpr uint8_t CONVERT_T = 0x44;
+constexpr uint8_t WRITE_SCRATCHPAD = 0x4E;
+constexpr uint8_t READ_SCRATCHPAD = 0xBE;
+
+// 750 ms at the most, whatever the resolution, and time to spare for a command held up on its way
+constexpr uint32_t CONVERSION_MS = 1000;
+
+constexpr uint8_t ATTEMPTS = 3;  // at each reading
+
+// The alarm limits have no use here, except that finding other ones tells that the sensor lost power
+constexpr uint8_t ALARM_HIGH = 127;
+constexpr uint8_t ALARM_LOW = 0x80;  // -128
+
+constexpr int16_t POWER_ON_READING = 85 * 16;  // what the sensor reads until its first conversion
+
+const char* const NO_ANSWER = "no answer, check its wiring and its address";
+}  // namespace
+
+DallasTemp::DallasTemp(OneWireBus& bus, const std::string& id, const std::string& name, uint64_t address,
+                       uint8_t resolution, uint16_t update_interval_s)
+    : bus_(bus),
+      id_(id),
+      name_(name),
+      fixed_address_(address),
+      resolution_(resolution),
+      update_interval_ms_(update_interval_s * 1000UL),
+      address_(address) {}
+
+bool DallasTemp::temperature(float& celsius) const {
+  const int16_t reading = reading_;
+  if (reading == NO_READING) {
+    return false;
+  }
+  celsius = reading / 16.0f;
+  return true;
+}
+
+bool DallasTemp::update(uint32_t now_ms) {
+  if ((step_ == Step::Wait && now_ms - due_ms_ < update_interval_ms_) ||
+      (step_ == Step::Collect && now_ms - converting_ms_ < CONVERSION_MS)) {
+    return false;
+  }
+  if (step_ == Step::Wait || step_ == Step::First) {
+    due_ms_ = now_ms;
+    attempts_ = 0;
+    step_ = Step::Convert;
+  }
+
+  const char* failure;
+  if (step_ == Step::Collect) {
+    failure = collect();
+    step_ = Step::Wait;
+  } else if (address_ == 0) {
+    failure = find_address();
+  } else {
+    failure = start_conversion();
+    converting_ms_ = now_ms;
+    step_ = Step::Collect;
+  }
+
+  if (failure != nullptr) {
+    step_ = Step::Convert;
+    if (++attempts_ == ATTEMPTS) {
+      step_ = Step::Wait;
+      reading_ = NO_READING;
+      address_ = fixed_address_;  // without one, the sensor is looked for again
+      if (!failing_) {
+        failing_ = true;
+        LOG_SET_NEXT_SEVERITY(4);  // warning
+        logging.printf("Temperature sensor %s: %s\n", name(), failure);
+      }
+    }
+  }
+  return true;
+}
+
+const char* DallasTemp::find_address() {
+  const std::vector<uint64_t> found = bus_.search(2);
+  if (found.empty()) {
+    return "no device found on its bus";
+  }
+  if (found.size() > 1) {
+    return "several devices on its bus, so its port needs an address";
+  }
+  if (one_wire_family(found[0]) != ONE_WIRE_FAMILY_DS18B20) {
+    return "the device on its bus is not a DS18B20";
+  }
+  address_ = found[0];
+  LOG_SET_NEXT_SEVERITY(6);  // info
+  logging.printf("Temperature sensor %s: found at %s\n", name(), one_wire_address_text(found[0]).c_str());
+  return nullptr;
+}
+
+// Sets the resolution every time, as the sensor forgets it without power
+const char* DallasTemp::start_conversion() {
+  if (!bus_.select(address_)) {
+    return NO_ANSWER;
+  }
+  bus_.write_byte(WRITE_SCRATCHPAD);
+  bus_.write_byte(ALARM_HIGH);
+  bus_.write_byte(ALARM_LOW);
+  bus_.write_byte(((resolution_ - 9) << 5) | 0x1F);
+  if (!bus_.select(address_)) {
+    return NO_ANSWER;
+  }
+  bus_.write_byte(CONVERT_T);
+  return nullptr;
+}
+
+const char* DallasTemp::collect() {
+  if (!bus_.select(address_)) {
+    return NO_ANSWER;
+  }
+  bus_.write_byte(READ_SCRATCHPAD);
+  uint8_t scratchpad[9];  // temperature, alarm limits, configuration, three reserved bytes, checksum
+  bool answered = false;
+  for (uint8_t& byte : scratchpad) {
+    byte = bus_.read_byte();
+    answered = answered || byte != 0xFF;
+  }
+  if (!answered) {
+    return NO_ANSWER;
+  }
+  // A line held low reads as zeros, whose checksum is zero too, but these bits are always set
+  if (one_wire_crc8(scratchpad, 8) != scratchpad[8] || (scratchpad[4] & 0x1F) != 0x1F) {
+    return "disturbed readings, check its wiring and the pull-up resistor";
+  }
+  int16_t reading = scratchpad[0] | (scratchpad[1] << 8);
+  if (reading == POWER_ON_READING && (scratchpad[2] != ALARM_HIGH || scratchpad[3] != ALARM_LOW)) {
+    return "it restarted while measuring, check its supply";
+  }
+  reading &= ~((1 << (12 - resolution_)) - 1);  // clears the bits that are undefined at this resolution
+  reading_ = reading;
+  if (failing_) {
+    failing_ = false;
+    LOG_SET_NEXT_SEVERITY(5);  // notice
+    logging.printf("Temperature sensor %s: working now\n", name());
+  }
+  return nullptr;
+}
+
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+
+#ifdef HW_UNIFIED_S3
+
+#include <Arduino.h>
+#include "../hal/board_config.h"
+
+static std::vector<DallasTemp*> sensors;
+
+void init_dallas_temps() {
+  for (const DallasTempPort& port : board_config.dallas_temps) {
+    sensors.push_back(new DallasTemp(one_wire_bus(port.bus), port.id, port.name, port.address, port.resolution,
+                                     port.update_interval_s));
+  }
+}
+
+void update_dallas_temps() {
+  for (DallasTemp* sensor : sensors) {
+    if (sensor->update(millis())) {
+      return;
+    }
+  }
+}
+
+const std::vector<DallasTemp*>& dallas_temps() {
+  return sensors;
+}
+
+const DallasTemp* find_dallas_temp(const char* id) {
+  for (const DallasTemp* sensor : sensors) {
+    if (strcmp(sensor->id(), id) == 0) {
+      return sensor;
+    }
+  }
+  return nullptr;
+}
+
+#endif  // HW_UNIFIED_S3

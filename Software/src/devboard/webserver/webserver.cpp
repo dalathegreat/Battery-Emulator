@@ -26,6 +26,7 @@
 #ifdef HW_UNIFIED_S3
 #include <LittleFS.h>
 #endif
+#include "../dallas_temp/dallas_temp.h"
 #include "../espnow/espnow.h"
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
@@ -2112,6 +2113,21 @@ static bool render_live(CheckedHtml& content) {
     } else {
       content += "<h4 style='color: red;'>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
     }
+
+#ifdef HW_UNIFIED_S3
+    // The DS18B20 sensors of the board config, one per line
+    if (!dallas_temps().empty()) {
+      const char* separator = "<h4>";
+      for (const DallasTemp* sensor : dallas_temps()) {
+        float celsius;
+        content += separator;
+        content += html_escape(sensor->name()) + ": ";
+        content += sensor->temperature(celsius) ? String(celsius, 1) + " &deg;C" : String("Unknown");
+        separator = "<br>";
+      }
+      content += "</h4>";
+    }
+#endif  // HW_UNIFIED_S3
 
     content += "<h4>Emulator allows contactor closing: ";
     if (datalayer.system.status.system_status == FAULT) {

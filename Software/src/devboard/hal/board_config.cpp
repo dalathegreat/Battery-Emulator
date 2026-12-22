@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <utility>
 #include "../../lib/bblanchon-ArduinoJson/ArduinoJson.h"
 #include "../utils/logging.h"
+#include "one_wire_bus.h"
 
 BoardConfig board_config;
 
@@ -201,6 +203,7 @@ struct RequiredPins {
 const RequiredPins kRequiredPins[] = {
     {"statusled", {"pin"}},
     {"i2c", {"sda", "scl"}},
+    {"one_wire", {"pin"}},
     {"contactor_control", {"positive", "negative", "precharge"}},
     {"contactor_second_battery", {"pin"}},
     {"contactor_third_battery", {"pin"}},
@@ -248,7 +251,7 @@ std::string missing_pins(const char* type, JsonObjectConst gpio) {
 // port to go missing.
 std::string describe_port(JsonObjectConst port) {
   const char* id = port["id"] | "";
-  const char* bus = port["bus"] | "";
+  const char* bus = port["bus"] | (port["one_wire_id"] | "");
   std::vector<std::pair<std::string, int>> pins;
   for (JsonPairConst kv : port["gpio"].as<JsonObjectConst>()) {
     int pin = kv.value() | -1;
@@ -291,6 +294,23 @@ uint8_t pull_mode(JsonObjectConst port, const char* fallback, const char* name, 
     return INPUT_PULLUP;
   }
   return strcmp(pull, "down") == 0 ? INPUT_PULLDOWN : INPUT;
+}
+
+// Reads an optional whole number. One out of range counts as the nearest in it, and what is
+// no whole number as the fallback, both with a warning.
+long read_number(JsonObjectConst port, const char* key, const char* unit, long low, long high, long fallback,
+                 const char* name, Validator& v) {
+  JsonVariantConst value = port[key];
+  if (value.isNull()) {
+    return fallback;
+  }
+  const long used = value.is<long>() ? std::clamp(value.as<long>(), low, high) : fallback;
+  if (!value.is<long>() || used != value.as<long>()) {
+    char text[96];
+    snprintf(text, sizeof(text), "%s must be a whole number of %ld-%ld %s, so %ld is used", key, low, high, unit, used);
+    v.warn(name, text);
+  }
+  return used;
 }
 
 // Marks outputs that the board's hardware inverts: "active_low": true flips all
@@ -537,6 +557,52 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
   }
 }
 
+// A dallas_temp port, until all one_wire ports are known.
+struct DallasTempUser {
+  size_t row;
+  std::string bus;  // the id it names in one_wire_id
+  DallasTempPort sensor;
+};
+
+// Puts each DS18B20 on the bus its port names. Where several share a bus, each needs an address.
+void resolve_dallas_temps(BoardConfig& cfg, std::vector<ConfigIssue>& issues,
+                          const std::vector<DallasTempUser>& users) {
+  for (const DallasTempUser& user : users) {
+    DallasTempPort sensor = user.sensor;
+    while (sensor.bus < cfg.one_wire.size() && cfg.one_wire[sensor.bus].id != user.bus) {
+      sensor.bus++;
+    }
+    std::string problem = [&]() -> std::string {
+      if (user.bus.empty()) {
+        return "one_wire_id is required: the id of the one_wire port it sits on";
+      }
+      if (sensor.bus == cfg.one_wire.size()) {
+        return "one_wire_id \"" + user.bus + "\" is not the id of an enabled one_wire port";
+      }
+      for (const DallasTempUser& other : users) {
+        if (sensor.address == 0 && &other != &user && other.bus == user.bus) {
+          return "address is required, as " + other.sensor.name + " is on the same bus";
+        }
+      }
+      for (const DallasTempPort& other : cfg.dallas_temps) {
+        if (sensor.address != 0 && other.address == sensor.address) {
+          return "address is the same as that of " + other.name;
+        }
+      }
+      if (cfg.dallas_temps.size() == BOARD_CONFIG_MAX_DALLAS_TEMPS) {
+        return "at most " + std::to_string(BOARD_CONFIG_MAX_DALLAS_TEMPS) + " dallas_temp ports may be enabled";
+      }
+      return "";
+    }();
+    if (problem.empty()) {
+      cfg.dallas_temps.push_back(sensor);
+    } else {
+      issues.push_back({ConfigIssueLevel::Error, sensor.name, problem});
+      cfg.rows[user.row].status = PortStatus::Invalid;
+    }
+  }
+}
+
 // ── Parsing ──────────────────────────────────────────────────────────────────
 
 // Fills cfg, which the caller passes in freshly constructed. Returns false when
@@ -585,6 +651,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
   std::map<std::string, int> enabled_count;
   std::vector<BusPort> buses;
   std::vector<BusUser> bus_users;
+  std::vector<DallasTempUser> dallas_temps;
 
   auto add_interface = [&cfg](comm_interface iface, const char* name, const char* type) {
     cfg.interfaces.push_back(iface);
@@ -606,15 +673,16 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     }
 
     // Two enabled ports of the same type would both want the same HAL slot.
-    // Bus ports may be several of a type, but each id names one bus.
+    // Bus ports may be several of a type, but each id names one bus. So may the DS18B20
+    // sensors, each with an id of its own.
     std::string key = type;
     std::string per;
-    bool bus_port = strcmp(type, "spi") == 0 || strcmp(type, "i2c") == 0;
+    bool bus_port = strcmp(type, "spi") == 0 || strcmp(type, "i2c") == 0 || strcmp(type, "one_wire") == 0;
     if (strcmp(type, "mcp2518fd") == 0) {
       key += std::to_string(port["interface"] | 1);
       per = " for interface " + std::to_string(port["interface"] | 1);
-    } else if (bus_port) {
-      key = std::string("bus ") + (port["id"] | "");
+    } else if (bus_port || strcmp(type, "dallas_temp") == 0) {
+      key = std::string(bus_port ? "bus " : "dallas_temp ") + (port["id"] | "");
       per = std::string(" with id \"") + (port["id"] | "") + "\"";
     }
     if (++enabled_count[key] > 1) {
@@ -710,6 +778,45 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         user.scl = display ? &cfg.display_scl : &cfg.precharge_dac_scl;
         user.hz = display ? &cfg.display_i2c_hz : &cfg.precharge_dac_i2c_hz;
         bus_users.push_back(user);
+
+      } else if (strcmp(type, "one_wire") == 0) {
+        const char* id = port["id"] | "";
+        if (!valid_bus_id(id)) {
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            "id is required, in letters, digits, _ and -: dallas_temp ports name it in one_wire_id"});
+          return false;
+        }
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Bus);
+        if (v.port_failed())
+          return false;
+        cfg.one_wire.push_back({id, pin});
+
+      } else if (strcmp(type, "dallas_temp") == 0) {
+        DallasTempUser user{cfg.rows.size() - 1, port["one_wire_id"] | "", {}};
+        DallasTempPort& sensor = user.sensor;
+        sensor.id = port["id"] | "";
+        if (!valid_bus_id(sensor.id.c_str())) {
+          v.error(name, "id is required, in letters, digits, _ and -: it names the temperature in MQTT messages");
+        }
+        sensor.name = port["name"] | "";
+        if (sensor.name.empty() || sensor.name.size() > 64) {
+          v.error(name, "name is required, up to 64 characters: it is what the temperature is shown under");
+        }
+        JsonVariantConst address = port["address"];
+        if (!address.isNull()) {
+          if (!parse_one_wire_address(address | "", sensor.address)) {
+            v.error(name, "address must be \"0x\" and 16 hex digits, as the log lists it at boot");
+          } else if (one_wire_family(sensor.address) != ONE_WIRE_FAMILY_DS18B20) {
+            v.error(name, "address is not of a DS18B20, whose address ends in 28");
+          } else if (!one_wire_address_valid(sensor.address)) {
+            v.error(name, "address is mistyped, as its checksum does not match");
+          }
+        }
+        sensor.resolution = read_number(port, "resolution", "bits", 9, 12, 12, name, v);
+        sensor.update_interval_s = read_number(port, "update_interval", "seconds", 5, 300, 60, name, v);
+        if (v.port_failed())
+          return false;
+        dallas_temps.push_back(user);
 
       } else if (strcmp(type, "contactor_control") == 0) {
         gpio_num_t pos = v.take(name, "positive", pin_of(gpio, "positive"), PinRole::Output);
@@ -959,6 +1066,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
   }
 
   resolve_buses(cfg, issues, buses, bus_users);
+  resolve_dallas_temps(cfg, issues, dallas_temps);
   cfg.gpio0_claimed = v.claimed(0);
 
   cfg.valid = true;
@@ -983,6 +1091,8 @@ const std::vector<const char*>& known_port_types() {
                                                  "i2c",
                                                  "display_ssd1306",
                                                  "precharge_dac",
+                                                 "one_wire",
+                                                 "dallas_temp",
                                                  "contactor_control",
                                                  "contactor_second_battery",
                                                  "contactor_third_battery",

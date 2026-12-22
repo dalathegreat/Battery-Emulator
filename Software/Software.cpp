@@ -20,9 +20,11 @@
 #include "src/communication/rs485/comm_rs485.h"
 #include "src/datalayer/battery_aggregate.h"
 #include "src/datalayer/datalayer.h"
+#include "src/devboard/dallas_temp/dallas_temp.h"
 #include "src/devboard/display/display.h"
 #include "src/devboard/espnow/espnow.h"
 #include "src/devboard/hal/board_config.h"
+#include "src/devboard/hal/one_wire_bus.h"
 #include "src/devboard/mqtt/mqtt.h"
 #include "src/devboard/safety/parallel_safety.h"
 #include "src/devboard/safety/restart_core_reset.h"
@@ -122,6 +124,10 @@ void connectivity_loop(void*) {
     init_espnow();
   }
 
+#ifdef HW_UNIFIED_S3
+  log_one_wire_devices();
+#endif  // HW_UNIFIED_S3
+
   while (true) {
     START_TIME_MEASUREMENT(wifi);
     wifi_monitor();
@@ -133,6 +139,10 @@ void connectivity_loop(void*) {
     // Always called: ESP-NOW can also be started and stopped at runtime (MQTT "ESPNOW_RUN"),
     // and update_espnow() returns immediately while it is not running.
     update_espnow();
+
+#ifdef HW_UNIFIED_S3
+    update_dallas_temps();
+#endif  // HW_UNIFIED_S3
 
     webserver_tick();
 
@@ -728,6 +738,12 @@ void setup() {
 
   // Before the web server and the inverter can read the clock, and after the log sinks are on
   clock_restore();
+
+#ifdef HW_UNIFIED_S3
+  // Before the connectivity task, which reads the sensors and serves their temperatures
+  init_one_wire_buses();
+  init_dallas_temps();
+#endif  // HW_UNIFIED_S3
 
   // AP-button recovery must always run
   xTaskCreatePinnedToCore((TaskFunction_t)&connectivity_loop, "connectivity_loop", 4096, NULL, TASK_CONNECTIVITY_PRIO,
