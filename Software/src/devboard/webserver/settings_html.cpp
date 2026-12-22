@@ -796,6 +796,12 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("CHGESTIMATED") ? "checked" : "";
   }
 
+#ifndef SMALL_FLASH_DEVICE
+  if (var == "ENERGYPERSIST") {
+    return settings.getBool("ENERGYPERSIST", false) ? "checked" : "";
+  }
+#endif  // SMALL_FLASH_DEVICE
+
   if (var == "CNTCTRL") {
     return settings.getBool("CNTCTRL") ? "checked" : "";
   }
@@ -1720,6 +1726,20 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #define GIVENERGY_LV_SETTING_HTML ""
 #endif  // SMALL_FLASH_DEVICE
 
+#ifndef SMALL_FLASH_DEVICE
+#define ENERGY_PERSIST_SETTING_HTML \
+  R"rawliteral(
+        <div>
+        <label for='ENERGYPERSIST'>Save lifetime energy counters to NVS: </label>
+        <input type='checkbox' name='ENERGYPERSIST' id='ENERGYPERSIST' value='on' %ENERGYPERSIST%
+          title="Save calculated lifetime Wh/Ah counters to internal flash approximately every 24 hours of runtime." />
+        <p><strong>Warning:</strong> Saving counters to internal flash may briefly interrupt CAN communication and cause CAN overruns on heavily loaded buses. Enable this only if you need lifetime energy counters to survive restarts. Changes take effect after a restart.</p>
+        </div>
+)rawliteral"
+#else
+#define ENERGY_PERSIST_SETTING_HTML ""
+#endif  // SMALL_FLASH_DEVICE
+
 #define SYSLOG_SETTING_HTML \
   R"rawliteral(
         <label>General logging to syslog server: </label>
@@ -2463,6 +2483,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <input type='checkbox' name='CHGESTIMATED' value='on' %CHGESTIMATED% />
         </div>
 
+)rawliteral" ENERGY_PERSIST_SETTING_HTML R"rawliteral(
         <div class="if-battery">
         <label for='BATTCOMM'>Battery interface: </label><select name='BATTCOMM' id='BATTCOMM'>
         %BATTCOMM%
