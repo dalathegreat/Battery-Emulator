@@ -46,6 +46,16 @@ Start by watching this [quickstart guide](https://www.youtube.com/watch?v=sR3t7j
 5. (OPTIONAL, connect the board to your home Wifi)
 6. Connect your battery and inverter to the board and you are done! 🔋⚡
 
+### Experimental Dyness Stack100 cell-dump requests
+
+The Pylon / Dyness battery driver can send four experimental Stack100 requests
+every 30 seconds, one per second. They are disabled by default; their repeated
+use and recovery after a battery restart have not been verified. To opt in for
+a custom firmware build, set `DYNESS_STACK100_CELL_DUMP_REQUESTS` to `1` in
+`Software/src/system_settings.h`. This applies to every Pylon / Dyness battery
+instance, so do not enable it when other battery models use that driver.
+Monitor the CAN traffic and the battery's behaviour after enabling it.
+
 ## Dependencies 📖
 This code uses the following excellent libraries: 
 - [adafruit/Adafruit_NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel) LGPL-3.0 license
