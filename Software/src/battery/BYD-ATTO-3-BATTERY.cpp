@@ -293,11 +293,16 @@ void BydAttoBattery::
     datalayer_battery->status.temperature_max_dC = BMS_highest_cell_temperature * 10;
   }
 
-  if (battery_insulation_valid) {
+  // While the monitor is off, and for a while after, 0x43A carries no real measurement
+  const bool insulation_measured =
+      battery_insulation_valid &&
+      (iso_inactive_ms == 0 ||
+       (battery_iso_measurement_active && static_cast<uint32_t>(millis() - iso_inactive_ms) >= ISO_SETTLE_MS));
+  datalayer_battery->status.insulation_resistance_available = insulation_measured;
+  if (insulation_measured) {
     // BMS reports insulation in Ohm per Volt of pack voltage. Convert to kOhm.
     datalayer_battery->status.insulation_resistance_kOhm =
         (uint16_t)(((uint32_t)battery_insulation_ohm_per_volt * datalayer_battery->status.voltage_dV) / 10000u);
-    datalayer_battery->status.insulation_resistance_available = true;
   }
 
   // Update webserver datalayer
@@ -310,7 +315,7 @@ void BydAttoBattery::
     datalayer_bydatto->hv_bus_voltage_dV = battery_hv_bus_voltage_dV;
     datalayer_bydatto->hv_bus_voltage_valid = fresh_35E;
     datalayer_bydatto->insulation_ohm_per_volt = battery_insulation_ohm_per_volt;
-    datalayer_bydatto->insulation_valid = battery_insulation_valid;
+    datalayer_bydatto->insulation_valid = insulation_measured;
     datalayer_bydatto->iso_status_valid = fresh_35E;
     datalayer_bydatto->iso_measurement_active = battery_iso_measurement_active;
     datalayer_bydatto->dm_pack = dm_pack;
@@ -590,6 +595,9 @@ void BydAttoBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       if (rx_frame.data.u8[7] == computeBydChecksum(rx_frame.data.u8)) {
         datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
         battery_iso_measurement_active = (rx_frame.data.u8[0] & 0x80) != 0;
+        if (!battery_iso_measurement_active) {
+          iso_inactive_ms = millis();
+        }
         battery_hv_bus_voltage_dV = rx_frame.data.u8[3] | (static_cast<uint16_t>(rx_frame.data.u8[4]) << 8);
         last_35E_ms = millis();
       } else {

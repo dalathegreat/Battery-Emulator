@@ -438,6 +438,40 @@ TEST(BydAtto3Tests, ShouldReDisableIsolationMonitorWhenItRearmsWithoutABmsRestar
   EXPECT_EQ(datalayer_extended.bydAtto3.iso_command_status, 1);
 }
 
+// Without a running monitor 0x43A still reports a healthy looking figure, which must not be published.
+TEST(BydAtto3Tests, PublishesInsulationOnlyWhileTheMonitorMeasures) {
+  reset_byd_state();
+  datalayer.battery.status.insulation_resistance_available = false;
+  BydAttoBattery battery;
+  battery.setup();
+  const auto& available = datalayer.battery.status.insulation_resistance_available;
+  const auto receive = [&](uint32_t ms, uint16_t ohm_per_volt) {
+    set_millis64(ms);
+    battery.handle_incoming_can_frame(byd_checksummed_frame(
+        0x43A, {0x7E, 0x0A, (uint8_t)(ohm_per_volt & 0xFF), (uint8_t)(ohm_per_volt >> 8), 0x33, 0x77, 0x8D}));
+    battery.update_values();
+  };
+
+  // DM packs never send 0x35E, so nothing says their reading is not real
+  receive(1000, 540);
+  EXPECT_TRUE(available);
+
+  battery.handle_incoming_can_frame(iso_measurement_frame(false));
+  receive(2000, 7414);
+  EXPECT_FALSE(available);
+  EXPECT_FALSE(datalayer_extended.bydAtto3.insulation_valid);
+
+  // The reading lags the monitor coming back on
+  battery.handle_incoming_can_frame(iso_measurement_frame(true));
+  receive(20000, 7414);
+  EXPECT_FALSE(available);
+  battery.handle_incoming_can_frame(iso_measurement_frame(true));
+  receive(33000, 540);
+  EXPECT_TRUE(available);
+  EXPECT_TRUE(datalayer_extended.bydAtto3.insulation_valid);
+  EXPECT_EQ(datalayer_extended.bydAtto3.insulation_ohm_per_volt, 540);
+}
+
 // 0 or 1 DTC fits in one ISO-TP single frame, with no first frame to start reassembly.
 TEST(BydAtto3Tests, ShouldParseSingleFrameDtcRepliesForZeroAndOneCode) {
   reset_byd_state();
