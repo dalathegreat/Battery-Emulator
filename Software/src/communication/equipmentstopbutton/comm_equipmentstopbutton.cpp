@@ -2,6 +2,9 @@
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/debounce_button.h"
+#ifdef HW_UNIFIED_S3
+#include "../../devboard/hal/board_config.h"
+#endif
 
 const STOP_BUTTON_BEHAVIOR stop_button_default_behavior = STOP_BUTTON_BEHAVIOR::NOT_CONNECTED;
 STOP_BUTTON_BEHAVIOR equipment_stop_behavior = stop_button_default_behavior;
@@ -28,6 +31,10 @@ bool init_equipment_stop_button() {
   pinMode(pin, INPUT);
   // Initialize the debounced button with NC switch type and equipment_button_debounce_duration debounce time
   initDebouncedButton(equipment_stop_button, pin, NC, equipment_button_debounce_duration);
+#ifdef HW_UNIFIED_S3
+  // A board without that external pull-up may ask for the chip's own instead.
+  pinMode(pin, board_config.equipment_stop_pull);
+#endif
 
   return true;
 }

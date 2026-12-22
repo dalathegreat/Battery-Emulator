@@ -1,0 +1,227 @@
+{
+  "$schema": "./board-config-schema-1.json",
+  "config_version": 1,
+  "board": {
+    "name": "LilyGo T-2CAN FD",
+    "pin_layout": "Default (E-Stop / BMS Power)",
+    "mcu": "esp32s3",
+    "flash_mb": 16,
+    "revision": "MCP2518FD",
+    "notes": "For the T-2CAN fitted with an MCP2518FD. If reading the onboard controller's CANSTAT register returns 0x80, it is an MCP2515: use the T-2CAN file with the same pin layout instead."
+  },
+  "ports": [
+    {
+      "type": "statusled",
+      "name": "Status LED",
+      "enabled": true,
+      "led_count": 1,
+      "max_brightness": 40,
+      "color_order": "rgb",
+      "notes": "IO35 is only free because this firmware leaves PSRAM uninitialised. Set color_order to grb if the LED shows red when all is well (WS2812D-F5).",
+      "gpio": {
+        "pin": 35
+      }
+    },
+    {
+      "type": "longpress_reset",
+      "name": "Start AP/Wipe Net/Reset button",
+      "enabled": true,
+      "gpio": {
+        "pin": 0
+      }
+    },
+    {
+      "type": "nativecan",
+      "name": "CAN B (native)",
+      "enabled": true,
+      "gpio": {
+        "tx": 7,
+        "rx": 6
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_onboard",
+      "name": "SPI (onboard CAN FD)",
+      "enabled": true,
+      "gpio": {
+        "sck": 12,
+        "mosi": 11,
+        "miso": 13
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD A (MCP2518FD)",
+      "enabled": true,
+      "interface": 1,
+      "bus": "spi_onboard",
+      "freq_hz": 40000000,
+      "gpio": {
+        "cs": 10,
+        "int": 8
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_addon",
+      "name": "SPI (add-on header)",
+      "enabled": true,
+      "notes": "Bottom header, for the CAN FD add-on. IO37 is free because PSRAM is left uninitialised.",
+      "gpio": {
+        "sck": 38,
+        "mosi": 42,
+        "miso": 37
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD add-on",
+      "enabled": true,
+      "notes": "Bottom header only, no controller fitted from the factory. Sits on the add-on SPI port. Offered as on the board-specific firmware; with no controller fitted, leave the interface unselected.",
+      "interface": 2,
+      "bus": "spi_addon",
+      "gpio": {
+        "cs": 41,
+        "int": 39
+      }
+    },
+    {
+      "type": "rs485",
+      "name": "RS485 add-on",
+      "enabled": true,
+      "de_active_high": true,
+      "notes": "IO43/44 are the UART0 pins, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
+      "gpio": {
+        "tx": 43,
+        "rx": 44
+      }
+    },
+    {
+      "type": "contactor_control",
+      "name": "Primary battery contactors",
+      "enabled": true,
+      "gpio": {
+        "positive": 48,
+        "negative": 17,
+        "precharge": 21
+      }
+    },
+    {
+      "type": "contactor_second_battery",
+      "name": "Second battery contactors",
+      "enabled": true,
+      "gpio": {
+        "pin": 5
+      }
+    },
+    {
+      "type": "contactor_third_battery",
+      "name": "Third battery contactors",
+      "enabled": true,
+      "gpio": {
+        "pin": 4
+      }
+    },
+    {
+      "type": "bms_power",
+      "name": "BMS power",
+      "enabled": true,
+      "active_low": false,
+      "always_on": false,
+      "reset_hold": true,
+      "notes": "3 - bottom header; 2 - top connector, in the E-Stop / BMS Power layout",
+      "gpio": {
+        "pin": 2
+      }
+    },
+    {
+      "type": "e_stop",
+      "name": "Equipment stop",
+      "enabled": true,
+      "notes": "36 - bottom header; 1 - top connector, in the E-Stop / BMS Power layout",
+      "gpio": {
+        "pin": 1
+      }
+    },
+    {
+      "type": "battery_wakeup",
+      "name": "Battery wake-up",
+      "enabled": true,
+      "notes": "1 and 2 - top connector, in the WUP1 / WUP2 layout; 18 and 14 - bottom header, in the other two",
+      "gpio": {
+        "wup1": 18,
+        "wup2": 14
+      }
+    },
+    {
+      "type": "precharge_control",
+      "name": "HIA4V1 precharge control",
+      "enabled": false,
+      "notes": "Shares IO18 and 14 with battery wake-up when that sits on the bottom header; enable at most one of the two.",
+      "gpio": {
+        "hia4v1": 18,
+        "inverter_disconnect": 14
+      }
+    },
+    {
+      "type": "sma_enable",
+      "name": "SMA inverter contactor enable",
+      "enabled": true,
+      "notes": "Input from the inverter on IO46, a boot-mode strapping pin with an internal pull-down. An inverter holding it high while the emulator resets changes the boot mode, and high here with the BOOT button held is an invalid combination.",
+      "gpio": {
+        "pin": 46
+      }
+    },
+    {
+      "type": "i2c",
+      "id": "i2c_top",
+      "name": "I2C (top connector)",
+      "enabled": false,
+      "notes": "Shared by the display and the precharge DAC; enable it with them. Needs IO1 and 2, which the I2C Display layout frees for it.",
+      "freq_hz": 400000,
+      "gpio": {
+        "sda": 1,
+        "scl": 2
+      }
+    },
+    {
+      "type": "display_ssd1306",
+      "name": "SSD1306-compatible I2C display",
+      "enabled": false,
+      "bus": "i2c_top",
+      "notes": "Sits on the I2C port, so enable that as well."
+    },
+    {
+      "type": "precharge_dac",
+      "name": "Precharge DAC (Chargebyte CCS)",
+      "enabled": false,
+      "bus": "i2c_top",
+      "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
+      "address": "0x61"
+    },
+    {
+      "type": "chademo",
+      "name": "CHAdeMO connector",
+      "enabled": false,
+      "notes": "Takes over the second and third battery contactor pins, so disable those two ports when enabling this one. The ct pin is on ADC1, which stays usable with Wi-Fi up.",
+      "gpio": {
+        "pin2": 16,
+        "pin4": 4,
+        "pin7": 47,
+        "pin10": 15,
+        "lock": 40,
+        "ct": 5
+      }
+    },
+    {
+      "type": "current_sensor_adc",
+      "name": "Current sensor input",
+      "enabled": false,
+      "notes": "On IO01 of the configurable QWIIC port (ADC1 channel 0), which every layout gives to another function: battery wake-up, display SDA or equipment stop. Enable it in place of that one.",
+      "gpio": {
+        "pin": 1
+      }
+    }
+  ]
+}

@@ -4,12 +4,22 @@
 #include <Arduino.h>
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
+#include "../devboard/utils/system_clock.h"
+#ifdef HW_UNIFIED_S3
+#include "../devboard/hal/board_config.h"
+#endif
 #include "CanInverterProtocol.h"
 
 class SmaInverterBase : public CanInverterProtocol {
  public:
   SmaInverterBase() { contactorEnablePin = esp32hal->INVERTER_CONTACTOR_ENABLE_PIN(); }
-  bool allows_contactor_closing() override { return digitalRead(contactorEnablePin) == 1; }
+  bool allows_contactor_closing() override {
+#ifdef HW_UNIFIED_S3
+    return digitalRead(contactorEnablePin) == (board_config.sma_enable_active_low ? 0 : 1);
+#else
+    return digitalRead(contactorEnablePin) == 1;
+#endif
+  }
 
   // SMA inverters can take a while to boot before they start sending CAN.
   bool needs_can_startup_grace() override { return true; }
@@ -20,7 +30,11 @@ class SmaInverterBase : public CanInverterProtocol {
     if (!esp32hal->alloc_pins("SMA inverter", contactorEnablePin)) {
       return false;
     }
+#ifdef HW_UNIFIED_S3
+    pinMode(contactorEnablePin, board_config.sma_enable_pull);
+#else
     pinMode(contactorEnablePin, INPUT);
+#endif
 
     contactorLedPin = esp32hal->INVERTER_CONTACTOR_ENABLE_LED_PIN();
     if (contactorLedPin != GPIO_NUM_NC) {
@@ -47,9 +61,20 @@ class SmaInverterBase : public CanInverterProtocol {
     }
   }
 
+  // 0x420: the inverter's clock, every 100 ms: Unix seconds, big-endian, in bytes 0-3, taken as UTC like
+  // the other inverters' (captures show the format, not the time zone). The first time sets the ESP32's
+  // clock, and then one an hour does
+  void offer_inverter_time(const CAN_frame& rx_frame) {
+    if (rx_frame.DLC >= 4) {
+      clock_sync.offer(((uint32_t)rx_frame.data.u8[0] << 24) | ((uint32_t)rx_frame.data.u8[1] << 16) |
+                       ((uint32_t)rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
+    }
+  }
+
  private:
   gpio_num_t contactorEnablePin;
   gpio_num_t contactorLedPin;
+  HourlyClockSync clock_sync;
 };
 
 #endif

@@ -431,7 +431,7 @@ class BydAttoBattery : public CanBattery {
   static const uint8_t BMS_CHARGE_STATE_FINISHED = 0x02;
   static const uint8_t BMS_CHARGE_STATE_ABORTED = 0x04;
 
-  // Car ramps the link to pack over ~900ms: ~62% at 100ms, ~95% at 400ms
+  // Fallback ramp when 0x35E is stale, the car's shape over ~900ms: ~62% at 100ms, ~95% at 400ms
   static const uint32_t PRECHARGE_RAMP_MS = 900;
   static const uint8_t PRECHARGE_WAIT = 0;                 // closed, BMS hasn't started precharging
   static const uint8_t PRECHARGE_RAMP = 1;                 // BMS moved, walking the link up to pack
@@ -521,9 +521,11 @@ class BydAttoBattery : public CanBattery {
   uint8_t servicemode = NOT_DETERMINED_YET;
 
   bool BMS_voltage_available = false;
+  bool BMS_temperature_available = false;
   bool battery_insulation_valid = false;        // Zero is a valid 0x43A fault reading, so track receipt separately
   bool battery_iso_measurement_active = false;  // 0x35E b0 bit0x80
   unsigned long last_35E_ms = 0;                // 0 = 0x35E not yet received (staleness)
+  uint16_t battery_hv_bus_voltage_dV = 0;       // 0x35E b3-4 LE, deci-volts
   bool calibrationAH_seeded = false;
 
   int16_t battery_daughterboard_temperatures[12] = {-40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40, -40};

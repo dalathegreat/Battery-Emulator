@@ -245,13 +245,6 @@ void NissanLeafBattery::
     *allows_contactor_closing = true;
   }
 
-  /*Extra safety functions below*/
-  if (battery_GIDS < 10)  //700Wh left in battery!
-  {                       //Battery is running abnormally low, some discharge logic might have failed. Zero it all out.
-    datalayer_battery->status.real_soc = 0;
-    datalayer_battery->status.max_discharge_power_W = 0;
-  }
-
   /* Why the LBC is limiting output power, LB_Output_Power_Limit_Reason in 0x5BC, written to the log
      whenever it changes. Meanings as the ZE0 (3NA0D) and AZE0 (4NC0A) firmwares set them: 1 low cell
      voltage, 2 a fault or other cause, 3 high temperature (max at or above 51 C, or modelled at or above

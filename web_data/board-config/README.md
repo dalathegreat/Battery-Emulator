@@ -1,0 +1,295 @@
+# Board configuration
+
+A board config file describes the IO wiring of one physical board. It lets a single
+firmware image run on any board of the same CPU architecture, so there is one
+ESP32-S3 build rather than one build per board.
+
+Files here are plain JSON, validated against `board-config-schema-1.json`. Point your
+editor at that schema (the `$schema` key at the top of each file already does this in
+VS Code) to get completion and typo checking while editing.
+
+Each release copies these files to the web installer, as `configs/<release>/unified_esp32s3/`
+of BE-Web-Installer, which offers them with that release's Unified images: each file with
+the image built for the flash size its `board.flash_mb` gives, such as
+`BE_<release>_UnifiedESP32-S3_16M.factory.bin` for 16 MB, and a file without it with every
+size.
+
+## Loading
+
+The active configuration lives on the filesystem partition as `/board.json`. The
+partition is the one labelled `spiffs` in the existing 16 MB partition table, so
+nothing about the flash layout changes, but LittleFS is what is put in it.
+
+There is no configuration compiled into the firmware. A freshly flashed board comes up
+in **minimal mode**: Wi-Fi, the web server and the BOOT button on IO0, and nothing
+else. The main page shows one card and a short row of buttons, and the settings page
+offers only the network and web interface sections. Uploading a configuration and
+rebooting unlocks the rest.
+
+The upload path never destroys a working configuration:
+
+1. the uploaded file is parsed and validated entirely in RAM;
+2. on success it is written as `/board.json.new`, the previous file is kept as
+   `/board.json.bak`, and the new one is renamed into place;
+3. on failure nothing is written and the findings are shown on the upload page.
+
+If a file that was valid at upload time fails to load at boot - a corrupted
+filesystem, or a firmware upgrade that tightened validation - it is moved to
+`/board.invalid.json`, the device falls back to minimal mode, and the file stays
+downloadable so the problem can be seen rather than guessed at.
+
+A factory reset formats the partition, since the configuration does not live in NVS
+and clearing settings alone would leave the board configured.
+
+## The hardware page
+
+`/hardware` is headed by the board's `name`, followed by its `pin_layout` when the file
+gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describing
+different wirings of the same board share the name and differ in the pin layout. Below
+that the page lists every port type the firmware supports. First come the ports the file
+describes, in file order, with the pins each one claims, as `sck: IO12` (or just `IO5`
+for a port whose only pin is `pin`) - followed by `id: spi_1` on a bus port, and by
+`bus id: spi_1` on a device that sits on that bus - and what became of it:
+
+- **active** - enabled and applied;
+- **not enabled** - described in the file but not claimed, so its pins stay free;
+- **invalid** - enabled but rejected, so nothing was applied. The reason is in the
+  findings below the table.
+
+Then come the port types the file does not mention, by type alone, as **not configured**;
+without a file, in minimal mode, that is all of them. The help button next to **Ports**,
+above the table, links to the port reference in the wiki.
+
+Below that come the validation findings, each prefixed `Error:` or `Warning:`, the
+**Upload a configuration** card, whose help button links to the compatible boards in
+the wiki for the ready-made files, and a **Backup** card listing every file on the
+partition with a download link. The quickest way to support a new board is to download
+the closest existing file, change the pins and upload it back. `GET /board.json` also
+serves the active file directly.
+
+## Ports
+
+`ports` is an array, not an object, because the same port type may appear several
+times to describe alternative wiring of the same board. Each entry needs a `type`,
+which the firmware matches on, and an `enabled` flag.
+
+| Type | Pins | Extra fields |
+|---|---|---|
+| `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
+| `i2c` | `sda`, `scl` | `id`, `freq_hz` |
+| `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
+| `precharge_dac` | none, its bus has them | `bus`, `address` |
+| `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
+| `contactor_second_battery` | `pin` | `active_low` |
+| `contactor_third_battery` | `pin` | `active_low` |
+| `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
+| `precharge_control` | `hia4v1`, `inverter_disconnect` | |
+| `sma_enable` | `pin`, `led` | `pull`, `active_low` |
+| `nativecan` | `tx`, `rx`, `se` | `active_low` |
+| `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
+| `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
+| `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
+| `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
+| `e_stop` | `pin` | `pull` |
+| `longpress_reset` | `pin` | `pull` |
+| `battery_wakeup` | `wup1`, `wup2` | |
+| `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
+| `current_sensor_adc` | `pin` | |
+| `sdcard` | `cs` | `bus` |
+
+`pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
+board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
+inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
+`active_low` on `sma_enable` means the inverter allows the contactors to close by
+pulling the input low.
+
+`active_low` on an output port flips the level the firmware drives, for outputs the
+board's hardware inverts: a transistor stage, an optocoupler, a relay module with
+active-low inputs. `true` covers every output of the port, a list such as `["en"]`
+only the ones it names. On `rs485` that is `en`, `se` and `pin_5v_en`; the direction
+pin keeps `de_active_high`. Contactors running the PWM economizer get the signal
+inverted in hardware, so the duty still means the same. This is about the board, and
+separate from the NC contactor setting in the web UI, which describes the contactors.
+
+`color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
+for an LED that shows red when all is well, and the usual LED modes then apply.
+
+`sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
+carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
+stay hidden.
+
+`precharge_dac` is the MCP4725 that sets the vehicle-side precharge voltage for the
+Chargebyte CCS battery. Main puts it on IO13 and IO19, the Stark CMR's pins; on the
+ESP32-S3 IO19 is the USB port, so the unified image only drives the DAC on the I2C
+bus this port names, and without one the battery runs with the precharge voltage
+uncontrolled.
+
+### Enabled and disabled ports
+
+A disabled port is still parsed and validated, but its pins are not allocated. Pin
+conflicts are only checked between *enabled* ports, which is what lets one file carry
+several wiring options for the same pins.
+
+- At most one enabled port per type, or per `(type, interface)` pair for `mcp2518fd`.
+  Bus ports are the exception: there may be several, but each enabled one needs an
+  `id` of its own.
+- Two enabled ports of the same type is an error.
+- No enabled port of a type simply means the feature is absent on this board.
+
+`enabled` describes what the board has, not what the installation uses. Whether a
+second battery is actually connected, what kind of switch is wired to the equipment
+stop input, and which inverter protocol is running all stay user settings in the web
+UI. The file only says which pins exist and where they go.
+
+The settings page follows the file the other way round too: it leaves out a setting
+whose port no enabled port provides, with the fields beneath it - equipment stop
+(`e_stop`), contactor control and its PWM options (`contactor_control`,
+`contactor_second_battery`, `contactor_third_battery`), the BMS power resets
+(`bms_power`), HIA4V1 precharge (`precharge_control`), the status LED pattern
+(`statusled`), SD logging (`sdcard`), the QNHCK2-16 and Custom Clamp current
+measurements (`current_sensor_adc`, the `ct` pin of `chademo`), and the double battery
+option of the BMW i3 (the `wup2` pin of `battery_wakeup`). A value saved for a missing
+port is kept but ignored until the port is back.
+
+The battery and inverter lists offer every integration, but some cannot run without a
+port: BMW i3 and CMP Smart Car need `battery_wakeup`, CHAdeMO needs `chademo` and
+`contactor_control`, Chargebyte CCS needs `contactor_control` and `bms_power`, and the
+three BYD-over-SMA inverters need `sma_enable`. While one of them is selected, a note
+under the list names the ports the file does not enable, with a link to the Hardware
+configuration page.
+
+### Port names
+
+`name` is free text and is what the web UI shows. For the ports that carry a
+communication interface - `nativecan`, `mcp2515`, `mcp2518fd` and `rs485` - it is also
+the name that appears in the battery, inverter and shunt interface selectors on the
+settings page, so a file naming its ports `CAN`, `CAN FD 1`, `CAN FD 2` and `RS485`
+produces exactly those four entries. Only configured interfaces are listed and
+initialised; an interface with no port behind it never appears.
+
+### CAN FD interfaces
+
+The firmware has two CAN FD interfaces for MCP2517FD/MCP2518FD controllers, each with a
+driver of its own, and an `mcp2518fd` port's `interface` - 1 or 2, and 1 when left out -
+says which of them the controller is. The interface settings store the interface that
+was picked, not the port, so they stay with the same controller when ports are
+reordered or disabled. `bus` cannot take its place: both controllers may share one SPI
+bus, as on the BECom. The MCP2515 has a single driver, so `mcp2515` has no such field.
+
+### Buses
+
+SPI and I2C devices sit on a bus port. An `spi` port gives a bus its `sck`, `mosi` and
+`miso`, an `i2c` port its `sda` and `scl`, and each has an `id`: letters, digits, `_` and
+`-`. A device port names the bus it sits on by that id in `bus`, and lists only its own
+pins - `cs`, `int` and `rst` for the SPI devices, none for the I2C ones.
+
+```json
+{ "type": "spi", "id": "spi_can", "name": "SPI (CAN FD)", "enabled": true,
+  "gpio": { "sck": 12, "mosi": 11, "miso": 13 } },
+{ "type": "mcp2518fd", "name": "CAN FD Battery 1", "enabled": true, "interface": 1,
+  "bus": "spi_can", "gpio": { "cs": 14, "int": 10 } }
+```
+
+An I2C device's `address` takes a number or a string such as `"0x3C"`, since JSON has
+no hex numbers. Without it the display is looked for at 0x3C, then 0x3D, as on the
+other boards, and the precharge DAC is taken to be at 0x61, unless its A0 pin moves it.
+
+An `i2c` port's `freq_hz` sets the clock for every device on the bus: 400 kHz unless
+it says otherwise, and 800 kHz at most. Lower it for long wires, or for a bus that
+relies on the chip's internal pull-ups, which are weak at about 45 kΩ; above 400 kHz
+the parser warns, since that is as fast as the SSD1306, and the MCP4725 outside its
+high-speed mode, are specified to go. On the CAN controller ports `freq_hz` is
+something else: the controller's crystal.
+
+An id is unique among enabled ports, but disabled alternatives may share one, so a
+file can describe two wirings of the same bus and the devices follow whichever is
+enabled. Enable a bus port together with the devices on it.
+
+The ESP32-S3 has two SPI controllers and two I2C controllers, so two of each kind of
+bus port at most. An `spi` port may name its controller in `spi_bus`, `fspi` or `hspi`;
+without it, the firmware gives it whichever is free. The firmware reserves a bus's
+lines once for all the devices on it, and drives every SPI chip select high at boot,
+so no chip takes another's traffic for its own.
+
+What may share an SPI bus is up to the drivers. The CAN controllers' driver takes its
+bus over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN
+controllers only - one MCP2515 and both MCP2518FD interfaces at most. The SD card goes
+through the Arduino SPI class and needs a bus without them. Devices can only share a bus
+they are wired to: a bus port's pins are the bus, so a chip with its own SCK, MOSI and
+MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a bus
+port of its own.
+
+## Validation
+
+Findings are reported in the boot log and on the hardware page, with the port name and
+the offending pin. Two severities:
+
+- **error** - the port is not enabled and reads as invalid. The rest of the
+  configuration still loads, so a single bad port does not push the board into
+  minimal mode.
+- **warning** - logged, and the port is enabled anyway.
+
+Setting `"strict": true` at the top level promotes every warning to an error.
+
+A port that leaves out a pin its type requires - one the schema lists as required - is
+rejected with an error such as `wup1 is required`.
+
+### ESP32-S3 pin rules
+
+Several rules depend on whether the firmware drives a pin or reads one that something
+else drives, because a strapping pin is sampled at reset, when our own outputs are
+still high impedance. A receive line - `rx`, `miso`, `sdo` - counts as externally
+driven.
+
+| Pins | Rule | Severity |
+|---|---|---|
+| 22-25 | Do not exist on this chip | error |
+| 26-32 | SPI flash | error |
+| 19, 20 | USB Serial/JTAG, in use because USB CDC is enabled | error |
+| Any pin used twice by enabled ports | Conflict | error |
+| 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
+| 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine, and then a file without `longpress_reset` has no AP button, rather than one that fights the LED | none |
+| `reset_hold` on a pin outside 0-21 | Not RTC-capable, so the latch is dropped and the port stays | warning |
+| `chademo.ct` or `current_sensor_adc.pin` outside 1-10 | ADC2 is unusable while Wi-Fi is up | error |
+| 45, 46 driven as an output | Strapping: VDD_SPI voltage and boot mode | warning |
+| 45, 46 read as an input that external equipment drives | A signal held at reset changes how the chip boots | warning |
+| 3 read as an input that external equipment drives | Straps the JTAG source, ignored unless EFUSE_STRAP_JTAG_SEL is burned | warning |
+| 3 driven as an output | Sampled at reset, when our output is high impedance | none |
+| 43, 44 | UART0, ROM bootloader output appears here after reset | warning |
+| 33-37 | Free only because PSRAM is left uninitialised | none |
+
+Strapping misuse warns rather than refusing, because shipping hardware does it: the
+BECom drives precharge from IO45. That works because the module has the VDD_SPI
+eFuse burned, but it is a module property the firmware cannot verify, so it says so
+and carries on. IO0 is the exception and is a hard error, because a board that will
+not leave download mode cannot be recovered through the web UI.
+
+## Files
+
+| File | Board | Pin layout |
+|---|---|---|
+| `waveshare-esp32s3-rs485-can.json` | Waveshare ESP32-S3-RS485-CAN | `Default (Status LED)` |
+| `waveshare-esp32s3-rs485-can_i2c-display.json` | Waveshare ESP32-S3-RS485-CAN | `Default (I2C Display)` |
+| `waveshare-esp32s3-rs485-can_triple.json` | The same board wired for three packs and two CAN FD interfaces | `Triple battery` |
+| `waveshare-esp32s3-can-2ch.json` | Waveshare ESP32-S3-CAN-2CH | `Default` |
+| `becom.json` | BECom | `Default` |
+| `lilygo-t2can-mcp2515.json` | LilyGo T-2CAN with an MCP2515 | `Default (WUP1 / WUP2)` |
+| `lilygo-t2can-mcp2515_i2c-display.json` | LilyGo T-2CAN with an MCP2515 | `Default (I2C Display)` |
+| `lilygo-t2can-mcp2515_estop-bms-power.json` | LilyGo T-2CAN with an MCP2515 | `Default (E-Stop / BMS Power)` |
+| `lilygo-t2can-mcp2518fd.json` | LilyGo T-2CAN with an MCP2518FD | `Default (WUP1 / WUP2)` |
+| `lilygo-t2can-mcp2518fd_i2c-display.json` | LilyGo T-2CAN with an MCP2518FD | `Default (I2C Display)` |
+| `lilygo-t2can-mcp2518fd_estop-bms-power.json` | LilyGo T-2CAN with an MCP2518FD | `Default (E-Stop / BMS Power)` |
+
+A file whose pin layout starts with `Default` describes its board as the board-specific
+firmware does: the same pins, CAN controllers and interfaces. Where that firmware has an
+IO option setting - *Configurable port* on the T-2CAN, *GPIO 1/2 function* on the
+Waveshare ESP32-S3-RS485-CAN - there is a file for each choice, named after it in
+brackets. A board moving over from that firmware by OTA works as before once the file
+matching its setting is uploaded, with the settings it already had. Where the
+board-specific firmware let two functions share a pin, as long as only one was used, the
+file enables one of them and keeps the other as a disabled port; the notes in the file say
+which. The Waveshare ESP32-S3-CAN-2CH has no board-specific firmware to match.
+
+The T-2CAN and T-2CAN FD files are different hardware, not a user choice. Pick from the ones
+that match the controller fitted to the board. With the wrong one the CAN driver fails to
+start, and the Events page reports a CAN-MCP addon or CAN-FD initialization failure.

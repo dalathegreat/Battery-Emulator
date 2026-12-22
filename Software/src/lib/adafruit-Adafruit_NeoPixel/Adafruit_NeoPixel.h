@@ -59,7 +59,7 @@ class Adafruit_NeoPixel {
   void setPixelColor(uint32_t c);
   void setPixelColor(uint16_t index, uint32_t c);
   void updateLength(void);
-#ifdef HW_LILYGO2CAN
+#if defined(HW_LILYGO2CAN) || defined(HW_UNIFIED_S3)
   void setColorOrder(uint32_t o);
 #endif
 
@@ -72,7 +72,7 @@ class Adafruit_NeoPixel {
   uint8_t rOffset = 0b01;  ///< Red index within each 3- or 4-byte pixel
   uint8_t gOffset = 0b00;  ///< Index of green byte
   uint8_t bOffset = 0b10;  ///< Index of blue byte
-#ifdef HW_LILYGO2CAN
+#if defined(HW_LILYGO2CAN) || defined(HW_UNIFIED_S3)
   uint32_t color_order = RGB;  ///< Holds LED Color order (RGB,GRB supported)
 #endif
 };

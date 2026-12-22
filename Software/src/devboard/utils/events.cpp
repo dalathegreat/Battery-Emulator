@@ -1,8 +1,10 @@
 #include "events.h"
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
+#include <atomic>
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 
 typedef struct {
@@ -332,7 +334,7 @@ static_assert(EVENT_CAN_BATTERY2_MISSING == EVENT_CAN_BATTERY_MISSING + 1 &&
 
 /* Returns the pack a battery specific event belongs to (1/2/3), or 0 when the event is not
    battery specific. Derived from the enum, so it cannot disagree with the event that was set. */
-static uint8_t event_battery_number(EVENTS_ENUM_TYPE event) {
+uint8_t event_battery_number(EVENTS_ENUM_TYPE event) {
   if (event < EVENT_BATTERY_FUSE || event > EVENT_CAN_BATTERY3_MISSING) {
     return 0;
   }
@@ -395,6 +397,17 @@ void clear_event(EVENTS_ENUM_TYPE event) {
   }
 }
 
+// Sets or clears an event according to the active flag.
+void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data) {
+  const EVENTS_STATE_TYPE state = events.entries[event].state;
+  const bool is_set = (state == EVENT_STATE_ACTIVE) || (state == EVENT_STATE_ACTIVE_LATCHED);
+  if (active && !is_set) {
+    set_event(event, data);
+  } else if (!active && is_set) {
+    clear_event(event);
+  }
+}
+
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms) {
   // Suppress the buffer-full / bus-error events of a single CAN interface for a while.
   if ((uint8_t)interface >= NO_CAN_INTERFACE) {
@@ -412,7 +425,23 @@ void reset_all_events() {
     events.entries[i].MQTTpublished = false;  // Not published by default
   }
   events.level = EVENT_LEVEL_INFO;
+  // Reassert any state-based events (such as equipment stop) which would need
+  // to remain active.
+  sync_state_events();
   update_bms_status();
+}
+
+// Lock to allow event resets from the webserver thread
+static std::atomic<bool> event_reset_requested{false};
+
+void request_reset_all_events() {
+  event_reset_requested.store(true);
+}
+
+void handle_reset_all_events_request() {
+  if (event_reset_requested.exchange(false)) {
+    reset_all_events();
+  }
 }
 
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
@@ -471,7 +500,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_12V_LOW:
       return "12V battery source below required voltage to safely close contactors. Inspect the supply/battery!";
     case EVENT_SOC_PLAUSIBILITY_ERROR:
-      return "SOC reported by battery not plausible. Restart battery!";
+      return "SOC reported by battery not plausible. Reset BMS!";
     case EVENT_SOC_UNAVAILABLE:
       return "SOC not sent by BMS. Calibrate BMS via app.";
     case EVENT_STALE_VALUE:

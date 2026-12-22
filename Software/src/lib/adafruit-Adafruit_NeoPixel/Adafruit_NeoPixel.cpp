@@ -28,7 +28,7 @@ void Adafruit_NeoPixel::setPin(int16_t p) {
   }
 }
 
-#ifdef HW_LILYGO2CAN
+#if defined(HW_LILYGO2CAN) || defined(HW_UNIFIED_S3)
 void Adafruit_NeoPixel::setColorOrder(uint32_t o) {
   color_order = o;
 }
@@ -50,7 +50,7 @@ void Adafruit_NeoPixel::setPixelColor(uint16_t index, uint32_t c) {
   }
   uint8_t* p = &pixels[index * 3];
   uint8_t r = (uint8_t)(c >> 16), g = (uint8_t)(c >> 8), b = (uint8_t)c;
-#ifdef HW_LILYGO2CAN
+#if defined(HW_LILYGO2CAN) || defined(HW_UNIFIED_S3)
   if (color_order == GRB) {  // GRB color order
     p[rOffset] = g;
     p[gOffset] = r;

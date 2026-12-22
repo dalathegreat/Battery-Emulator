@@ -1,0 +1,256 @@
+#include "DEYE-BOS-CAN.h"
+#include <Arduino.h>
+#include "../communication/can/comm_can.h"
+#include "../datalayer/datalayer.h"
+#include "../devboard/utils/common_functions.h"
+#include "../inverter/INVERTERS.h"
+
+namespace {
+inline void put_u16le(CAN_frame& f, int i, uint16_t v) {
+  f.data.u8[i] = (uint8_t)(v & 0xFF);
+  f.data.u8[i + 1] = (uint8_t)(v >> 8);
+}
+// Pylon/Deye current encoding: 0.1 A with +30000 offset (30000 = 0 A, below = charging)
+inline uint16_t current_with_offset(int32_t dA) {
+  int32_t v = dA + 30000;
+  return (uint16_t)(v < 0 ? 0 : (v > 65535 ? 65535 : v));
+}
+// Pylon temperature encoding: 0.1 degC with +100 degC offset
+inline uint16_t temp_pylon(int16_t dC) {
+  int v = (int)dC + 1000;
+  return (uint16_t)(v < 0 ? 0 : v);
+}
+// Deye per-tower temperature encoding: whole degC + 40
+inline uint16_t temp_deye(int16_t dC) {
+  int v = dC / 10 + 40;
+  return (uint16_t)(v < 0 ? 0 : v);
+}
+}  // namespace
+
+void DeyeBOSInverter::
+    update_values() {  //This function maps all the values fetched from battery CAN to the correct CAN messages
+
+  //Check what discharge and charge cutoff voltages to send
+  if (datalayer.battery_settings.user_set_voltage_limits_active) {  //If user is requesting a specific voltage
+    discharge_cutoff_voltage_dV = datalayer.battery_settings.max_user_set_discharge_voltage_dV;
+    charge_cutoff_voltage_dV = datalayer.battery_settings.max_user_set_charge_voltage_dV;
+  } else {
+    discharge_cutoff_voltage_dV = (datalayer.aggregate.min_design_voltage_dV + VOLTAGE_OFFSET_DV);
+    charge_cutoff_voltage_dV = (datalayer.aggregate.max_design_voltage_dV - VOLTAGE_OFFSET_DV);
+  }
+
+  const bool fault = datalayer.system.status.system_status == FAULT;
+  const uint16_t max_charge_dA = fault ? 0 : datalayer.aggregate.max_charge_current_dA;
+  const uint16_t max_discharge_dA = fault ? 0 : datalayer.aggregate.max_discharge_current_dA;
+  const bool charge_allowed = max_charge_dA != 0;
+  const bool discharge_allowed = max_discharge_dA != 0;
+
+  // System description (0x7320)
+  int modules = user_selected_inverter_modules;
+  if (modules <= 0) {
+    // 16 cells x 3.6 V = 57.6 V max per module (round to nearest)
+    modules = (datalayer.aggregate.max_design_voltage_dV + 288) / 576;
+    if (modules < 1)
+      modules = 1;
+  }
+  int cells_per_module =
+      user_selected_inverter_cells_per_module > 0 ? user_selected_inverter_cells_per_module : CELLS_PER_MODULE;
+  int voltage_level =
+      user_selected_inverter_voltage_level > 0 ? user_selected_inverter_voltage_level : VOLTS_PER_MODULE * modules;
+  int ah = user_selected_inverter_ah_capacity > 0 ? user_selected_inverter_ah_capacity : AH_CAPACITY;
+  put_u16le(PYLON_7320, 0, TOWERS);
+  PYLON_7320.data.u8[2] = (uint8_t)modules;
+  PYLON_7320.data.u8[3] = (uint8_t)cells_per_module;
+  put_u16le(PYLON_7320, 4, (uint16_t)voltage_level);
+  put_u16le(PYLON_7320, 6, (uint16_t)(ah * TOWERS));
+
+  const uint16_t soc = datalayer.aggregate.reported_soc / 100;  // %
+  const uint16_t soh = datalayer.aggregate.soh_pptt / 100;      // %
+
+  // 0x4210 ensemble: voltage 0.1 V, current (30000 - current_dA so charging is < 30000), temperature, SOC %, SOH %
+  put_u16le(PYLON_4210, 0, datalayer.aggregate.voltage_dV);
+  put_u16le(PYLON_4210, 2, current_with_offset(-datalayer.aggregate.current_dA));
+  put_u16le(PYLON_4210, 4, temp_pylon(datalayer.aggregate.temperature_max_dC));
+  PYLON_4210.data.u8[6] = (uint8_t)soc;
+  PYLON_4210.data.u8[7] = (uint8_t)soh;
+
+  // 0x4220 limits: cut-off voltages 0.1 V, max charge / discharge current (0.1 A, +30000)
+  put_u16le(PYLON_4220, 0, charge_cutoff_voltage_dV);
+  put_u16le(PYLON_4220, 2, discharge_cutoff_voltage_dV);
+  put_u16le(PYLON_4220, 4, current_with_offset(max_charge_dA));
+  put_u16le(PYLON_4220, 6, current_with_offset(max_discharge_dA));
+
+  // 0x4230 cell voltage extremes (mV) + cell numbers (not known: 1)
+  put_u16le(PYLON_4230, 0, datalayer.aggregate.cell_max_voltage_mV);
+  put_u16le(PYLON_4230, 2, datalayer.aggregate.cell_min_voltage_mV);
+  put_u16le(PYLON_4230, 4, 1);
+  put_u16le(PYLON_4230, 6, 1);
+
+  // 0x4240 / 0x4270 cell / module temperature extremes + numbers (the battery sends the same values in both)
+  put_u16le(PYLON_4240, 0, temp_pylon(datalayer.aggregate.temperature_max_dC));
+  put_u16le(PYLON_4240, 2, temp_pylon(datalayer.aggregate.temperature_min_dC));
+  put_u16le(PYLON_4240, 4, 1);
+  put_u16le(PYLON_4240, 6, 1);
+  PYLON_4270.data = PYLON_4240.data;
+
+  // 0x4250 status (matches 0x080486E4): 0 = Sleep (fault/relays open), 1 = Charge (> +3.0 A),
+  // 2 = Discharge (< -3.0 A), 3 = Idle (relays closed, within +/-3.0 A)
+  uint8_t status_4250 = 0;
+  uint8_t status_5310 = 0;
+  if (!fault) {
+    if (datalayer.aggregate.current_dA > 30) {
+      status_4250 = 1;
+      status_5310 = 1;
+    } else if (datalayer.aggregate.current_dA < -30) {
+      status_4250 = 2;
+      status_5310 = 2;
+    } else {
+      status_4250 = 3;  // Idle (relays closed)
+      status_5310 = 0;  // 0x5310 uses #0x7e5 (0=idle, 1=chg, 2=dis)
+    }
+  }
+  PYLON_4250.data.u8[0] = status_4250;
+  PYLON_5310.data.u8[3] = status_5310;
+
+  // 0x4260 module voltage extremes (mV, 16-bit, 0.1 V resolution) derived from pack voltage / emulated modules
+  // so NMC packs (e.g. 108S) stay consistent with the emulated 16S Deye LFP module count
+  int32_t mod_voltage_mV = ((int32_t)datalayer.aggregate.voltage_dV / modules) * 100;
+  if (mod_voltage_mV > 65500)
+    mod_voltage_mV = 65500;
+  put_u16le(PYLON_4260, 0, (uint16_t)mod_voltage_mV);
+  put_u16le(PYLON_4260, 2, (uint16_t)mod_voltage_mV);
+  put_u16le(PYLON_4260, 4, 1);
+  put_u16le(PYLON_4260, 6, 1);
+
+  // 0x4280 charge / discharge forbidden
+  PYLON_4280.data.u8[0] = charge_allowed ? 0x00 : 0xAA;
+  PYLON_4280.data.u8[1] = discharge_allowed ? 0x00 : 0xAA;
+
+  // 0x5210 tower 1: voltage 0.1 V, current (30000 - current_dA), temperature degC+40, SOC %, SOH %
+  put_u16le(PYLON_5210, 0, datalayer.aggregate.voltage_dV);
+  put_u16le(PYLON_5210, 2, current_with_offset(-datalayer.aggregate.current_dA));
+  put_u16le(PYLON_5210, 4, temp_deye(datalayer.aggregate.temperature_max_dC));
+  PYLON_5210.data.u8[6] = (uint8_t)soc;
+  PYLON_5210.data.u8[7] = (uint8_t)soh;
+
+  // 0x5220 tower cell voltages: max mV, module, cell, min mV, module, cell
+  put_u16le(PYLON_5220, 0, datalayer.aggregate.cell_max_voltage_mV);
+  PYLON_5220.data.u8[2] = 1;
+  PYLON_5220.data.u8[3] = 1;
+  put_u16le(PYLON_5220, 4, datalayer.aggregate.cell_min_voltage_mV);
+  PYLON_5220.data.u8[6] = 1;
+  PYLON_5220.data.u8[7] = 1;
+
+  // 0x5230 tower cell temperatures: max degC+40 (u16), module, sensor, min degC+40 (u16), module, sensor
+  put_u16le(PYLON_5230, 0, temp_deye(datalayer.aggregate.temperature_max_dC));
+  PYLON_5230.data.u8[2] = 1;
+  PYLON_5230.data.u8[3] = 0;
+  put_u16le(PYLON_5230, 4, temp_deye(datalayer.aggregate.temperature_min_dC));
+  PYLON_5230.data.u8[6] = 1;
+  PYLON_5230.data.u8[7] = 0;
+
+  // 0x5240 tower current limits: charge, discharge (0.1 A, no offset)
+  put_u16le(PYLON_5240, 0, max_charge_dA);
+  put_u16le(PYLON_5240, 2, max_discharge_dA);
+
+  // 0x5250 byte 0: BMS state machine (#0x83a: 0x04 = normal running, 0xF9 = fault/open); byte 1: module count
+  PYLON_5250.data.u8[0] = fault ? 0xF9 : 0x04;
+  PYLON_5250.data.u8[1] = (uint8_t)modules;
+
+  // 0x52A0 byte 1: modules present
+  PYLON_52A0.data.u8[1] = modules > 0 ? 1 : 0;
+
+  // 0x5280 HV voltage measurement points (0.1 V): #0x7db (b0-1), #0x7d6 tower (b2-3), #0x7da (b4-5)
+  put_u16le(PYLON_5280, 0, datalayer.aggregate.voltage_dV);
+  put_u16le(PYLON_5280, 2, datalayer.aggregate.voltage_dV);
+  put_u16le(PYLON_5280, 4, datalayer.aggregate.voltage_dV);
+
+  // 0x52F0 byte 0 (matches 0x08054178): bit 0 = K- main negative (#0xFAA),
+  // bit 2 = charge relay (#0xFAB), bit 3 = discharge relay (#0xFAC) -> 0x0D when running
+  PYLON_52F0.data.u8[0] = (!fault ? 0x01 : 0x00) | (charge_allowed ? 0x04 : 0x00) | (discharge_allowed ? 0x08 : 0x00);
+}
+
+void DeyeBOSInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
+  switch (rx_frame.ID) {
+    case 0x4200:  // Inverter request / heartbeat
+    case 0x4203:  // Inverter RTC time sync
+      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+      break;
+    case 0x4201:  // Challenge (HVCUE1625C16N01), answered on 0x4202 with SHA-256 of the 8 data bytes
+      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+      send_challenge_response(rx_frame, 0x4202);
+      break;
+    case 0x4204:  // Challenge (BOS-G Pro HVCUE1626711PWN01), answered on 0x4205 with SHA-256 of the 8 data bytes
+      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+      send_challenge_response(rx_frame, 0x4205);
+      break;
+    default:
+      break;
+  }
+}
+
+void DeyeBOSInverter::transmit_can(unsigned long currentMillis) {
+  // Same dispatcher as the battery firmware: every 10 ms tick the table is scanned in order, each slot's
+  // counter advances, and the scan stops at the first due frame, which is sent. Slots after it miss that
+  // tick, so the 5 s frames actually repeat about every 5.5 s and gaps inside a burst slowly grow -
+  // exactly what the real battery does.
+  if (!tickStarted) {
+    previousTickMillis = currentMillis;
+    tickStarted = true;
+  }
+  int ticks = 0;
+  while (currentMillis - previousTickMillis >= TICK_MS && ticks < 100) {
+    previousTickMillis += TICK_MS;
+    ticks++;
+    for (auto& slot : schedule) {
+      if (slot.elapsed < 65000)
+        slot.elapsed++;
+      if (slot.elapsed >= slot.period) {
+        if (slot.frame == &PYLON_52D0) {
+          PYLON_52D0.data.u8[7] = counter_52d0++;
+        }
+        transmit_can_frame(slot.frame);
+        slot.elapsed = 0;
+        break;
+      }
+    }
+  }
+  if (ticks == 100)
+    previousTickMillis = currentMillis;  // far behind (e.g. first call): resynchronise
+}
+
+void DeyeBOSInverter::send_challenge_response(const CAN_frame& challenge, uint32_t response_id) {
+  // Matches Deye HVCU firmware (V2.05.1): 8 bytes are always hashed (bytes beyond
+  // DLC taken as zero), and the reply is the first 8 bytes of the digest.
+  uint8_t msg[8] = {0};
+  for (int i = 0; i < 8 && i < challenge.DLC; i++) {
+    msg[i] = challenge.data.u8[i];
+  }
+  uint8_t digest[32];
+  sha256_short(msg, 8, digest);
+  CAN_frame* reply = (response_id == 0x4205) ? &PYLON_4205 : &PYLON_4202;
+  for (int i = 0; i < 8; i++) {
+    reply->data.u8[i] = digest[i];
+  }
+  transmit_can_frame(reply);
+}
+
+bool DeyeBOSInverter::setup() {
+  //Randomize the serial number based on the devices MAC address.
+  //The serial numbers are numbers between 0 to 9
+  uint64_t mac64 = ESP.getEfuseMac();
+  // "2505" prefix + 12 decimal digits derived from the MAC, printed as two halves of 6 digits: the
+  // nano printf of the size-optimised builds has no 64-bit formats, so it cannot print "%012llu"
+  const uint64_t digits = mac64 % 1000000000000ULL;
+  char serial[17];  // 16 digits + NUL
+  snprintf(serial, sizeof(serial), "2505%06lu%06lu", (unsigned long)(digits / 1000000),
+           (unsigned long)(digits % 1000000));
+
+  // Bytes 0..7 -> 0x52B0, bytes 8..15 -> 0x52C0
+  for (int i = 0; i < 8; i++) {
+    PYLON_52B0.data.u8[i] = (uint8_t)serial[i];
+    PYLON_52C0.data.u8[i] = (uint8_t)serial[i + 8];
+  }
+
+  return true;
+}

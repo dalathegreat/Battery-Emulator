@@ -26,19 +26,26 @@ void VolvoSpaBattery::
 
   datalayer.battery.status.max_discharge_power_W = HvBattPwrLimDchaSlowAgi * 1000;  //kW to W
   datalayer.battery.status.max_charge_power_W = HvBattPwrLimChrgSlowAgi * 1000;     //kW to W
+  if (user_selected_volvo_inspection_mode) {  //Contactors are held open, so there is no power to offer
+    datalayer.battery.status.max_discharge_power_W = 0;
+    datalayer.battery.status.max_charge_power_W = 0;
+  }
   datalayer.battery.status.temperature_min_dC = BATT_T_MIN;
   datalayer.battery.status.temperature_max_dC = BATT_T_MAX;
 
   datalayer.battery.status.cell_max_voltage_mV = CELL_U_MAX * 10;  // Use min/max reported from BMS
   datalayer.battery.status.cell_min_voltage_mV = CELL_U_MIN * 10;
 
-  //Map all cell voltages to the global array
+  //Map the last completed cell voltage sweep to the global array. The working buffer is filled module by module
+  //over many CAN round trips, and an unfinished sweep is abandoned after 60s, so mapping it directly would mix
+  //cells from two different sweeps.
   for (int i = 0; i < 108; ++i) {
-    datalayer.battery.status.cell_voltages_mV[i] = cell_voltages[i];
+    datalayer.battery.status.cell_voltages_mV[i] = cell_voltages_complete[i];
   }
 
-  //If we have enough cell values populated (atleast 96 read) AND number_of_cells not initialized yet
-  if (cell_voltages[95] > 0 && datalayer.battery.info.number_of_cells == 0) {
+  //If a completed sweep has populated at least 96 cells AND number_of_cells not initialized yet. Checking only
+  //completed sweeps also means a 108S pack cannot be taken for 96S when this runs midway through the first sweep.
+  if (cell_voltages_complete[95] > 0 && datalayer.battery.info.number_of_cells == 0) {
     // We can determine whether we have 96S or 108S battery
     if (datalayer.battery.status.cell_voltages_mV[107] > 0) {
       datalayer.battery.info.number_of_cells = 108;
@@ -262,6 +269,7 @@ void VolvoSpaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
             transmit_can_frame(&VOLVO_CELL_U_Req);  //Send cell voltage read request for next module
           } else {                                  //Last pack read, calculate min/max cell voltage
             cell_voltage_read_in_progress = false;
+            memcpy(cell_voltages_complete, cell_voltages, sizeof(cell_voltages));  //Publish the whole sweep at once
             min_max_voltage[0] = 9999;
             min_max_voltage[1] = 0;
             for (cellcounter = 0; cellcounter < 108; cellcounter++) {
@@ -389,7 +397,9 @@ void VolvoSpaBattery::transmit_can(unsigned long currentMillis) {
     transmit_can_frame(&VOLVO_536);  //Send 0x536 Network managing frame to keep BMS alive
     transmit_can_frame(&VOLVO_372);  //Send 0x372 ECMAmbientTempCalculated
 
-    if ((datalayer.system.status.system_status == ACTIVE) && startedUp) {
+    // Inspection mode never asks the BECM to close: without a DC/DC load on the HV side, closing latches a
+    // permanent "contactor welded" fault. It keeps sending the open request, as in FAULT or equipment stop.
+    if ((datalayer.system.status.system_status == ACTIVE) && startedUp && !user_selected_volvo_inspection_mode) {
       datalayer.system.status.battery_allows_contactor_closing = true;
       transmit_can_frame(&VOLVO_140_CLOSE);  //Send 0x140 Close contactors message
     } else {  //datalayer.battery.status.bms_status == FAULT , OR inverter requested opening contactors, OR system not started yet
@@ -416,7 +426,9 @@ void VolvoSpaBattery::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis1s >= INTERVAL_1_S) {
     previousMillis1s = currentMillis;
 
-    if (!startedUp) {
+    // The erase only clears DTCs that would stop the contactors closing. Inspection mode never closes them,
+    // so it leaves the stored DTCs in place for a DTC readout of the pack.
+    if (!startedUp && !user_selected_volvo_inspection_mode) {
       transmit_can_frame(&VOLVO_DTC_Erase);  //Erase any DTCs preventing startup
       DTC_reset_counter++;
       if (DTC_reset_counter > 1) {  // Performed twice before starting

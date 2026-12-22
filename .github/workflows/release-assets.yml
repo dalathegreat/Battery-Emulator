@@ -42,10 +42,21 @@ jobs:
         path: ./output
         merge-multiple: true
 
+    # The board files of the release, which the web installer offers with its
+    # Unified images.
+    - name: Check out the board configurations of the release
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ steps.vars.outputs.tag }}
+        path: source
+        sparse-checkout: web_data/board-config
+        persist-credentials: false
+
     - name: 🌐 Deploy to Web Installer repo
       env:
         WEB_INSTALLER_PUSH_TOKEN: ${{ secrets.WEB_INSTALLER_PUSH_TOKEN }}
         REPO_OWNER: ${{ github.repository_owner }}
+        TAG: ${{ steps.vars.outputs.tag }}
       run: |
         git clone https://$WEB_INSTALLER_PUSH_TOKEN@github.com/$REPO_OWNER/BE-Web-Installer web-installer
         cd web-installer
@@ -53,6 +64,15 @@ jobs:
         git config --global user.email "github-actions[bot]@users.noreply.github.com"
         mkdir -p images/${{ steps.vars.outputs.tag }}
         cp ../output/*.factory.bin ../output/*.ota.bin images/${{ steps.vars.outputs.tag }}/
+        # The board files as they are at this release, next to its images: the
+        # installer offers configs/<tag>/unified_esp32s3/ with the Unified images
+        # of <tag>, each image the files for its flash size. The schema goes
+        # along, unlisted. Releases from before the board files have none.
+        if [ -d ../source/web_data/board-config ]; then
+          rm -rf "configs/$TAG/unified_esp32s3"
+          mkdir -p "configs/$TAG/unified_esp32s3"
+          cp ../source/web_data/board-config/*.json "configs/$TAG/unified_esp32s3/"
+        fi
         # Rebuild the static release list read by docs/index.html, so the
         # installer page does not have to query the rate-limited GitHub API.
         python3 - <<'EOF'
@@ -63,6 +83,7 @@ jobs:
         pathlib.Path('docs/images.json').write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
         EOF
         git add images docs/images.json
+        if [ -d configs ]; then git add configs; fi
         git commit -m "Deploy from GitHub Actions"
         git push origin main
 
