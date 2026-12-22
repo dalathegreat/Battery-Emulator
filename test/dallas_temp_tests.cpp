@@ -9,16 +9,17 @@
 #include "../Software/src/devboard/espnow/espnow.h"
 #include "../Software/src/devboard/hal/one_wire_bus.h"
 
-/* The DS18B20 driver of the Unified firmware on a simulated 1-Wire bus: the devices on it see the
-   single bits the driver sends and answer the way their datasheet says, down to dropping out of a
-   search. The timing of the bits is the GPIO's part and needs real hardware. */
+/* The temperature sensor driver of the Unified firmware on a simulated 1-Wire bus: the devices on it
+   see the single bits the driver sends and answer the way their datasheets say, down to dropping out
+   of a search. The timing of the bits is the GPIO's part and needs real hardware. */
 namespace {
 
 constexpr uint8_t TEMPERATURE_LSB = 0;
 constexpr uint8_t TEMPERATURE_MSB = 1;
 constexpr uint8_t ALARM_HIGH = 2;
 constexpr uint8_t ALARM_LOW = 3;
-constexpr uint8_t CONFIGURATION = 4;
+constexpr uint8_t CONFIGURATION = 4;  // reserved in a DS18S20, as is the next one
+constexpr uint8_t COUNT_REMAIN = 6;
 
 // An address with the checksum that makes it valid
 uint64_t address_of(uint64_t serial, uint8_t family = ONE_WIRE_FAMILY_DS18B20) {
@@ -31,20 +32,27 @@ uint64_t address_of(uint64_t serial, uint8_t family = ONE_WIRE_FAMILY_DS18B20) {
 }
 
 struct SimulatedSensor {
-  explicit SimulatedSensor(uint64_t rom) : address(rom) { power_up(); }
+  explicit SimulatedSensor(uint64_t rom) : address(rom), is_ds18s20(one_wire_family(rom) == ONE_WIRE_FAMILY_DS18S20) {
+    power_up();
+  }
 
   // What the sensor comes up with, the alarm limits and the resolution from its EEPROM
   void power_up() {
     set_temperature(85 * 16);
     scratchpad[ALARM_HIGH] = 0x4B;
     scratchpad[ALARM_LOW] = 0x46;
-    scratchpad[CONFIGURATION] = 0x7F;
+    scratchpad[CONFIGURATION] = is_ds18s20 ? 0xFF : 0x7F;
     state = State::Idle;
   }
 
   void set_temperature(int16_t sixteenths) {
-    scratchpad[TEMPERATURE_LSB] = sixteenths & 0xFF;
-    scratchpad[TEMPERATURE_MSB] = sixteenths >> 8;
+    int16_t value = sixteenths;
+    if (is_ds18s20) {
+      value = (sixteenths * 2 + 8) >> 4;  // rounded to 1/2 °C
+      scratchpad[COUNT_REMAIN] = 12 - (sixteenths - (value >> 1) * 16);
+    }
+    scratchpad[TEMPERATURE_LSB] = value & 0xFF;
+    scratchpad[TEMPERATURE_MSB] = value >> 8;
   }
 
   void reset() {
@@ -85,14 +93,18 @@ struct SimulatedSensor {
       state = shift == 0x4E ? State::TakeScratchpad : shift == 0xBE ? State::SendScratchpad : State::Idle;
       if (shift == 0x44) {
         conversions++;
-        const int unused_bits = 3 - (scratchpad[CONFIGURATION] >> 5 & 3);
+        const int unused_bits = is_ds18s20 ? 0 : 3 - (scratchpad[CONFIGURATION] >> 5 & 3);
         set_temperature(temperature | ((1 << unused_bits) - 1));  // undefined, so as wrong as can be
       }
-    } else if (state == State::TakeScratchpad && bits == 24) {
+    } else if (state == State::TakeScratchpad && bits == (is_ds18s20 ? 16 : 24)) {
       scratchpad[ALARM_HIGH] = shift;
       scratchpad[ALARM_LOW] = shift >> 8;
-      scratchpad[CONFIGURATION] = shift >> 16;
-      state = State::Idle;
+      if (!is_ds18s20) {
+        scratchpad[CONFIGURATION] = shift >> 16;
+      }
+      state = State::Written;
+    } else if (state == State::Written) {
+      written_too_much = true;
     } else {
       return;
     }
@@ -101,12 +113,14 @@ struct SimulatedSensor {
   }
 
   const uint64_t address;
+  const bool is_ds18s20;
   int16_t temperature = 20 * 16;  // what the next conversion measures, in 1/16 °C
   int conversions = 0;
+  bool written_too_much = false;  // more bytes than its scratchpad takes
   uint8_t scratchpad[8] = {0, 0, 0, 0, 0, 0xFF, 0x0C, 0x10};
 
  private:
-  enum class State { Idle, RomCommand, Search, MatchRom, Command, TakeScratchpad, SendScratchpad };
+  enum class State { Idle, RomCommand, Search, MatchRom, Command, TakeScratchpad, Written, SendScratchpad };
   State state = State::Idle;
   int bits = 0;
   uint64_t shift = 0;
@@ -193,6 +207,13 @@ TEST(OneWireAddress, ChecksumTellsAMistypedAddress) {
   EXPECT_FALSE(one_wire_address_valid(0));  // what a line held low reads as
 }
 
+TEST(OneWireAddress, FamilyCodeTellsTheSensors) {
+  EXPECT_STREQ(one_wire_sensor_model(address_of(1, 0x28)), "DS18B20");
+  EXPECT_STREQ(one_wire_sensor_model(address_of(1, 0x10)), "DS18S20");
+  EXPECT_STREQ(one_wire_sensor_model(address_of(1, 0x22)), "DS1822");
+  EXPECT_EQ(one_wire_sensor_model(address_of(1, 0x01)), nullptr);
+}
+
 TEST(OneWireSearch, FindsEveryDevice) {
   SimulatedBus bus;
   EXPECT_TRUE(bus.search().empty());
@@ -257,6 +278,73 @@ TEST(DallasTempTest, ReadsTheDatasheetsTemperatures) {
     ASSERT_TRUE(sensor.temperature(celsius)) << example.celsius;
     EXPECT_EQ(celsius, example.celsius);
   }
+}
+
+// The examples of the DS18S20 datasheet, which counts in 1/2 °C
+TEST(DallasTempTest, DecodesTheDs18s20sTemperatures) {
+  const struct {
+    uint16_t raw;
+    float celsius;
+  } examples[] = {{0x00AA, 85}, {0x0032, 25}, {0x0001, 0.5}, {0x0000, 0}, {0xFFFF, -0.5}, {0xFFCE, -25}, {0xFF92, -55}};
+  SimulatedBus bus;
+  SimulatedSensor& device = bus.add(address_of(1, ONE_WIRE_FAMILY_DS18S20));
+  DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 5);
+  uint32_t now_ms = 0;
+  float celsius;
+  for (const auto& example : examples) {
+    device.temperature = example.celsius * 16;
+    run(sensor, now_ms, 5000);
+    EXPECT_EQ(device.scratchpad[TEMPERATURE_LSB] | device.scratchpad[TEMPERATURE_MSB] << 8, example.raw);
+    ASSERT_TRUE(sensor.temperature(celsius)) << example.celsius;
+    EXPECT_EQ(celsius, example.celsius);
+  }
+  EXPECT_FALSE(device.written_too_much);
+}
+
+// The counters of a DS18S20 bring it to the same 1/16 °C as the other two
+TEST(DallasTempTest, EveryModelReadsTheWholeRange) {
+  for (uint8_t family : {ONE_WIRE_FAMILY_DS18B20, ONE_WIRE_FAMILY_DS18S20, ONE_WIRE_FAMILY_DS1822}) {
+    SimulatedBus bus;
+    SimulatedSensor& device = bus.add(address_of(1, family));
+    DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 5);
+    uint32_t now_ms = 0;
+    for (int sixteenths = -55 * 16; sixteenths <= 125 * 16; sixteenths += 7) {
+      device.temperature = sixteenths;
+      run(sensor, now_ms, 5000);
+      float celsius;
+      ASSERT_TRUE(sensor.temperature(celsius)) << sixteenths;
+      EXPECT_EQ(celsius, sixteenths / 16.0f);
+    }
+    EXPECT_FALSE(device.written_too_much);
+  }
+}
+
+TEST(DallasTempTest, ResolutionSetsTheStepsOfADs18s20Too) {
+  SimulatedBus bus;
+  SimulatedSensor& device = bus.add(address_of(1, ONE_WIRE_FAMILY_DS18S20));
+  device.temperature = 25 * 16 + 15;  // 25.9375 °C
+  const float expected[] = {25.5, 25.75, 25.875, 25.9375};
+  for (uint8_t resolution = 9; resolution <= 12; resolution++) {
+    DallasTemp sensor(bus, "s1", "Sensor 1", device.address, resolution, 60);
+    uint32_t now_ms = 0;
+    run(sensor, now_ms, ONE_READING_MS);
+    float celsius;
+    ASSERT_TRUE(sensor.temperature(celsius));
+    EXPECT_EQ(celsius, expected[resolution - 9]);
+  }
+}
+
+TEST(DallasTempTest, SurvivesADs18s20WithoutItsCounters) {
+  SimulatedBus bus;
+  SimulatedSensor& device = bus.add(address_of(1, ONE_WIRE_FAMILY_DS18S20));
+  device.scratchpad[7] = 0;  // count per degree
+  device.temperature = 21 * 16 + 8;
+  DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 60);
+  uint32_t now_ms = 0;
+  run(sensor, now_ms, ONE_READING_MS);
+  float celsius;
+  ASSERT_TRUE(sensor.temperature(celsius));
+  EXPECT_EQ(celsius, 21.5);
 }
 
 TEST(DallasTempTest, ReadsAtTheConfiguredResolution) {
@@ -384,24 +472,26 @@ TEST(DallasTempTest, HasNoReadingFromALineStuckLow) {
 
 // 85 °C is what the sensor reads until it has converted once since it got its supply
 TEST(DallasTempTest, TellsTheStartUpValueFromA85DegreeReading) {
-  SimulatedBus bus;
-  SimulatedSensor& device = bus.add(address_of(1));
-  DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 60);
-  device.temperature = 85 * 16;
-  uint32_t now_ms = 0;
-  float celsius;
-  run(sensor, now_ms, ONE_READING_MS);
-  ASSERT_TRUE(sensor.temperature(celsius));
-  EXPECT_EQ(celsius, 85);
+  for (uint8_t family : {ONE_WIRE_FAMILY_DS18B20, ONE_WIRE_FAMILY_DS18S20}) {
+    SimulatedBus bus;
+    SimulatedSensor& device = bus.add(address_of(1, family));
+    DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 60);
+    device.temperature = 85 * 16;
+    uint32_t now_ms = 0;
+    float celsius;
+    run(sensor, now_ms, ONE_READING_MS);
+    ASSERT_TRUE(sensor.temperature(celsius));
+    EXPECT_EQ(celsius, 85);
 
-  // The supply drops while it converts, every time
-  now_ms += 60000;
-  for (uint32_t i = 0; i < 5000; i++) {
-    if (sensor.update(now_ms++)) {
-      device.power_up();
+    // The supply drops while it converts, every time
+    now_ms += 60000;
+    for (uint32_t i = 0; i < 5000; i++) {
+      if (sensor.update(now_ms++)) {
+        device.power_up();
+      }
     }
+    EXPECT_FALSE(sensor.temperature(celsius));
   }
-  EXPECT_FALSE(sensor.temperature(celsius));
 }
 
 TEST(DallasTempTest, WithoutAnAddressTakesTheOnlySensor) {
@@ -424,14 +514,15 @@ TEST(DallasTempTest, WithoutAnAddressTakesTheOnlySensor) {
   EXPECT_EQ(sensor.address(), address_of(1));
   EXPECT_TRUE(sensor.temperature(celsius));
 
-  // Replaced by another one
+  // Replaced by another one, of another model
   bus.remove(address_of(1));
   run(sensor, now_ms, 5000);
   EXPECT_FALSE(sensor.temperature(celsius));
-  bus.add(address_of(3));
+  bus.add(address_of(3, ONE_WIRE_FAMILY_DS18S20));
   run(sensor, now_ms, 5000);
-  EXPECT_EQ(sensor.address(), address_of(3));
-  EXPECT_TRUE(sensor.temperature(celsius));
+  EXPECT_EQ(sensor.address(), address_of(3, ONE_WIRE_FAMILY_DS18S20));
+  ASSERT_TRUE(sensor.temperature(celsius));
+  EXPECT_EQ(celsius, 20);
 }
 
 TEST(DallasTempTest, WithAnAddressTakesNoOtherSensor) {

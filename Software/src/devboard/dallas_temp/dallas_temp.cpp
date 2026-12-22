@@ -5,7 +5,7 @@
 #include "../utils/logging.h"
 
 namespace {
-// DS18B20 commands
+// The sensors' commands
 constexpr uint8_t CONVERT_T = 0x44;
 constexpr uint8_t WRITE_SCRATCHPAD = 0x4E;
 constexpr uint8_t READ_SCRATCHPAD = 0xBE;
@@ -22,6 +22,21 @@ constexpr uint8_t ALARM_LOW = 0x80;  // -128
 constexpr int16_t POWER_ON_READING = 85 * 16;  // what the sensor reads until its first conversion
 
 const char* const NO_ANSWER = "no answer, check its wiring and its address";
+
+/* The temperature in 1/16 °C. A DS18S20 rounds it to 1/2 °C, and gives the rest in two counters:
+   whole degrees - 0.25 + (count per degree - count remaining) / count per degree */
+int16_t decode_temperature(const uint8_t* scratchpad, bool ds18s20) {
+  const int16_t raw = scratchpad[0] | (scratchpad[1] << 8);
+  if (!ds18s20) {
+    return raw;
+  }
+  const int count_remaining = scratchpad[6];
+  const int count_per_degree = scratchpad[7];
+  if (count_per_degree == 0) {
+    return raw * 8;
+  }
+  return (raw >> 1) * 16 - 4 + 16 * (count_per_degree - count_remaining) / count_per_degree;
+}
 }  // namespace
 
 DallasTemp::DallasTemp(OneWireBus& bus, const std::string& id, const std::string& name, uint64_t address,
@@ -90,8 +105,8 @@ const char* DallasTemp::find_address() {
   if (found.size() > 1) {
     return "several devices on its bus, so its port needs an address";
   }
-  if (one_wire_family(found[0]) != ONE_WIRE_FAMILY_DS18B20) {
-    return "the device on its bus is not a DS18B20";
+  if (one_wire_sensor_model(found[0]) == nullptr) {
+    return "the device on its bus is not a supported sensor";
   }
   address_ = found[0];
   LOG_SET_NEXT_SEVERITY(6);  // info
@@ -107,7 +122,9 @@ const char* DallasTemp::start_conversion() {
   bus_.write_byte(WRITE_SCRATCHPAD);
   bus_.write_byte(ALARM_HIGH);
   bus_.write_byte(ALARM_LOW);
-  bus_.write_byte(((resolution_ - 9) << 5) | 0x1F);
+  if (one_wire_family(address_) != ONE_WIRE_FAMILY_DS18S20) {  // which always measures at its full resolution
+    bus_.write_byte(((resolution_ - 9) << 5) | 0x1F);
+  }
   if (!bus_.select(address_)) {
     return NO_ANSWER;
   }
@@ -120,7 +137,7 @@ const char* DallasTemp::collect() {
     return NO_ANSWER;
   }
   bus_.write_byte(READ_SCRATCHPAD);
-  uint8_t scratchpad[9];  // temperature, alarm limits, configuration, three reserved bytes, checksum
+  uint8_t scratchpad[9];  // temperature, alarm limits, configuration, reserved byte, two counters, checksum
   bool answered = false;
   for (uint8_t& byte : scratchpad) {
     byte = bus_.read_byte();
@@ -133,11 +150,11 @@ const char* DallasTemp::collect() {
   if (one_wire_crc8(scratchpad, 8) != scratchpad[8] || (scratchpad[4] & 0x1F) != 0x1F) {
     return "disturbed readings, check its wiring and the pull-up resistor";
   }
-  int16_t reading = scratchpad[0] | (scratchpad[1] << 8);
+  int16_t reading = decode_temperature(scratchpad, one_wire_family(address_) == ONE_WIRE_FAMILY_DS18S20);
   if (reading == POWER_ON_READING && (scratchpad[2] != ALARM_HIGH || scratchpad[3] != ALARM_LOW)) {
     return "it restarted while measuring, check its supply";
   }
-  reading &= ~((1 << (12 - resolution_)) - 1);  // clears the bits that are undefined at this resolution
+  reading &= ~((1 << (12 - resolution_)) - 1);  // the bits below the resolution, which may be undefined
   reading_ = reading;
   if (failing_) {
     failing_ = false;

@@ -444,8 +444,8 @@
       }
     },
     "port_dallas_temp": {
-      "title": "DS18B20 temperature sensor",
-      "description": "Sits on the one_wire port whose id it names in one_wire_id. Its temperature is shown on the main page, and sent over MQTT and ESP-NOW. At most 16 may be enabled.",
+      "title": "1-Wire temperature sensor",
+      "description": "A DS18B20, DS18S20 or DS1822 on the one_wire port whose id it names in one_wire_id. Its temperature is shown on the main page, and sent over MQTT and ESP-NOW. At most 16 may be enabled.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -480,12 +480,12 @@
           "$ref": "#/definitions/bus_id"
         },
         "address": {
-          "description": "The sensor's address as the log lists it at boot: \"0x\" and 16 hex digits, the last two of them 28. Required when there is more than one device on the bus.",
+          "description": "The sensor's address as the log lists it at boot: \"0x\" and 16 hex digits, the last two of them 28 for a DS18B20, 10 for a DS18S20 and 22 for a DS1822. Required when there is more than one device on the bus.",
           "type": "string",
-          "pattern": "^0[xX][0-9A-Fa-f]{14}28$"
+          "pattern": "^0[xX][0-9A-Fa-f]{14}(28|10|22)$"
         },
         "resolution": {
-          "description": "Bits in a reading. 9, 10, 11 and 12 bits give steps of 0.5, 0.25, 0.125 and 0.0625 degrees C.",
+          "description": "Bits in a reading. 9, 10, 11 and 12 bits give steps of 0.5, 0.25, 0.125 and 0.0625 degrees C, with every model.",
           "type": "integer",
           "minimum": 9,
           "maximum": 12,

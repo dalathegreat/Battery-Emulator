@@ -127,13 +127,14 @@ ESP32-S3 IO19 is the USB port, so the unified image only drives the DAC on the I
 bus this port names, and without one the battery runs with the precharge voltage
 uncontrolled.
 
-`dallas_temp` is a DS18B20 temperature sensor on the bus of a `one_wire` port. Its
-temperature is shown under its `name`, on the main page and in Home Assistant, and its
-`id` identifies it in the MQTT and ESP-NOW messages. A sensor that has its bus to itself
-needs no `address`. Where several devices share a bus each sensor needs its own, which
-the log lists at boot. `resolution` is 9 to 12 bits, 12 when left out, and
-`update_interval` 5 to 300 seconds, 60 when left out. At most 16 sensors may be enabled,
-as all the temperatures travel in one MQTT message.
+`dallas_temp` is a DS18B20, DS18S20 or DS1822 temperature sensor on the bus of a
+`one_wire` port. The firmware tells them apart by their address, so the port does not say
+which one it is. The temperature is shown under the port's `name`, on the main page and in
+Home Assistant, and its `id` identifies it in the MQTT and ESP-NOW messages. A sensor that
+has its bus to itself needs no `address`. Where several devices share a bus each sensor
+needs its own, which the log lists at boot. `resolution` is 9 to 12 bits, 12 when left
+out, and `update_interval` 5 to 300 seconds, 60 when left out. At most 16 sensors may be
+enabled, as all the temperatures travel in one MQTT message.
 
 ### Enabled and disabled ports
 

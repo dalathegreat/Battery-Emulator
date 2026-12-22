@@ -564,7 +564,7 @@ struct DallasTempUser {
   DallasTempPort sensor;
 };
 
-// Puts each DS18B20 on the bus its port names. Where several share a bus, each needs an address.
+// Puts each temperature sensor on the bus its port names. Where several share a bus, each needs an address.
 void resolve_dallas_temps(BoardConfig& cfg, std::vector<ConfigIssue>& issues,
                           const std::vector<DallasTempUser>& users) {
   for (const DallasTempUser& user : users) {
@@ -673,8 +673,8 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     }
 
     // Two enabled ports of the same type would both want the same HAL slot.
-    // Bus ports may be several of a type, but each id names one bus. So may the DS18B20
-    // sensors, each with an id of its own.
+    // Bus ports may be several of a type, but each id names one bus. So may the
+    // temperature sensors, each with an id of its own.
     std::string key = type;
     std::string per;
     bool bus_port = strcmp(type, "spi") == 0 || strcmp(type, "i2c") == 0 || strcmp(type, "one_wire") == 0;
@@ -806,8 +806,8 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         if (!address.isNull()) {
           if (!parse_one_wire_address(address | "", sensor.address)) {
             v.error(name, "address must be \"0x\" and 16 hex digits, as the log lists it at boot");
-          } else if (one_wire_family(sensor.address) != ONE_WIRE_FAMILY_DS18B20) {
-            v.error(name, "address is not of a DS18B20, whose address ends in 28");
+          } else if (one_wire_sensor_model(sensor.address) == nullptr) {
+            v.error(name, "address is not of a DS18B20, DS18S20 or DS1822, which end in 28, 10 and 22");
           } else if (!one_wire_address_valid(sensor.address)) {
             v.error(name, "address is mistyped, as its checksum does not match");
           }

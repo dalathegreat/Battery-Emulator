@@ -9,7 +9,7 @@
 #include <vector>
 #include "../hal/one_wire_bus.h"
 
-// A DS18B20 temperature sensor on a 1-Wire bus
+// A DS18B20, DS18S20 or DS1822 temperature sensor on a 1-Wire bus
 class DallasTemp {
  public:
   // An address of 0 stands for the only device on the bus

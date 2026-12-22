@@ -301,8 +301,9 @@ enum espnow_key_t {
   ESPNOW_KEY_TEMP_SENSOR_TOTAL = 0xD1,   /* UINT8  number of sensors in the batch */
   ESPNOW_KEY_TEMP_SENSOR_ID = 0xD2,      /* STR    id of the sensor's port, unique among them */
   ESPNOW_KEY_TEMP_SENSOR_NAME = 0xD3,    /* STR    name of the sensor's port */
-  ESPNOW_KEY_TEMP_SENSOR_ADDRESS = 0xD4, /* UINT64 1-Wire address, 0x..28 for a DS18B20. Omitted
-                                            until a sensor with none in its port has been found */
+  ESPNOW_KEY_TEMP_SENSOR_ADDRESS = 0xD4, /* UINT64 1-Wire address. Its lowest byte tells the model:
+                                            0x28 DS18B20, 0x10 DS18S20, 0x22 DS1822. Omitted until
+                                            a sensor with none in its port has been found */
   ESPNOW_KEY_TEMP_SENSOR_C = 0xD5        /* FLOAT  degrees C, omitted while there is no reading */
 };
 

@@ -18,9 +18,14 @@ bool one_wire_address_valid(uint64_t address);  // whether the checksum matches
 inline uint8_t one_wire_family(uint64_t address) {
   return address & 0xFF;
 }
+constexpr uint8_t ONE_WIRE_FAMILY_DS18S20 = 0x10;  // and the DS1820 before it
+constexpr uint8_t ONE_WIRE_FAMILY_DS1822 = 0x22;
 constexpr uint8_t ONE_WIRE_FAMILY_DS18B20 = 0x28;
 
-// The checksum of 1-Wire addresses and of a DS18B20's memory
+// Which of the supported temperature sensors has this address, or nullptr for any other device
+const char* one_wire_sensor_model(uint64_t address);
+
+// The checksum of 1-Wire addresses and of the sensors' memory
 uint8_t one_wire_crc8(const uint8_t* data, size_t length);
 
 // The master's side of a 1-Wire bus. A subclass provides the reset pulse and the single bits.

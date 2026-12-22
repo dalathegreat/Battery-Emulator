@@ -21,7 +21,7 @@
 // cap is here so a bad upload cannot exhaust the heap during parsing.
 #define BOARD_CONFIG_MAX_BYTES 16384
 
-// The most DS18B20 sensors a file may enable, so that their temperatures stay well within
+// The most temperature sensors a file may enable, so that their temperatures stay well within
 // the buffers they share with other values: that of the MQTT message, and the main page's.
 #define BOARD_CONFIG_MAX_DALLAS_TEMPS 16
 
@@ -80,7 +80,7 @@ struct OneWirePort {
   gpio_num_t pin = GPIO_NUM_NC;
 };
 
-// A DS18B20 temperature sensor from a dallas_temp port.
+// A temperature sensor from a dallas_temp port.
 struct DallasTempPort {
   std::string id;
   std::string name;
@@ -146,7 +146,7 @@ struct BoardConfig {
   uint8_t precharge_dac_address = 0x61;
   uint32_t precharge_dac_i2c_hz = 400000;  // its bus's SCL clock
 
-  // 1-Wire buses, and the DS18B20 temperature sensors on them
+  // 1-Wire buses, and the temperature sensors on them
   std::vector<OneWirePort> one_wire;
   std::vector<DallasTempPort> dallas_temps;
 

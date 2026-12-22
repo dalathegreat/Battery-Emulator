@@ -60,6 +60,19 @@ bool one_wire_address_valid(uint64_t address) {
   return address != 0 && one_wire_crc8(bytes, sizeof(bytes)) == address >> 56;
 }
 
+const char* one_wire_sensor_model(uint64_t address) {
+  switch (one_wire_family(address)) {
+    case ONE_WIRE_FAMILY_DS18S20:
+      return "DS18S20";
+    case ONE_WIRE_FAMILY_DS1822:
+      return "DS1822";
+    case ONE_WIRE_FAMILY_DS18B20:
+      return "DS18B20";
+    default:
+      return nullptr;
+  }
+}
+
 uint8_t one_wire_crc8(const uint8_t* data, size_t length) {
   uint8_t crc = 0;
   for (size_t i = 0; i < length; i++) {
@@ -166,7 +179,7 @@ std::vector<uint64_t> OneWireBus::search(size_t max_devices) {
 
 namespace {
 
-// In us, with what the DS18B20 datasheet asks for
+// In us, with what the sensors' datasheets ask for
 constexpr uint32_t RESET_LOW_US = 500;       // 480 or more
 constexpr uint32_t PRESENCE_SAMPLE_US = 70;  // devices pull low from at most 60 to at least 75 after the reset pulse
 constexpr uint32_t RESET_REST_US = 430;      // 480 or more from the end of the reset pulse
@@ -270,9 +283,10 @@ void log_one_wire_devices() {
     logging.printf("1-Wire bus %s on IO%d: %u device(s) found\n", bus->id.c_str(), (int)bus->pin,
                    (unsigned)found.size());
     for (uint64_t address : found) {
+      const char* model = one_wire_sensor_model(address);
       LOG_SET_NEXT_SEVERITY(6);  // info
       logging.printf("1-Wire bus %s: %s (%s)\n", bus->id.c_str(), one_wire_address_text(address).c_str(),
-                     one_wire_family(address) == ONE_WIRE_FAMILY_DS18B20 ? "DS18B20" : "not a DS18B20");
+                     model != nullptr ? model : "not supported");
     }
   }
 }

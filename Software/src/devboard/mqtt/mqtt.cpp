@@ -837,7 +837,7 @@ static const char* button_discovery_icon(const char* command) {
 }
 
 #ifdef HW_UNIFIED_S3
-// The key a DS18B20's temperature has on battery #1's "/info" topic: the id of its port
+// The key a temperature sensor has on battery #1's "/info" topic: the id of its port
 static String dallas_temp_key(const DallasTemp& sensor) {
   return String("dallas_temp_") + sensor.id();
 }
@@ -1091,7 +1091,7 @@ static bool publish_common_info(void) {
       }
 
 #ifdef HW_UNIFIED_S3
-      // The DS18B20 sensors, left out while they have no reading, so HA shows "unknown"
+      // The temperature sensors, left out while they have no reading, so HA shows "unknown"
       for (const DallasTemp* sensor : dallas_temps()) {
         float celsius;
         if (sensor->temperature(celsius)) {

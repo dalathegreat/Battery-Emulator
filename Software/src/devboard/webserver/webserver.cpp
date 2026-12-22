@@ -2115,7 +2115,7 @@ static bool render_live(CheckedHtml& content) {
     }
 
 #ifdef HW_UNIFIED_S3
-    // The DS18B20 sensors of the board config, one per line
+    // The temperature sensors of the board config, one per line
     if (!dallas_temps().empty()) {
       const char* separator = "<h4>";
       for (const DallasTemp* sensor : dallas_temps()) {
