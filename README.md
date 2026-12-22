@@ -51,9 +51,10 @@ Start by watching this [quickstart guide](https://www.youtube.com/watch?v=sR3t7j
 When the Pylon / Dyness driver receives the extended CAN frame `0x42F0` with
 the exact eight-byte identifier `DynessHV`, it automatically sends four
 experimental cell-dump requests, one per second, every 30 seconds. This
-identifier may also occur on Dyness models other than Stack100. The repeated
-requests and recovery after a battery restart have not been verified; monitor
-CAN traffic and battery behaviour before relying on them.
+identifier may also occur on Dyness models other than Stack100. On a
+seven-module Stack100, the user reports correct operation after switching the
+battery completely off and on again. Repeated requests on other Dyness HV
+models have not been verified; monitor CAN traffic and battery behaviour.
 
 For Stack100, the driver derives the cell count from `0x7320` bytes 2 and 3
 (3–15 modules with 16 cells each). Frames for up to 112 cells were observed;
