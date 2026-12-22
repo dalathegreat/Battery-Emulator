@@ -442,6 +442,8 @@ class BydAttoBattery : public CanBattery {
   static const uint32_t OPEN_CONFIRM_TIMEOUT_MS = 6000;    // Warn if the BMS hasn't opened by now
   static const uint32_t OPEN_TO_STANDBY_DELAY_MS = 2500;   // Car's wait between open and standby
   static const uint32_t CLOSE_CONFIRM_TIMEOUT_MS = 15000;  // Warn if the BMS hasn't closed by now
+  static const uint32_t UNEXPECTED_OPEN_MS = 1000;         // Warn if the pack opens by itself for this long
+  static const uint32_t FEEDBACK_GAP_MS = 500;             // 100ms frames missing this long restart a warning timer
 
   uint8_t contactorState = CONTACTORS_CLOSING;  // Boot default: close right away, as before
   uint8_t contactor_feedback = 0;               // Raw 0x344 byte 0
@@ -454,6 +456,9 @@ class BydAttoBattery : public CanBattery {
   unsigned long lastContactorFeedbackMillis = 0;  // 0 = no 0x344 received yet
   bool closeConfirmPending = false;               // Close awaiting 0x344 confirmation
   bool openTimeoutEventSent = false;              // Open-delay warning fired once per attempt
+  unsigned long unexpectedOpenStartMillis = 0;
+  bool unexpectedOpenPending = false;
+  unsigned long lastBmsResetMillis = 0;  // 0 = no BMS power cycle yet
   bool requestContactorOpen = false;
   bool requestContactorClose = false;
   bool previousContactorsAllowedClosed = false;  // Combined fault + equipment-stop + inverter-permission state

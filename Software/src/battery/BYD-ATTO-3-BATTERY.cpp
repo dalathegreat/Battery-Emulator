@@ -541,6 +541,9 @@ void BydAttoBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x344:
       if (rx_frame.data.u8[7] == computeBydChecksum(rx_frame.data.u8)) {
         datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+        if (static_cast<uint32_t>(millis() - lastContactorFeedbackMillis) >= FEEDBACK_GAP_MS) {
+          unexpectedOpenPending = false;
+        }
         lastContactorFeedbackMillis = millis();
         // b0 reports pack mode; b1 bit 0x40 reports closing/precharge/running
         if (!prechargeEdgeSeen && ((rx_frame.data.u8[0] & BMS_FEEDBACK_PRECHARGING) || (rx_frame.data.u8[1] & 0x40))) {
@@ -1514,6 +1517,27 @@ void BydAttoBattery::handle_contactor_control(unsigned long currentMillis) {
       contactorState = CONTACTORS_STANDBY;
       closeConfirmPending = false;
     }
+  }
+
+  // The pack opened by itself while BE holds it closed
+  const bool pack_closed = (contactor_feedback & BMS_FEEDBACK_MAIN_CLOSED) != 0;
+  const bool feedback_fresh = static_cast<uint32_t>(currentMillis - lastContactorFeedbackMillis) < FEEDBACK_GAP_MS;
+  if (pack_closed && feedback_fresh) {
+    clear_event(EVENT_CONTACTOR_OPEN, battery_index);
+  }
+  // A BMS power cycle opens the pack too, give it time to close again
+  if (datalayer.system.status.bms_reset_status != BMS_RESET_IDLE) {
+    lastBmsResetMillis = currentMillis;
+  }
+  const bool bms_restarting =
+      lastBmsResetMillis != 0 && static_cast<uint32_t>(currentMillis - lastBmsResetMillis) < CLOSE_CONFIRM_TIMEOUT_MS;
+  if (contactorState != CONTACTORS_ACTIVE || pack_closed || !feedback_fresh || bms_restarting) {
+    unexpectedOpenPending = false;
+  } else if (!unexpectedOpenPending) {
+    unexpectedOpenPending = true;
+    unexpectedOpenStartMillis = currentMillis;
+  } else if (currentMillis - unexpectedOpenStartMillis >= UNEXPECTED_OPEN_MS) {
+    set_or_clear_event(EVENT_CONTACTOR_OPEN, true, 0, battery_index);
   }
 }
 
