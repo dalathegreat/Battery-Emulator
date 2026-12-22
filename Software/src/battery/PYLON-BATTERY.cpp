@@ -111,8 +111,7 @@ void PylonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_modules_in_series = rx_frame.data.u8[2];
       cell_quantity_in_module = rx_frame.data.u8[3];
       // Dyness reports one stack here; the cell count is modules in series times cells per module.
-      const uint16_t configured_cell_count =
-          static_cast<uint16_t>(battery_modules_in_series) * cell_quantity_in_module;
+      const uint16_t configured_cell_count = static_cast<uint16_t>(battery_modules_in_series) * cell_quantity_in_module;
       if (actual_cell_count == 0 && configured_cell_count > 0 && configured_cell_count <= MAX_CELLS) {
         actual_cell_count = static_cast<uint8_t>(configured_cell_count);
       }
