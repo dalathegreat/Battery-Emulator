@@ -12,6 +12,7 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
+#include "../../devboard/dallas_temp/dallas_temp.h"
 #include "../../devboard/espnow/espnow.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/network/hostname.h"
@@ -835,6 +836,42 @@ static const char* button_discovery_icon(const char* command) {
   return nullptr;
 }
 
+#ifdef HW_UNIFIED_S3
+// The key a DS18B20's temperature has on battery #1's "/info" topic: the id of its port
+static String dallas_temp_key(const DallasTemp& sensor) {
+  return String("dallas_temp_") + sensor.id();
+}
+
+// The default entity id has the last eight digits of the sensor's serial number in it, or the id of its
+// port while the sensor has not been found
+static bool publish_dallas_temp_discovery(const DallasTemp& sensor) {
+  const String key = dallas_temp_key(sensor);
+  String entity_id = key;
+  if (sensor.address() != 0) {
+    char digits[9];
+    snprintf(digits, sizeof(digits), "%08lx", (unsigned long)((sensor.address() >> 8) & 0xFFFFFFFF));
+    entity_id = String("dallas_temp_") + digits;
+  }
+
+  JsonDocument& doc = shared_doc;
+  doc["name"] = sensor.name();
+  doc["state_topic"] = info_topics[0];
+  doc["unique_id"] = topic_name + "_" + key;
+  doc["default_entity_id"] = generateSensorDefaultEntityId(default_entity_id_prefix + entity_id);
+  // In brackets, as an id may have a "-" in it
+  doc["value_template"] = "{{ value_json['" + key + "'] | default(none) }}";
+  doc["unit_of_measurement"] = "°C";
+  doc["device_class"] = "temperature";
+  doc["state_class"] = "measurement";
+  doc["suggested_display_precision"] = 1;
+  set_common_discovery_attributes(doc);
+  serializeJson(doc, mqtt_msg, MQTT_MSG_BUFFER_SIZE);
+  bool ok = mqtt_publish(generateCommonInfoAutoConfigTopic(key.c_str()).c_str(), mqtt_msg, true);
+  doc.clear();
+  return ok;
+}
+#endif  // HW_UNIFIED_S3
+
 // Publishes the HA discovery config for one sensor. The per-battery name / entity id /
 // value_template variants are generated into stack buffers here instead of being strdup()'d
 // into a permanent std::list at startup: discovery is one-shot, so nothing needs to stay
@@ -985,6 +1022,13 @@ static bool publish_common_info(void) {
         }
       }
     }
+#ifdef HW_UNIFIED_S3
+    for (const DallasTemp* sensor : dallas_temps()) {
+      if (!publish_dallas_temp_discovery(*sensor)) {
+        return false;
+      }
+    }
+#endif  // HW_UNIFIED_S3
     // Global (emulator-level) sensors stay on battery #1's "/info" topic. They all describe
     // the emulator rather than the battery, so they are published as diagnostic entities.
     for (const auto& config : globalSensorConfigTemplate) {
@@ -1045,6 +1089,16 @@ static bool publish_common_info(void) {
           doc["heap_fragmentation"] = 100.0f - (100.0f * (float)heap_max_block / (float)heap_free);
         }
       }
+
+#ifdef HW_UNIFIED_S3
+      // The DS18B20 sensors, left out while they have no reading, so HA shows "unknown"
+      for (const DallasTemp* sensor : dallas_temps()) {
+        float celsius;
+        if (sensor->temperature(celsius)) {
+          doc[dallas_temp_key(*sensor)] = celsius;
+        }
+      }
+#endif  // HW_UNIFIED_S3
 
       serializeJson(doc, mqtt_msg, MQTT_MSG_BUFFER_SIZE);
       if (mqtt_publish(info_topics[0].c_str(), mqtt_msg, false) == false) {

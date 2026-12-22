@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <list>
+#include <set>
 #include <vector>
 
 #include "../Software/src/devboard/dallas_temp/dallas_temp.h"
+#include "../Software/src/devboard/espnow/espnow.h"
 #include "../Software/src/devboard/hal/one_wire_bus.h"
 
 /* The DS18B20 driver of the Unified firmware on a simulated 1-Wire bus: the devices on it see the
@@ -450,4 +452,18 @@ TEST(DallasTempTest, WithoutAnAddressDoesNotTakeAnotherDevice) {
   uint32_t now_ms = 0;
   run(sensor, now_ms, 5000);
   EXPECT_EQ(sensor.address(), 0u);
+}
+
+// Receivers are built against these numbers, so none may be one that already means something else
+TEST(DallasTempEspNow, FrameTypeAndKeysAreItsOwn) {
+  EXPECT_EQ(ESPNOW_FRAME_TEMPERATURE, 0x06);
+  const uint8_t keys[] = {ESPNOW_KEY_TEMP_SENSOR_INDEX, ESPNOW_KEY_TEMP_SENSOR_TOTAL,   ESPNOW_KEY_TEMP_SENSOR_ID,
+                          ESPNOW_KEY_TEMP_SENSOR_NAME,  ESPNOW_KEY_TEMP_SENSOR_ADDRESS, ESPNOW_KEY_TEMP_SENSOR_C};
+  std::set<uint8_t> seen;
+  for (uint8_t key : keys) {
+    EXPECT_TRUE(seen.insert(key).second) << (int)key;
+    // Clear of the installation's keys below, and of the ones reserved for private forks above
+    EXPECT_GT(key, ESPNOW_KEY_AGG_LIMITING_FACTOR);
+    EXPECT_LT(key, 0xF0);
+  }
 }
