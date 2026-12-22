@@ -31,12 +31,7 @@
  * Description:
  * Basically the length of the array used to hold individual cell voltages
 */
-#define MAX_AMOUNT_CELLS 200
-
-// Experimental: enable only for a Dyness Stack100 after verifying the CAN requests.
-#ifndef DYNESS_STACK100_CELL_DUMP_REQUESTS
-#define DYNESS_STACK100_CELL_DUMP_REQUESTS 0
-#endif
+#define MAX_AMOUNT_CELLS 240
 
 // AsyncTCP should only need a 4k stack (default is 16k)
 #define CONFIG_ASYNC_TCP_STACK_SIZE 4096

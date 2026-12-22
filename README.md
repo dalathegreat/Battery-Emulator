@@ -46,15 +46,19 @@ Start by watching this [quickstart guide](https://www.youtube.com/watch?v=sR3t7j
 5. (OPTIONAL, connect the board to your home Wifi)
 6. Connect your battery and inverter to the board and you are done! 🔋⚡
 
-### Experimental Dyness Stack100 cell-dump requests
+### Experimental Dyness HV cell monitoring
 
-The Pylon / Dyness battery driver can send four experimental Stack100 requests
-every 30 seconds, one per second. They are disabled by default; their repeated
-use and recovery after a battery restart have not been verified. To opt in for
-a custom firmware build, set `DYNESS_STACK100_CELL_DUMP_REQUESTS` to `1` in
-`Software/src/system_settings.h`. This applies to every Pylon / Dyness battery
-instance, so do not enable it when other battery models use that driver.
-Monitor the CAN traffic and the battery's behaviour after enabling it.
+When the Pylon / Dyness driver receives the extended CAN frame `0x42F0` with
+the exact eight-byte identifier `DynessHV`, it automatically sends four
+experimental cell-dump requests, one per second, every 30 seconds. This
+identifier may also occur on Dyness models other than Stack100. The repeated
+requests and recovery after a battery restart have not been verified; monitor
+CAN traffic and battery behaviour before relying on them.
+
+For Stack100, the driver derives the cell count from `0x7320` bytes 2 and 3
+(3–15 modules with 16 cells each). Frames for up to 112 cells were observed;
+the frame-ID continuation for 113–240 cells is extrapolated and has not been
+confirmed by a CAN log or hardware test.
 
 ## Dependencies 📖
 This code uses the following excellent libraries: 
