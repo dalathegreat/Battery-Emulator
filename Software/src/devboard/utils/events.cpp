@@ -290,6 +290,8 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -718,6 +720,12 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Missing GPIO Assignment: The component '" + esp32hal->failed_allocator() +
              "' requires a GPIO pin this board does not assign to it. Check the board's pin options in the settings, "
              "or its board configuration.";
+#ifdef HW_UNIFIED_S3  // Only the Unified firmware has the power supply alarm inputs that raise these
+    case EVENT_SUPPLY_BATTERY_LOW:
+      return "Power supply reports its backup battery low. Without AC mains the emulator will soon lose power!";
+    case EVENT_SUPPLY_AC_FAULT:
+      return "Power supply reports AC mains failure. The emulator is running from the supply's backup battery.";
+#endif  // HW_UNIFIED_S3
     default:
       return "";
   }

@@ -211,6 +211,12 @@
         },
         {
           "$ref": "#/definitions/port_sdcard"
+        },
+        {
+          "$ref": "#/definitions/port_powersupply_ac_ok"
+        },
+        {
+          "$ref": "#/definitions/port_powersupply_bat_low"
         }
       ]
     },
@@ -1239,6 +1245,114 @@
           ],
           "properties": {
             "cs": {
+              "$ref": "#/definitions/pin"
+            }
+          }
+        }
+      }
+    },
+    "port_powersupply_ac_ok": {
+      "title": "Power supply AC OK input",
+      "description": "The \"AC OK\" alarm output of a power supply with a backup battery, such as the Mean Well DRC-40A. Raises the SUPPLY_AC_FAULT warning while mains is missing, and lets the pause on a low backup battery wait for mains to come back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "gpio"
+      ],
+      "properties": {
+        "type": {
+          "const": "powersupply_ac_ok"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. The supply's open collector or relay contact pulls it low, so this is normally \"up\"; \"none\" for a board that fits its own resistor.",
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "none"
+          ],
+          "default": "up"
+        },
+        "active_low": {
+          "description": "True when the supply signals AC OK by pulling the input LOW, as the Mean Well DRC series' open collector or relay contact does. False for a supply that pulls it low on AC failure instead.",
+          "type": "boolean",
+          "default": true
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pin"
+          ],
+          "properties": {
+            "pin": {
+              "description": "Wired to the supply's AC OK output; its other terminal goes to GND.",
+              "$ref": "#/definitions/pin"
+            }
+          }
+        }
+      }
+    },
+    "port_powersupply_bat_low": {
+      "title": "Power supply Bat. Low input",
+      "description": "The \"Bat. Low\" alarm output of a power supply with a backup battery, such as the Mean Well DRC-40A. Raises the SUPPLY_BATTERY_LOW warning, and with it the settings page offers to pause charge and discharge while the backup battery is low and mains is missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "gpio"
+      ],
+      "properties": {
+        "type": {
+          "const": "powersupply_bat_low"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. The supply's open collector or relay contact pulls it low, so this is normally \"up\"; \"none\" for a board that fits its own resistor.",
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "none"
+          ],
+          "default": "up"
+        },
+        "active_low": {
+          "description": "True when the supply signals a low battery by pulling the input LOW, as the Mean Well DRC series' open collector or relay contact does. False for a supply that holds it low while the battery is OK instead.",
+          "type": "boolean",
+          "default": true
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pin"
+          ],
+          "properties": {
+            "pin": {
+              "description": "Wired to the supply's Bat. Low output; its other terminal goes to GND.",
               "$ref": "#/definitions/pin"
             }
           }

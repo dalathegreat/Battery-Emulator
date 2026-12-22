@@ -16,6 +16,7 @@
 #include <string.h>
 #include <atomic>
 #include "../../battery/BATTERIES.h"
+#include "../../communication/psu_monitor/comm_psu_monitor.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
@@ -380,6 +381,16 @@ static void send_system_frame() {
   put_u8_field(ESPNOW_KEY_CONTACTORS, datalayer.system.status.contactors_engaged);
   put_bool_field(ESPNOW_KEY_DC_BUS_LIVE, datalayer.system.status.dc_bus_live);
   put_bool_field(ESPNOW_KEY_EQUIPMENT_STOP, datalayer.system.info.equipment_stop_active);
+#ifdef HW_UNIFIED_S3
+  // The power supply's alarm inputs, each only when the board config enables its port
+  const PsuSignals& psu = psu_signals();
+  if (psu.has_ac_ok) {
+    put_bool_field(ESPNOW_KEY_POWERSUPPLY_AC_OK, psu.ac_ok);
+  }
+  if (psu.has_bat_low) {
+    put_bool_field(ESPNOW_KEY_POWERSUPPLY_BAT_LOW, psu.bat_low);
+  }
+#endif  // HW_UNIFIED_S3
 
   end_frame();
 }
