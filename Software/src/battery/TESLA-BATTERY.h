@@ -186,7 +186,7 @@ class TeslaBattery : public UdsCanBattery {
   static constexpr uint16_t RID_RESET_ISOLATION_COUNTERS = 0x0436;
   static constexpr uint16_t RID_CLEAR_INTERNAL_ISOLATION_ALERT = 0x0444;
 
-  // Balancing - the BMS broadcasts balancing state on (0x372 mux 3) on 
+  // Balancing - the BMS broadcasts balancing state on (0x372 mux 3) on
   // Lifetime brick bleed counter (0x3B2 mux 39, one second per second of balancing)
   // While balancing, the lifetime bleed seconds of every brick is read every 30 s: a brick whose time moved is bleeding.
   static constexpr uint8_t BALANCE_STATE_IDLE = 0;
