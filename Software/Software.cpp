@@ -640,7 +640,9 @@ void core_loop(void*) {
       }
 
       update_restart_progress();  // Check if we need to restart the ESP32
+#ifndef SMALL_FLASH_DEVICE
       store_energy_counters(currentMillis);
+#endif  // SMALL_FLASH_DEVICE
 
       END_TIME_MEASUREMENT_MAX(values, datalayer.system.status.time_values_us);
     }

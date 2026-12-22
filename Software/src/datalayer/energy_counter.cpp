@@ -4,14 +4,17 @@
 #include <limits>
 #include "../battery/BATTERIES.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
+#ifndef SMALL_FLASH_DEVICE
 #include "../communication/nvm/comm_nvm.h"
+#endif  // SMALL_FLASH_DEVICE
 #include "battery_aggregate.h"
 
 namespace {
-constexpr uint32_t CHECKPOINT_MS = 24UL * 60 * 60 * 1000;
 constexpr uint64_t WH_DIVISOR = 360000000ULL;  // dV * dA * ms per Wh
 constexpr uint64_t DAH_DIVISOR = 3600000ULL;   // dA * ms per 0.1 Ah
 
+#ifndef SMALL_FLASH_DEVICE
+constexpr uint32_t CHECKPOINT_MS = 24UL * 60 * 60 * 1000;
 // Pack 1 retains the v70 keys and types. Additional packs have independent totals
 // in the same namespace; every key fits NVS's 15-character limit.
 constexpr const char* KEYS[3][4] = {
@@ -19,6 +22,7 @@ constexpr const char* KEYS[3][4] = {
     {"ENERGY_CHG_WH_2", "ENERGY_DIS_WH_2", "CAP_CHG_DAH_2", "CAP_DIS_DAH_2"},
     {"ENERGY_CHG_WH_3", "ENERGY_DIS_WH_3", "CAP_CHG_DAH_3", "CAP_DIS_DAH_3"},
 };
+#endif  // SMALL_FLASH_DEVICE
 
 struct CounterState {
   uint64_t charged_Wh_remainder = 0;
@@ -27,9 +31,11 @@ struct CounterState {
   uint64_t discharged_dAh_remainder = 0;
 } counters[3];
 uint32_t previous_ms = 0;
-uint32_t checkpoint_ms = 0;
 bool initialized = false;
+#ifndef SMALL_FLASH_DEVICE
+uint32_t checkpoint_ms = 0;
 bool persistence_enabled = false;
+#endif  // SMALL_FLASH_DEVICE
 
 Battery* pack_driver(unsigned index) {
   return index == 0 ? battery : (index == 1 ? battery2 : battery3);
@@ -62,8 +68,10 @@ void init_energy_counters(uint32_t now_ms) {
   for (auto& counter : counters) {
     counter = {};
   }
-  previous_ms = checkpoint_ms = now_ms;
+  previous_ms = now_ms;
   initialized = true;
+#ifndef SMALL_FLASH_DEVICE
+  checkpoint_ms = now_ms;
   persistence_enabled = false;
   if (!needs_calculated_counters(battery) && !needs_calculated_counters(battery2) &&
       !needs_calculated_counters(battery3)) {
@@ -91,6 +99,7 @@ void init_energy_counters(uint32_t now_ms) {
       status.total_discharged_battery_dAh = settings.getUInt(KEYS[i][3], 0);
     }
   }
+#endif  // SMALL_FLASH_DEVICE
 }
 
 void update_energy_counters(uint32_t now_ms) {
@@ -139,6 +148,7 @@ void update_energy_counters(uint32_t now_ms) {
   }
 }
 
+#ifndef SMALL_FLASH_DEVICE
 void store_energy_counters(uint32_t now_ms) {
   if (!initialized || !persistence_enabled || now_ms - checkpoint_ms < CHECKPOINT_MS) {
     return;
@@ -163,3 +173,4 @@ void store_energy_counters(uint32_t now_ms) {
     }
   }
 }
+#endif  // SMALL_FLASH_DEVICE
