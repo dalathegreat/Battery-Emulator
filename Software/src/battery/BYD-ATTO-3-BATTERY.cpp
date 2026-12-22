@@ -288,8 +288,7 @@ void BydAttoBattery::
         (datalayer_battery->info.number_of_cells * MIN_CELL_VOLTAGE_MV) / 100;
   }
 
-  if ((BMS_lowest_cell_temperature != 0) && (BMS_highest_cell_temperature != 0)) {
-    //Avoid triggering high delta if only one of the values is available
+  if (BMS_temperature_available) {
     datalayer_battery->status.temperature_min_dC = BMS_lowest_cell_temperature * 10;
     datalayer_battery->status.temperature_max_dC = BMS_highest_cell_temperature * 10;
   }
@@ -717,6 +716,7 @@ void BydAttoBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         BMS_highest_cell_temperature = (rx_frame.data.u8[3] - 40);
         battery_highprecision_SOC = ((rx_frame.data.u8[5] & 0x0F) << 8) | rx_frame.data.u8[4];  // 03 E0 = 992 = 99.2%
         BMS_average_cell_temperature = (rx_frame.data.u8[6] - 40);
+        BMS_temperature_available = true;
       } else {
         datalayer_battery->status.CAN_error_counter++;
       }

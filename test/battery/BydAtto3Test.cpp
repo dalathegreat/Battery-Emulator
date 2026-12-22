@@ -291,6 +291,35 @@ TEST(BydAtto3Tests, ShouldDecode0x447TemperaturesSensorNumbersAndHighPrecisionSo
   EXPECT_EQ(datalayer.battery.status.CAN_error_counter, 1);
 }
 
+// 0C is a real reading, not a missing one: it must replace the previous temperatures.
+TEST(BydAtto3Tests, PublishesZeroDegreeTemperatures) {
+  reset_byd_state();
+  auto battery = new BydAttoBattery();
+  battery->setup();
+
+  // Nothing is published before the first temperature frame
+  datalayer.battery.status.temperature_min_dC = 123;
+  datalayer.battery.status.temperature_max_dC = 123;
+  battery->update_values();
+  EXPECT_EQ(datalayer.battery.status.temperature_min_dC, 123);
+  EXPECT_EQ(datalayer.battery.status.temperature_max_dC, 123);
+
+  battery->handle_incoming_can_frame(temperature_frame());
+  battery->update_values();
+
+  // Coldest 0C, hottest 5C
+  battery->handle_incoming_can_frame(byd_checksummed_frame(0x447, {0x09, 0x28, 0x01, 0x2D, 0xE0, 0x03, 0x2A}));
+  battery->update_values();
+  EXPECT_EQ(datalayer.battery.status.temperature_min_dC, 0);
+  EXPECT_EQ(datalayer.battery.status.temperature_max_dC, 50);
+
+  // Coldest -4C, hottest 0C
+  battery->handle_incoming_can_frame(byd_checksummed_frame(0x447, {0x09, 0x24, 0x01, 0x28, 0xE0, 0x03, 0x26}));
+  battery->update_values();
+  EXPECT_EQ(datalayer.battery.status.temperature_min_dC, -40);
+  EXPECT_EQ(datalayer.battery.status.temperature_max_dC, 0);
+}
+
 TEST(BydAtto3Tests, ShouldDecode0x444WholePercentSocAndRejectBadChecksum) {
   reset_byd_state();
   auto battery = new BydAttoBattery();

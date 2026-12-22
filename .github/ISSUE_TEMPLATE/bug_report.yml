@@ -23,6 +23,7 @@ body:
       label: Expected Behavior
       description: What should happen?
       placeholder: Describe the expected behavior.
+      render: text
     validations:
       required: true
 
@@ -32,6 +33,7 @@ body:
       label: Actual Behavior
       description: What DID happen? Include serial logs if possible.
       placeholder: Describe the actual behavior and attach logs.
+      render: text
     validations:
       required: true
 
@@ -44,6 +46,7 @@ body:
         1.
         2.
         3.
+      render: text
     validations:
       required: true
 
@@ -128,9 +131,21 @@ body:
   - type: input
     id: battery_other
     attributes:
-      label: Other Battery
+      label: Other Battery used
       description: Specify the battery if you selected **Other**.
 
+  - type: dropdown
+    id: single_or_multi
+    attributes:
+      label: Number of battery packs
+      options:
+        - please select...
+        - Single battery
+        - Double battery
+        - Triple battery
+    validations:
+      required: true
+  
   - type: dropdown
     id: inverter
     attributes:
@@ -184,6 +199,7 @@ body:
     attributes:
       label: Battery-Emulator Hardware
       options:
+        - please select...
         - BECom
         - Stark CMR
         - LilyGo T-2CAN
