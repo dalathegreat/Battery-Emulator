@@ -842,22 +842,14 @@ static String dallas_temp_key(const DallasTemp& sensor) {
   return String("dallas_temp_") + sensor.id();
 }
 
-// The default entity id has the last eight digits of the sensor's serial number in it, or the id of its
-// port while the sensor has not been found
 static bool publish_dallas_temp_discovery(const DallasTemp& sensor) {
   const String key = dallas_temp_key(sensor);
-  String entity_id = key;
-  if (sensor.address() != 0) {
-    char digits[9];
-    snprintf(digits, sizeof(digits), "%08lx", (unsigned long)((sensor.address() >> 8) & 0xFFFFFFFF));
-    entity_id = String("dallas_temp_") + digits;
-  }
 
   JsonDocument& doc = shared_doc;
   doc["name"] = sensor.name();
   doc["state_topic"] = info_topics[0];
   doc["unique_id"] = topic_name + "_" + key;
-  doc["default_entity_id"] = generateSensorDefaultEntityId(default_entity_id_prefix + entity_id);
+  doc["default_entity_id"] = generateSensorDefaultEntityId(default_entity_id_prefix + "temp_" + sensor.id());
   // In brackets, as an id may have a "-" in it
   doc["value_template"] = "{{ value_json['" + key + "'] | default(none) }}";
   doc["unit_of_measurement"] = "°C";
