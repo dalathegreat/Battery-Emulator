@@ -247,3 +247,60 @@ TEST(PylonBatteryTests, FaultStateBlocksContactorClose) {
   delete battery;
   datalayer.system.status.system_status = ACTIVE;
 }
+
+namespace {
+std::vector<CAN_frame> dyness_requests() {
+  std::vector<CAN_frame> requests;
+  for (const CAN_frame& frame : get_transmitted_frames()) {
+    if (frame.ID == 0x18FF9701 || frame.ID == 0x18FF9702 || frame.ID == 0x18FF9801 || frame.ID == 0x18FF9802) {
+      requests.push_back(frame);
+    }
+  }
+  return requests;
+}
+}  // namespace
+
+TEST(PylonBatteryTests, DynessRequestsAreOptInAndRepeatEvery30Seconds) {
+  PylonBattery battery;
+  constexpr uint32_t expected_ids[] = {0x18FF9701, 0x18FF9702, 0x18FF9801, 0x18FF9802};
+
+  for (unsigned long second = 1; second <= 63; second++) {
+    clear_transmitted_frames();
+    battery.transmit_can(second * 1000);
+    const auto requests = dyness_requests();
+#if DYNESS_STACK100_CELL_DUMP_REQUESTS
+    const bool sending = (second >= 30 && second <= 33) || (second >= 60 && second <= 63);
+    ASSERT_EQ(requests.size(), sending ? 1u : 0u) << "second " << second;
+    if (sending) {
+      const auto& request = requests.front();
+      EXPECT_EQ(request.ID, expected_ids[(second % 30)]);
+      EXPECT_TRUE(request.ext_ID);
+      EXPECT_FALSE(request.FD);
+      EXPECT_EQ(request.DLC, 1);
+      EXPECT_EQ(request.data.u8[0], 0);
+    }
+#else
+    EXPECT_TRUE(requests.empty()) << "second " << second;
+#endif
+  }
+#if !DYNESS_STACK100_CELL_DUMP_REQUESTS
+  (void)expected_ids;
+#endif
+}
+
+#if DYNESS_STACK100_CELL_DUMP_REQUESTS
+TEST(PylonBatteryTests, DynessRequestSequencesAreIndependentPerBattery) {
+  DATALAYER_BATTERY_TYPE second_datalayer{};
+  bool closing_allowed = false;
+  PylonBattery first;
+  PylonBattery second(&second_datalayer, &closing_allowed, CAN_NATIVE);
+
+  clear_transmitted_frames();
+  first.transmit_can(30000);
+  second.transmit_can(30000);
+  const auto requests = dyness_requests();
+  ASSERT_EQ(requests.size(), 2u);
+  EXPECT_EQ(requests[0].ID, 0x18FF9701u);
+  EXPECT_EQ(requests[1].ID, 0x18FF9701u);
+}
+#endif
