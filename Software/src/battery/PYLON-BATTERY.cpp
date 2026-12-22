@@ -21,6 +21,14 @@ void PylonBattery::update_values() {
 
   datalayer_battery->status.max_discharge_power_W = current_dA_to_power_W(max_discharge_current_dA, voltage_dV);
 
+  // 0x4280/0x4281: 0xAA in byte 0 / byte 1 means the BMS forbids charging / discharging
+  if (charge_forbidden == 0xAA) {
+    datalayer_battery->status.max_charge_power_W = 0;
+  }
+  if (discharge_forbidden == 0xAA) {
+    datalayer_battery->status.max_discharge_power_W = 0;
+  }
+
   if (total_capacity_Wh > 0) {
     //real Data from Dyness battery (0x18FF9A6E) has priority
     datalayer_battery->info.total_capacity_Wh = total_capacity_Wh;
