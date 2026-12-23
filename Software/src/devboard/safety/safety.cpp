@@ -445,7 +445,7 @@ void update_machineryprotection(uint32_t currentMillis) {
 
     // Battery is fully charged. Dont allow any more power into it
     // Normally the BMS will send 0W allowed, but this acts as an additional layer of safety
-    if (datalayer.aggregate.reported_soc == 10000 || datalayer.aggregate.real_soc == 10000 ||
+    if (datalayer.aggregate.reported_soc >= 10000 || datalayer.aggregate.real_soc >= 10000 ||
         bms_full)  //Either Scaled OR Real SOC% value is 100.00%, or the BMS says so
     {
       if (!battery_full_event_fired) {
