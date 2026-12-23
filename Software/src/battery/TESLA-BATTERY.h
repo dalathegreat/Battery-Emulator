@@ -19,6 +19,25 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
   return min_x10 >= 200 && min_x10 <= avg_x10 && avg_x10 <= max_x10 && max_x10 <= 4000;
 }
 
+// Voltage to publish as status.voltage_dV.
+// Contactors closed: hv_bus_dV (0x132, the DC link).
+// Contactors open: the brick sum (sum(mV) / 100, truncated) if every expected brick is non-zero,
+// else hv_bus_dV.
+inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, const uint16_t* cell_mV,
+                                          uint16_t cell_count) {
+  if (!contactors_open || cell_count == 0) {
+    return hv_bus_dV;
+  }
+  uint32_t sum_mV = 0;
+  for (uint16_t i = 0; i < cell_count; i++) {
+    if (cell_mV[i] == 0) {
+      return hv_bus_dV;
+    }
+    sum_mV += cell_mV[i];
+  }
+  return static_cast<uint16_t>(sum_mV / 100);
+}
+
 // 0x7FF gateway config, "Gen3" vehicles only, not applicable to Gen2 "classic" Model S and Model X
 // These are user configurable from the Webserver UI
 extern bool user_selected_tesla_digital_HVIL;
@@ -135,6 +154,9 @@ class TeslaBattery : public CanBattery {
 
   static constexpr const char* NameSX = "Tesla Model S/X";
   static constexpr const char* Name3Y = "Tesla Model 3/Y";
+
+  // 0x212 BMS_contactorState OPEN (CLOSED is 4).
+  static constexpr uint8_t ContactorOpen = 1;
 
  private:
   TeslaHtmlRenderer renderer;
