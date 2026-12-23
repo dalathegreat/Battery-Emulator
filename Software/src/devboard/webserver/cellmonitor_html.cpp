@@ -151,6 +151,9 @@ tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
 fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);w=20000}).catch(()=>0)
 .then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{const i=(v.clientX-G.getBoundingClientRect().left-G.clientLeft)/G.scrollWidth*d.length|0;i in d&&S(i)};
+// A mouse that leaves the graph ends its hover: drop the highlight and the readout. A touch has no hover to end,
+// and its pointerleave follows every tap, so touch and pen keep the selection.
+G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.textContent='Value: ...'}};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,20000)
 </script>)html";
