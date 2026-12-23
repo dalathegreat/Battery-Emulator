@@ -14,9 +14,7 @@
 #include "../../communication/can/comm_can.h"
 #include "../../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../../communication/equipmentstopbutton/comm_equipmentstopbutton.h"
-#ifdef HW_UNIFIED_S3
 #include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
-#endif
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
@@ -2120,11 +2118,12 @@ static bool render_live(CheckedHtml& content) {
     }
     content += "</h4>";
 
-    if (emulator_pause_status == NORMAL) {
-      content += "<h4>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
-    } else {
-      content += "<h4 style='color: red;'>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
+    content += emulator_pause_status == NORMAL ? "<h4>" : "<h4 style='color: red;'>";
+    content += "Power status: " + String(get_emulator_pause_status().c_str());
+    if (inverter_is_off_grid()) {
+      content += " OFF GRID";
     }
+    content += " </h4>";
 
     content += "<h4>Emulator allows contactor closing: ";
     if (datalayer.system.status.system_status == FAULT) {

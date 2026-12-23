@@ -123,6 +123,7 @@ TEST_F(InverterOffGridTest, SettingOffOnlyRaisesTheEvent) {
   set_event(EVENT_CAN_INVERTER_MISSING, 0);
 
   handle_inverter_off_grid(true);
+  EXPECT_TRUE(inverter_is_off_grid()) << "The main page shows OFF GRID whatever the setting";
   EXPECT_EQ(get_event_pointer(EVENT_INVERTER_OFF_GRID)->state, EVENT_STATE_ACTIVE);
   EXPECT_FALSE(inverter_off_grid_takeover());
   EXPECT_EQ(get_event_level(), EVENT_LEVEL_ERROR);
@@ -149,13 +150,11 @@ TEST_F(InverterOffGridTest, SwitchingTheSettingOffEndsTheTakeover) {
 TEST_F(InverterOffGridTest, MessageSaysWhatTheSettingDoes) {
   handle_inverter_off_grid(true);
   const std::string on = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
-  EXPECT_NE(on.find("off grid"), std::string::npos);
-  EXPECT_NE(on.find("held back"), std::string::npos);
+  EXPECT_EQ(on, "Inverter is running off grid. Battery maintenance skipped until back on grid.");
 
   inverter_off_grid_keep_battery = false;
   const std::string off = get_event_message_string(EVENT_INVERTER_OFF_GRID).c_str();
-  EXPECT_NE(off.find("off grid"), std::string::npos);
-  EXPECT_EQ(off.find("held back"), std::string::npos);
+  EXPECT_EQ(off, "Inverter is running off grid.");
 }
 
 /* The BMS reset side. A reset pauses the battery, which an inverter running off grid has to

@@ -634,10 +634,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
     case EVENT_INVERTER_OFF_GRID:
       return inverter_off_grid_keep_battery
-                 ? "Inverter is running off grid. Until it is back on grid, the battery is kept available: BMS "
-                   "resets from the schedule or MQTT, restarts asked for over MQTT or by the inverter, and BYD Atto 3 "
-                   "balancing cycles are held back, MQTT discharge limits are set aside, and a missing inverter is "
-                   "only a warning."
+                 ? "Inverter is running off grid. Battery maintenance skipped until back on grid."
                  : "Inverter is running off grid.";
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:
