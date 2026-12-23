@@ -6,6 +6,14 @@
 
 class FordMachEBattery : public CanBattery {
  public:
+  // Use this constructor for the second battery.
+  FordMachEBattery(DATALAYER_BATTERY_TYPE* datalayer_ptr, CAN_Interface targetCan) : CanBattery(targetCan) {
+    datalayer_battery = datalayer_ptr;
+  }
+
+  // Use the default constructor to create the first or single battery.
+  FordMachEBattery() : CanBattery() { datalayer_battery = &datalayer.battery; }
+
   virtual void setup(void);
   virtual void handle_incoming_can_frame(CAN_frame rx_frame);
   virtual void update_values();
@@ -19,6 +27,7 @@ class FordMachEBattery : public CanBattery {
   void read_DTC() { UserRequestDTCreadout = true; }
 
  private:
+  DATALAYER_BATTERY_TYPE* datalayer_battery;
   FordMachEHtmlRenderer renderer;
   bool UserRequestDTCreset = false;
   bool UserRequestDTCreadout = false;

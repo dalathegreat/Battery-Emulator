@@ -442,6 +442,7 @@ bool battery_supports_double(BatteryType type) {
     case BatteryType::BmwIX:
     case BatteryType::CmfaEv:
     case BatteryType::CmpSmartCar:
+    case BatteryType::FordMachE:
     case BatteryType::StellantisEcmp:
     case BatteryType::StellantisEcmpV2:
     case BatteryType::Kia64FD:
@@ -467,6 +468,7 @@ bool battery_supports_triple(BatteryType type) {
   switch (type) {
     case BatteryType::NissanLeaf:
     case BatteryType::CmfaEv:
+    case BatteryType::FordMachE:
     case BatteryType::StellantisEcmp:
     case BatteryType::RelionBattery:
     case BatteryType::TestFake:
@@ -608,6 +610,9 @@ void setup_battery() {
         case BatteryType::CmpSmartCar:
           battery2 = new CmpSmartCarBattery(&datalayer.battery2, can_config.battery_double);
           break;
+        case BatteryType::FordMachE:
+          battery2 = new FordMachEBattery(&datalayer.battery2, can_config.battery_double);
+          break;
         case BatteryType::StellantisEcmp:
           battery2 = new EcmpBattery(&datalayer.battery2, can_config.battery_double);
           break;
@@ -678,6 +683,9 @@ void setup_battery() {
           break;
         case BatteryType::CmpSmartCar:
           battery3 = new CmpSmartCarBattery(&datalayer.battery3, can_config.battery_triple);
+          break;
+        case BatteryType::FordMachE:
+          battery3 = new FordMachEBattery(&datalayer.battery3, can_config.battery_triple);
           break;
         case BatteryType::StellantisEcmp:
           battery3 = new EcmpBattery(&datalayer.battery3, can_config.battery_triple);
