@@ -3,6 +3,7 @@
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/safety/safety.h"
 #include "../devboard/utils/events.h"
@@ -202,7 +203,7 @@ void BydModbusInverter::handle_update_data_modbusp301_byd() {
   mbPV[317] = datalayer.aggregate.total_charged_battery_Wh & 0xFFFF;
   mbPV[320] = datalayer.aggregate.total_discharged_battery_Wh >> 16;
   mbPV[321] = datalayer.aggregate.total_discharged_battery_Wh & 0xFFFF;
-  mbPV[322] = reported_temperature_max_dC;   //Ambient temperature, max temp used since we don't have ambient
+  mbPV[322] = ambient_temperature_dC();      //Ambient temperature
   mbPV[323] = datalayer.aggregate.soh_pptt;  //SOH
 }
 
@@ -287,6 +288,21 @@ int16_t BydModbusInverter::clamp_cold_temperature(int16_t temperature_dC) {
     return -90;                                         //Cap value to -9.0C
   }
   return temperature_dC;
+}
+
+// Batteries don't report the ambient temperature, so the inverter gets that of the sensor picked for it in the settings,
+// or the max temp
+int16_t BydModbusInverter::ambient_temperature_dC() const {
+  int16_t sensor_dC;
+  if (!inverter_sensor_temperature_dC(sensor_dC)) {
+    return reported_temperature_max_dC;
+  }
+  if (datalayer.battery.info.chemistry == battery_chemistry_enum::LFP) {
+    return sensor_dC;
+  }
+  // Capped to -9.0C like the battery temperatures, see verify_temperature(), and below -20.0C too: a sensor that fails
+  // gives no reading, so that is the weather
+  return std::max<int16_t>(sensor_dC, -90);
 }
 
 void BydModbusInverter::verify_inverter_modbus() {

@@ -6,6 +6,7 @@
 #include "../battery/BATTERIES.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/safety/safety.h"
 #include "../devboard/utils/logging.h"
@@ -43,6 +44,15 @@ bool qnhck_current_in_range(int32_t current_mA, uint16_t rated_current_A) {
   return current_mA >= -limit_mA && current_mA <= limit_mA;
 }
 
+// The current sensor's operating range. No zero point drift is known beyond it.
+static bool in_operating_range(int32_t temperature_dC) {
+  return temperature_dC >= -250 && temperature_dC <= 850;
+}
+
+bool qnhck_ambient_temperature_dC(int16_t& temperature_dC) {
+  return qnhck_sensor_temperature_dC(temperature_dC) && in_operating_range(temperature_dC);
+}
+
 bool qnhck_battery_temperature_dC(int16_t& temperature_dC) {
   // Pack 1 is the one every installation has. Until it is heard from, its temperatures are the
   // datalayer's defaults rather than readings. The aggregate takes in packs 2 and 3 once they
@@ -52,8 +62,8 @@ bool qnhck_battery_temperature_dC(int16_t& temperature_dC) {
   }
   const int32_t midway_dC =
       ((int32_t)datalayer.aggregate.temperature_min_dC + datalayer.aggregate.temperature_max_dC) / 2;
-  if (midway_dC < -250 || midway_dC > 850) {
-    return false;  // Beyond the sensor's operating range, which no zero point drift covers
+  if (!in_operating_range(midway_dC)) {
+    return false;
   }
   temperature_dC = (int16_t)midway_dC;
   return true;
@@ -227,12 +237,13 @@ void Qnhck2_16Shunt::track_zero(uint32_t now, uint32_t sample_mV) {
       close_zero_bucket();
       if (auto_zero_period_result) {
         LOG_SET_NEXT_SEVERITY(5);  // notice
-        if (zero_temperature_known) {
+        if (zero_ambient_known || zero_battery_known) {
           // Two of these at different temperatures give the drift: their difference in mV over
           // their difference in °C
           char temperature[8];
-          format_fixed(temperature, sizeof(temperature), zero_temperature_dC, 1);
-          logging.printf("QNHCK2-16 zero point calibrated to %u mV at %s °C\n", (unsigned)qnhck_zero_mV, temperature);
+          format_fixed(temperature, sizeof(temperature), zero_ambient_known ? zero_ambient_dC : zero_battery_dC, 1);
+          logging.printf("QNHCK2-16 zero point calibrated to %u mV at %s °C%s\n", (unsigned)qnhck_zero_mV, temperature,
+                         zero_ambient_known ? " ambient" : "");
         } else {
           logging.printf("QNHCK2-16 zero point calibrated to %u mV\n", (unsigned)qnhck_zero_mV);
         }
@@ -296,23 +307,31 @@ void Qnhck2_16Shunt::close_zero_bucket() {
   }
   qnhck_zero_mV = (uint16_t)zero_mV;
   zero_known = true;
-  // Taken with every second the zero point is worked out afresh, so as the contactors close it is
-  // the temperature at the end of the measurement
-  zero_temperature_known = qnhck_battery_temperature_dC(zero_temperature_dC);
+  // Taken with every second the zero point is worked out afresh, so as the contactors close they are
+  // the temperatures at the end of the measurement
+  zero_ambient_known = qnhck_ambient_temperature_dC(zero_ambient_dC);
+  zero_battery_known = qnhck_battery_temperature_dC(zero_battery_dC);
   auto_zero_period_result = true;
 }
 
 /* The averaged output with the zero point's temperature drift since it was measured taken out of
-   it, which is the same as moving the zero point by that drift. Without a temperature from the
-   batteries, then or now, the zero point is used as measured. While the contactors are open it is
+   it, which is the same as moving the zero point by that drift. Goes by the temperature sensor
+   picked in the settings if that gave a reading both then and now, or else by the batteries. Without
+   one from them either, the zero point is used as measured. While the contactors are open it is
    measured every second, so there is nothing to take out. */
 uint32_t Qnhck2_16Shunt::compensated_output_uV() const {
-  int16_t now_dC;
-  if (qnhck_zero_tempco_uV_per_C == 0 || !zero_temperature_known || !qnhck_battery_temperature_dC(now_dC)) {
+  if (qnhck_zero_tempco_uV_per_C == 0) {
     return output_uV;
   }
-  const int64_t compensated_uV =
-      (int64_t)output_uV - qnhck_zero_drift_uV(qnhck_zero_tempco_uV_per_C, zero_temperature_dC, now_dC);
+  int16_t zero_dC, now_dC;
+  if (zero_ambient_known && qnhck_ambient_temperature_dC(now_dC)) {
+    zero_dC = zero_ambient_dC;
+  } else if (zero_battery_known && qnhck_battery_temperature_dC(now_dC)) {
+    zero_dC = zero_battery_dC;
+  } else {
+    return output_uV;
+  }
+  const int64_t compensated_uV = (int64_t)output_uV - qnhck_zero_drift_uV(qnhck_zero_tempco_uV_per_C, zero_dC, now_dC);
   return compensated_uV > 0 ? (uint32_t)compensated_uV : 0;
 }
 

@@ -1,6 +1,7 @@
 #include "PYLON-CAN.h"
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../inverter/INVERTERS.h"
 
 void swap_bytes(uint8_t* a, uint8_t* b) {
@@ -56,9 +57,10 @@ void PylonInverter::
   //Current (15.0)
   PYLON_421X.data.u8[2] = (datalayer.aggregate.current_dA >> 8);
   PYLON_421X.data.u8[3] = (datalayer.aggregate.current_dA & 0x00FF);
-  // BMS Temperature (We dont have BMS temp, send max cell voltage instead)
-  PYLON_421X.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + 1000) >> 8);
-  PYLON_421X.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + 1000) & 0x00FF);
+  // BMS Temperature (We dont have BMS temp, send that of the sensor picked for it, or max cell temperature instead)
+  const int16_t bms_temperature_dC = inverter_temperature_dC(datalayer.aggregate.temperature_max_dC);
+  PYLON_421X.data.u8[4] = ((bms_temperature_dC + 1000) >> 8);
+  PYLON_421X.data.u8[5] = ((bms_temperature_dC + 1000) & 0x00FF);
   //SOC (100.00%)
   PYLON_421X.data.u8[6] = (datalayer.aggregate.reported_soc / 100);  //Remove decimals
   //StateOfHealth (100.00%)

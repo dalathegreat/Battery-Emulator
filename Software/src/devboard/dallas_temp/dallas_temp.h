@@ -59,6 +59,9 @@ class DallasTemp {
   std::atomic<int16_t> reading_{NO_READING};
 };
 
+// The sensor whose port has this id, or nullptr. The host tests, without a board config, have their own.
+const DallasTemp* find_dallas_temp(const char* id);
+
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
 
 #ifdef HW_UNIFIED_S3
@@ -70,9 +73,6 @@ void update_dallas_temps();
 
 // The sensors, in the order of the file
 const std::vector<DallasTemp*>& dallas_temps();
-
-// The sensor whose port has this id, or nullptr
-const DallasTemp* find_dallas_temp(const char* id);
 #endif  // HW_UNIFIED_S3
 
 #endif  // _DALLAS_TEMP_H_
