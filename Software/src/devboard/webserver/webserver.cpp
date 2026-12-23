@@ -890,6 +890,9 @@ void init_webserver() {
           for (auto& uintSetting : uintSettingNames) {
             if (p->name() == uintSetting) {
               auto value = atoi(p->value().c_str());
+              if (p->name() == "PRECHGMS") {
+                value = clamp_precharge_time_ms(value);
+              }
               settings.saveUInt(uintSetting, value);
             }
           }
