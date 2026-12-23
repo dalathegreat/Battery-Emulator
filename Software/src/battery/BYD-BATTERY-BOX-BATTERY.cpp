@@ -86,6 +86,7 @@ void BYDBatteryBoxBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
 void BYDBatteryBoxBattery::update_values() {
   datalayer.battery.status.real_soc = SOC;
+  datalayer.battery.status.soc_precision = 2;
 
   datalayer.battery.status.soh_pptt = SOH;
 

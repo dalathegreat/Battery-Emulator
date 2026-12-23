@@ -165,6 +165,7 @@ void GrowattLvBattery::update_values() {
   datalayer.battery.status.current_dA = current_dA;
 
   datalayer.battery.status.real_soc = (uint16_t)soc_pct * 100;
+  datalayer.battery.status.soc_precision = 0;
   datalayer.battery.status.soh_pptt = (uint16_t)soh_pct * 100;
 
   // Only 0x311 carries the charge/discharge limits (see header comment and

@@ -195,6 +195,7 @@ void MebBattery::
     update_values() {  //This function maps all the values fetched via CAN to the correct parameters used for modbus
 
   datalayer_battery->status.real_soc = battery_SOC * 5;  //*0.05*100
+  datalayer_battery->status.soc_precision = 2;
 
   datalayer_battery->status.voltage_dV = BMS_voltage * 2.5f;  // *0.25*10
 

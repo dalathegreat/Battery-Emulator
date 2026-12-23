@@ -8,6 +8,7 @@ void ThunderstruckBMS::
     update_values() {  //This function maps all the values fetched via CAN to the correct parameters used for modbus
 
   datalayer.battery.status.real_soc = (SOC * 100);  //increase SOC range from 0-100 -> 100.00
+  datalayer.battery.status.soc_precision = 0;
 
   datalayer.battery.status.soh_pptt = 9900;  //Not in CAN data, hardcoded to 99%
 
