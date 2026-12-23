@@ -855,6 +855,15 @@ void init_webserver() {
               settings.saveInt("QNHTC", tempco);
             }
 #endif  // SMALL_FLASH_DEVICE
+#ifdef HW_UNIFIED_S3
+          } else if (p->name() == "INVTEMPSRC" || p->name() == "QNHTEMPSRC") {
+            // The id of the picked temperature sensor. Empty is the battery's temperature, and removed.
+            if (p->value().isEmpty()) {
+              settings.removeKey(p->name().c_str());
+            } else {
+              settings.saveString(p->name().c_str(), p->value().c_str());
+            }
+#endif  // HW_UNIFIED_S3
           } else if (p->name() == "CPUTEMPOFFSET") {
             // allow negative offsets so save as number
             settings.saveInt("CPUTEMPOFFSET", atoi(p->value().c_str()));
