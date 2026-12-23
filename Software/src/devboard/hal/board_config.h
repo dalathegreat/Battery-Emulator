@@ -23,7 +23,7 @@
 
 // The most temperature sensors a file may enable, so that their temperatures stay well within
 // the buffers they share with other values: that of the MQTT message, and the main page's.
-#define BOARD_CONFIG_MAX_DALLAS_TEMPS 16
+#define BOARD_CONFIG_MAX_DALLAS_TEMPS 24
 
 // How bad a validation finding is.
 enum class ConfigIssueLevel : uint8_t {

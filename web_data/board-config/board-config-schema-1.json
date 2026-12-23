@@ -403,7 +403,7 @@
     },
     "port_one_wire": {
       "title": "1-Wire bus",
-      "description": "The data line of a 1-Wire bus, shared by every dallas_temp port that names its id in one_wire_id. It needs a pull-up resistor of 4.7 kOhm to 3.3 V, as the chip's internal one is too weak. The devices found on the bus are listed in the log at boot, by address.",
+      "description": "The data line of a 1-Wire bus, shared by every dallas_temp port that names its id in one_wire_id. It needs a pull-up resistor of 4.7 kOhm to 3.3 V, or 2.2 kOhm with more than a dozen sensors, as the chip's internal one is too weak. The devices found on the bus are listed in the log at boot, by address.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -445,7 +445,7 @@
     },
     "port_dallas_temp": {
       "title": "1-Wire temperature sensor",
-      "description": "A DS18B20, DS18S20 or DS1822 on the one_wire port whose id it names in one_wire_id. Its temperature is shown on the main page, and sent over MQTT and ESP-NOW. At most 16 may be enabled.",
+      "description": "A DS18B20, DS18S20 or DS1822 on the one_wire port whose id it names in one_wire_id. Its temperature is shown on the main page, and sent over MQTT and ESP-NOW. At most 24 may be enabled.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -468,7 +468,7 @@
           "description": "What the temperature is shown under, on the main page and in Home Assistant.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 64
+          "maxLength": 32
         },
         "enabled": {
           "$ref": "#/definitions/enabled"

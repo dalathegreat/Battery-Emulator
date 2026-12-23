@@ -129,12 +129,12 @@ uncontrolled.
 
 `dallas_temp` is a DS18B20, DS18S20 or DS1822 temperature sensor on the bus of a
 `one_wire` port. The firmware tells them apart by their address, so the port does not say
-which one it is. The temperature is shown under the port's `name`, on the main page and in
-Home Assistant, and its `id` identifies it in the MQTT and ESP-NOW messages. A sensor that
-has its bus to itself needs no `address`. Where several devices share a bus each sensor
-needs its own, which the log lists at boot. `resolution` is 9 to 12 bits, 12 when left
-out, and `update_interval` 5 to 300 seconds, 60 when left out. At most 16 sensors may be
-enabled, as all the temperatures travel in one MQTT message.
+which one it is. The temperature is shown under the port's `name`, up to 32 characters, on
+the main page and in Home Assistant, and its `id` identifies it in the MQTT and ESP-NOW
+messages. A sensor that has its bus to itself needs no `address`. Where several devices
+share a bus each sensor needs its own, which the log lists at boot. `resolution` is 9 to 12
+bits, 12 when left out, and `update_interval` 5 to 300 seconds, 60 when left out. At most 24
+sensors may be enabled, as all the temperatures travel in one MQTT message.
 
 ### Enabled and disabled ports
 
@@ -241,9 +241,10 @@ ports, and the `dallas_temp` ports on it name it in `one_wire_id`:
 ```
 
 The line needs a pull-up resistor of 4.7 kΩ to 3.3 V: the chip's own, which the firmware
-turns on as well, is too weak for it. The sensors need all three wires, as they are not
-powered through the data line. No controller is involved, so there may be as many of
-these buses as there are free pins.
+turns on as well, is too weak for it. With more than a dozen sensors on the bus, or beyond
+some 10 m of cable, it takes a lower one, such as 2.2 kΩ. The sensors need all three wires,
+as they are not powered through the data line. No controller is involved, so there may be as
+many of these buses as there are free pins.
 
 ## Validation
 

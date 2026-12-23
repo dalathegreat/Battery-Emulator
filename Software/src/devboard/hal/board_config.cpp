@@ -401,6 +401,19 @@ bool valid_bus_id(const char* id) {
   return true;
 }
 
+// The characters in a UTF-8 text, where an accented letter is one character of several bytes
+size_t count_characters(const char* text) {
+  size_t count = 0;
+  while (*text != '\0') {
+    count++;
+    text++;
+    for (int i = 0; i < 3 && (*text & 0xC0) == 0x80; i++) {
+      text++;
+    }
+  }
+  return count;
+}
+
 // Reads an I2C device port's "address": a number, or a string such as "0x3C"
 // to match the datasheets, since JSON has no hex numbers. Returns fallback when
 // the port gives none, and -1, having said why, when it is no 7-bit address.
@@ -799,8 +812,8 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           v.error(name, "id is required, in letters, digits, _ and -: it names the temperature in MQTT messages");
         }
         sensor.name = port["name"] | "";
-        if (sensor.name.empty() || sensor.name.size() > 64) {
-          v.error(name, "name is required, up to 64 characters: it is what the temperature is shown under");
+        if (sensor.name.empty() || count_characters(sensor.name.c_str()) > 32) {
+          v.error(name, "name is required, up to 32 characters: it is what the temperature is shown under");
         }
         JsonVariantConst address = port["address"];
         if (!address.isNull()) {
