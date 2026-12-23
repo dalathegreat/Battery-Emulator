@@ -32,7 +32,7 @@ std::string ha_autodiscovery_topic = "homeassistant";
 bool mqtt_transmit_all_cellvoltages = false;
 bool mqtt_publish_heap_metrics = false;
 uint16_t mqtt_timeout_ms = 2000;
-uint16_t mqtt_publish_interval_ms = 5000;
+uint32_t mqtt_publish_interval_ms = 5000;
 
 const int mqtt_port_default = 0;
 const char* mqtt_server_default = "";
@@ -53,7 +53,7 @@ MyTimer publish_global_timer(0);  // Will be configured with mqtt_publish_interv
 MyTimer check_global_timer(800);  // check timmer - low-priority MQTT checks, where responsiveness is not critical.
 
 // Cell voltage and balancing payloads are large (~1-2 KB per battery) but slow-moving, so
-// they are published on a fixed 60 s cadence, independent of mqtt_publish_interval_ms.
+// they are published every 60 s, or with every cycle if mqtt_publish_interval_ms is longer.
 // cell_data_due starts true so the first payload goes out on the first publish cycle, and
 // is only cleared once a full voltage+balancing round was published successfully.
 #define MQTT_CELL_DATA_INTERVAL_MS 60000
