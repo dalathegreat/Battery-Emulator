@@ -709,7 +709,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_ONEWIRE_BUS_ERROR:
       return "1-Wire bus held low. Check cabling and logs for more information. Data: IO pin of the bus.";
     case EVENT_DALLAS_TEMP_ERROR:
-      return "1-Wire temperature sensor disturbed or restarted. Check cabling and logs for more information. "
+      return "1-Wire temperature sensor could not be read. Check cabling and logs for more information. "
              "Data: sensor number.";
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
     case EVENT_PERIODIC_BMS_RESET:

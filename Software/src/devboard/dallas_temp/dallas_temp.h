@@ -51,6 +51,7 @@ class DallasTemp {
   uint32_t converting_ms_ = 0;   // when its conversion started
   uint8_t attempts_ = 0;         // failed ones at the current reading
   bool failing_ = false;         // the last reading failed, which has been logged
+  bool has_worked_ = false;      // since boot
   uint64_t logged_address_ = 0;  // where a sensor without an address in its port was found
 
   // In 1/16 °C. Read from other tasks.

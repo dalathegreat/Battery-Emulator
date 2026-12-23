@@ -626,7 +626,45 @@ TEST_F(DallasTempEventTest, ABusHeldLowRaisesAWarningThatStays) {
   }
 }
 
-// Neither a sensor that is not there or cannot be told apart, nor a reading that works when repeated
+TEST_F(DallasTempEventTest, ASensorThatStopsAnsweringRaisesAWarningThatStays) {
+  const struct {
+    uint64_t address;
+    bool has_company;  // of a device that still answers the reset pulse
+  } cases[] = {{address_of(1), false}, {address_of(1), true}, {0, false}};
+  for (const auto& test_case : cases) {
+    reset_all_events();
+    SimulatedBus bus;
+    bus.add(address_of(1));
+    if (test_case.has_company) {
+      bus.add(address_of(2));
+    }
+    DallasTemp sensor(bus, "s2", "Sensor 2", test_case.address, 12, 5, 2);
+    uint32_t now_ms = 0;
+    float celsius;
+    run(sensor, now_ms, 5000);
+    ASSERT_TRUE(sensor.temperature(celsius));
+    EXPECT_FALSE(raised(EVENT_DALLAS_TEMP_ERROR));
+
+    bus.remove(address_of(1));
+    run(sensor, now_ms, 5000);
+    EXPECT_FALSE(sensor.temperature(celsius));
+    EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+    EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+    EXPECT_EQ(get_event_pointer(EVENT_DALLAS_TEMP_ERROR)->data, 2);
+
+    reset_all_events();  // too early
+    run(sensor, now_ms, 5000);
+    EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+
+    bus.add(address_of(1));
+    run(sensor, now_ms, 20000);
+    EXPECT_TRUE(sensor.temperature(celsius));
+    EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+  }
+}
+
+// Neither a sensor that has not answered since boot or cannot be told apart, nor a reading that works
+// when repeated
 TEST_F(DallasTempEventTest, OtherFailuresRaiseNothing) {
   SimulatedBus bus;
   DallasTemp with_address(bus, "s1", "Sensor 1", address_of(1), 12, 5);

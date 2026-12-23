@@ -23,6 +23,8 @@ constexpr uint8_t ALARM_LOW = 0x80;  // -128
 constexpr int16_t POWER_ON_READING = 85 * 16;  // what the sensor reads until its first conversion
 
 const char* const NO_ANSWER = "no answer, check its wiring and its address";
+const char* const NO_DEVICE = "no device found on its bus";
+const char* const STOPPED_ANSWERING = "it stopped answering, check its wiring";
 const char* const DISTURBED = "disturbed readings, check its wiring and the pull-up resistor";
 const char* const RESTARTED = "it restarted while measuring, check its supply";
 const char* const BUS_HELD_LOW = "its bus is held low, check for a short or a sensor connected the wrong way round";
@@ -32,7 +34,10 @@ EVENTS_ENUM_TYPE event_of(const char* failure) {
   if (failure == BUS_HELD_LOW) {
     return EVENT_ONEWIRE_BUS_ERROR;
   }
-  return failure == DISTURBED || failure == RESTARTED ? EVENT_DALLAS_TEMP_ERROR : EVENT_NOF_EVENTS;
+  if (failure == STOPPED_ANSWERING || failure == DISTURBED || failure == RESTARTED) {
+    return EVENT_DALLAS_TEMP_ERROR;
+  }
+  return EVENT_NOF_EVENTS;
 }
 
 /* The temperature in 1/16 °C. A DS18S20 rounds it to 1/2 °C, and gives the rest in two counters:
@@ -100,7 +105,12 @@ bool DallasTemp::update(uint32_t now_ms) {
       step_ = Step::Wait;
       reading_ = NO_READING;
       address_ = fixed_address_;  // without one, the sensor is looked for again
-      report(bus_.held_low() ? BUS_HELD_LOW : failure);
+      if (bus_.held_low()) {
+        failure = BUS_HELD_LOW;
+      } else if (has_worked_ && (failure == NO_ANSWER || failure == NO_DEVICE)) {
+        failure = STOPPED_ANSWERING;
+      }
+      report(failure);
     }
   }
   return true;
@@ -124,7 +134,7 @@ void DallasTemp::report(const char* failure) {
 const char* DallasTemp::find_address() {
   const std::vector<uint64_t> found = bus_.search(2);
   if (found.empty()) {
-    return "no device found on its bus";
+    return NO_DEVICE;
   }
   if (found.size() > 1) {
     return "several devices on its bus, so its port needs an address";
@@ -183,6 +193,7 @@ const char* DallasTemp::collect() {
   }
   reading &= ~((1 << (12 - resolution_)) - 1);  // the bits below the resolution, which may be undefined
   reading_ = reading;
+  has_worked_ = true;
   if (failing_) {
     failing_ = false;
     LOG_SET_NEXT_SEVERITY(5);  // notice
