@@ -105,7 +105,7 @@
       ]
     },
     "bus_id": {
-      "description": "Names a bus: the id of an spi or i2c port, which device ports give in bus. Unique among enabled ports; disabled alternatives may share one.",
+      "description": "Names a bus: the id of an spi, i2c or one_wire port, which device ports give in bus, or in one_wire_id for a one_wire port. Unique among enabled ports; disabled alternatives may share one.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
@@ -160,6 +160,12 @@
         },
         {
           "$ref": "#/definitions/port_precharge_dac"
+        },
+        {
+          "$ref": "#/definitions/port_one_wire"
+        },
+        {
+          "$ref": "#/definitions/port_dallas_temp"
         },
         {
           "$ref": "#/definitions/port_contactor_control"
@@ -392,6 +398,105 @@
         },
         "address": {
           "$ref": "#/definitions/i2c_address"
+        }
+      }
+    },
+    "port_one_wire": {
+      "title": "1-Wire bus",
+      "description": "The data line of a 1-Wire bus, shared by every dallas_temp port that names its id in one_wire_id. It needs a pull-up resistor of 4.7 kOhm to 3.3 V, or 2.2 kOhm with more than a dozen sensors, as the chip's internal one is too weak. The devices found on the bus are listed in the log at boot, by address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "id",
+        "gpio"
+      ],
+      "properties": {
+        "type": {
+          "const": "one_wire"
+        },
+        "id": {
+          "$ref": "#/definitions/bus_id"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pin"
+          ],
+          "properties": {
+            "pin": {
+              "$ref": "#/definitions/pin"
+            }
+          }
+        }
+      }
+    },
+    "port_dallas_temp": {
+      "title": "1-Wire temperature sensor",
+      "description": "A DS18B20, DS18S20 or DS1822 on the one_wire port whose id it names in one_wire_id. Its temperature is shown on the main page, and sent over MQTT and ESP-NOW. At most 24 may be enabled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "id",
+        "name",
+        "one_wire_id"
+      ],
+      "properties": {
+        "type": {
+          "const": "dallas_temp"
+        },
+        "id": {
+          "description": "Names the sensor inside the firmware and in the messages it sends: its temperature is dallas_temp_<id> over MQTT. Unique among enabled dallas_temp ports.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,32}$"
+        },
+        "name": {
+          "description": "What the temperature is shown under, on the main page and in Home Assistant.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "one_wire_id": {
+          "$ref": "#/definitions/bus_id"
+        },
+        "address": {
+          "description": "The sensor's address as the log lists it at boot: \"0x\" and 16 hex digits, the last two of them 28 for a DS18B20, 10 for a DS18S20 and 22 for a DS1822. Required when there is more than one device on the bus.",
+          "type": "string",
+          "pattern": "^0[xX][0-9A-Fa-f]{14}(28|10|22)$"
+        },
+        "resolution": {
+          "description": "Bits in a reading. 9, 10, 11 and 12 bits give steps of 0.5, 0.25, 0.125 and 0.0625 degrees C, with every model.",
+          "type": "integer",
+          "minimum": 9,
+          "maximum": 12,
+          "default": 12
+        },
+        "update_interval": {
+          "description": "Seconds from one reading to the next.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 300,
+          "default": 60
         }
       }
     },

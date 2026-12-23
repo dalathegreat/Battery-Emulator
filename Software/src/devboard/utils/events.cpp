@@ -279,6 +279,8 @@ void init_events(void) {
   events.entries[EVENT_MQTT_DISCONNECT].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_EQUIPMENT_STOP].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_SD_INIT_FAILED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_ONEWIRE_BUS_ERROR].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_DALLAS_TEMP_ERROR].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_PERIODIC_BMS_RESET].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_BMS_RESET_REQ_SUCCESS, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BMS_RESET_REQ_FAIL, EVENT_LEVEL_INFO);
@@ -703,6 +705,13 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "User requested stop, via equipment stop circuit, webserver Open Contactor button or MQTT";
     case EVENT_SD_INIT_FAILED:
       return "SD card initialization failed, check hardware. Power must be removed to reset the SD card.";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the 1-Wire bus
+    case EVENT_ONEWIRE_BUS_ERROR:
+      return "1-Wire bus held low. Check cabling and logs for more information. Data: IO pin of the bus.";
+    case EVENT_DALLAS_TEMP_ERROR:
+      return "1-Wire temperature sensor could not be read. Check cabling and logs for more information. "
+             "Data: sensor number.";
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
     case EVENT_PERIODIC_BMS_RESET:
       return "BMS reset event completed.";
     case EVENT_PERIODIC_BMS_RESET_FAILURE:

@@ -266,6 +266,8 @@
   XX(EVENT_EQUIPMENT_STOP)                   \
   XX(EVENT_AUTOMATIC_PRECHARGE_FAILURE)      \
   XX(EVENT_SD_INIT_FAILED)                   \
+  XX(EVENT_ONEWIRE_BUS_ERROR)                \
+  XX(EVENT_DALLAS_TEMP_ERROR)                \
   XX(EVENT_PERIODIC_BMS_RESET)               \
   XX(EVENT_PERIODIC_BMS_RESET_FAILURE)       \
   XX(EVENT_GPIO_NOT_DEFINED)                 \
