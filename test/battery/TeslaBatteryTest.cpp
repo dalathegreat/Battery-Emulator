@@ -385,6 +385,33 @@ TEST_F(TeslaBatteryTest, CellCountAndChassisSelectTheVoltageWindow) {
 // setup() lets the inverter close this pack. The flag starts false.
 // Isolation is on this same frame, 10 kOhm per bit. Raw 0 publishes 0 kOhm
 // and still marks the reading available. Raw 16 publishes 160 kOhm.
+// Until a cell count arrives the chemistry is a guess, so the flag is set for safety.cpp to block charging
+TEST_F(TeslaBatteryTest, ChemistryIsPendingUntilACellCountArrives) {
+  pack_->update_values();
+
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
+  EXPECT_TRUE(datalayer.battery.info.chemistry_pending);
+
+  ScanFullFrames(pack_, 35);
+  pack_->update_values();
+
+  EXPECT_FALSE(datalayer.battery.info.chemistry_pending);
+}
+
+// Autodetect (the default) leaves charging blocked until the cell count is known. Any chemistry the user
+// selected is a choice, so charging is not held back waiting for it
+TEST_F(TeslaBatteryTest, ExplicitlySelectedChemistryIsNeverPending) {
+  user_selected_battery_chemistry = battery_chemistry_enum::Autodetect;
+  pack_->update_values();
+  EXPECT_TRUE(datalayer.battery.info.chemistry_pending);
+
+  for (auto chemistry : {battery_chemistry_enum::NCA, battery_chemistry_enum::NMC, battery_chemistry_enum::LFP}) {
+    user_selected_battery_chemistry = chemistry;
+    pack_->update_values();
+    EXPECT_FALSE(datalayer.battery.info.chemistry_pending) << name_for_chemistry(chemistry);
+  }
+}
+
 TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
   datalayer.system.status.battery_allows_contactor_closing = false;
   pack_->setup();
