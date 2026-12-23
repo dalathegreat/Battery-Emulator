@@ -36,7 +36,7 @@ bool pin_is_flash(int pin) {
 }
 
 bool pin_is_usb(int pin) {
-  // USB Serial/JTAG, claimed because the unified image builds with USB CDC on boot.
+  // D- and D+ of the USB Serial/JTAG port, which has them from reset.
   return pin == 19 || pin == 20;
 }
 
@@ -101,10 +101,6 @@ class Validator {
       error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is wired to the SPI flash");
       return GPIO_NUM_NC;
     }
-    if (pin_is_usb(pin)) {
-      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is the USB Serial/JTAG port");
-      return GPIO_NUM_NC;
-    }
 
     auto claimed = claims_.find(pin);
     if (claimed != claims_.end()) {
@@ -150,22 +146,37 @@ class Validator {
                      " is UART0, so ROM bootloader output appears here after every reset");
     }
 
+    if (pin_is_usb(pin)) {
+      port_on_usb_pins_ = true;
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) +
+                     " is a USB line, so USB-JTAG is disabled while this port is active: no USB serial, and flashing "
+                     "over USB needs BOOT held at reset");
+      if (pin == 20 && role == PinRole::Output) {
+        warn(port, std::string(role_name) +
+                       ": IO20 is held high by the USB pull-up from reset until the firmware starts, which can "
+                       "switch on what it drives");
+      }
+    }
+
     return static_cast<gpio_num_t>(pin);
   }
 
   void begin_port(const char* type) {
     port_failed_ = false;
+    port_on_usb_pins_ = false;
     type_ = type;
   }
 
   const std::string& type() const { return type_; }
   bool port_failed() const { return port_failed_; }
+  bool port_on_usb_pins() const { return port_on_usb_pins_; }
   bool claimed(int pin) const { return claims_.count(pin) != 0; }
 
  private:
   std::vector<ConfigIssue>& issues_;
   bool strict_;
   bool port_failed_ = false;
+  bool port_on_usb_pins_ = false;
   std::string type_;
   std::map<int, std::string> claims_;
 };
@@ -956,10 +967,15 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     }();
 
     cfg.rows.back().status = applied ? PortStatus::Active : PortStatus::Invalid;
+    cfg.rows.back().on_usb_pins = v.port_on_usb_pins();
   }
 
   resolve_buses(cfg, issues, buses, bus_users);
   cfg.gpio0_claimed = v.claimed(0);
+  // Active ports only: a rejected one, in a strict file for instance, must not cost the board its USB.
+  for (const PortRow& row : cfg.rows) {
+    cfg.usb_pins_claimed |= row.on_usb_pins && row.status == PortStatus::Active;
+  }
 
   cfg.valid = true;
   return true;
