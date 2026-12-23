@@ -407,11 +407,7 @@ void init_webserver() {
   });
 
   // Route for root / web page
-  def_route_with_auth("/", server, HTTP_GET, [](AsyncWebServerRequest* request) {
-    // Clear OTA active flag as a safeguard in case onOTAEnd() wasn't called
-    ota_active = false;
-    send_main_page(request, false);
-  });
+  def_route_with_auth("/", server, HTTP_GET, [](AsyncWebServerRequest* request) { send_main_page(request, false); });
 
   // The changing part of the main page on its own. The page polls this instead of reloading itself.
   def_route_with_auth("/live", server, HTTP_GET, [](AsyncWebServerRequest* request) { send_main_page(request, true); });
