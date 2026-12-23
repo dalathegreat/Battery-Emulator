@@ -8,6 +8,7 @@
 #include "../Software/src/devboard/dallas_temp/dallas_temp.h"
 #include "../Software/src/devboard/espnow/espnow.h"
 #include "../Software/src/devboard/hal/one_wire_bus.h"
+#include "../Software/src/devboard/utils/events.h"
 
 /* The temperature sensor driver of the Unified firmware on a simulated 1-Wire bus: the devices on it
    see the single bits the driver sends and answer the way their datasheets say, down to dropping out
@@ -128,6 +129,8 @@ struct SimulatedSensor {
 
 class SimulatedBus : public OneWireBus {
  public:
+  SimulatedBus() : OneWireBus(GPIO_NUM_4) {}
+
   SimulatedSensor& add(uint64_t address) {
     sensors.emplace_back(address);
     return sensors.back();
@@ -141,8 +144,9 @@ class SimulatedBus : public OneWireBus {
       sensor.reset();
     }
     resets++;
-    return !sensors.empty();
+    return !shorted && !sensors.empty();
   }
+  bool held_low() const override { return shorted; }
   void write_bit(bool bit) override {
     for (SimulatedSensor& sensor : sensors) {
       sensor.take_bit(bit);
@@ -161,6 +165,7 @@ class SimulatedBus : public OneWireBus {
   int resets = 0;
   int disturb_read_bit = 0;  // the one that arrives wrong, counted from the next bit read as 1, 0 for none
   bool stuck_low = false;    // the line, once the devices have answered the reset
+  bool shorted = false;      // the line, all the time
 };
 
 // Runs the sensor for as long as the connectivity task would, a pass every millisecond
@@ -543,6 +548,135 @@ TEST(DallasTempTest, WithoutAnAddressDoesNotTakeAnotherDevice) {
   uint32_t now_ms = 0;
   run(sensor, now_ms, 5000);
   EXPECT_EQ(sensor.address(), 0u);
+}
+
+class DallasTempEventTest : public ::testing::Test {
+ protected:
+  void SetUp() override { init_events(); }  // Event levels are only assigned here
+
+  static bool raised(EVENTS_ENUM_TYPE event) { return get_event_pointer(event)->state == EVENT_STATE_ACTIVE_LATCHED; }
+};
+
+TEST_F(DallasTempEventTest, DisturbedReadingsRaiseAWarningThatStays) {
+  SimulatedBus bus;
+  bus.add(address_of(1));
+  DallasTemp sensor(bus, "s3", "Sensor 3", address_of(1), 12, 5, 3);
+  uint32_t now_ms = 0;
+  float celsius;
+  run(sensor, now_ms, 5000);
+  EXPECT_FALSE(raised(EVENT_DALLAS_TEMP_ERROR));
+
+  bus.stuck_low = true;
+  run(sensor, now_ms, 5000);
+  EXPECT_FALSE(sensor.temperature(celsius));
+  EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+  EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+  EXPECT_EQ(get_event_pointer(EVENT_DALLAS_TEMP_ERROR)->data, 3);
+  EXPECT_EQ(get_event_level(EVENT_DALLAS_TEMP_ERROR), EVENT_LEVEL_WARNING);
+  EXPECT_EQ(get_emulator_status(), EMULATOR_STATUS::STATUS_WARNING);
+
+  bus.stuck_low = false;
+  run(sensor, now_ms, 20000);
+  EXPECT_TRUE(sensor.temperature(celsius));
+  clear_event(EVENT_DALLAS_TEMP_ERROR);  // which leaves a latched event as it is
+  EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+  EXPECT_EQ(get_event_pointer(EVENT_DALLAS_TEMP_ERROR)->occurences, 1);
+}
+
+TEST_F(DallasTempEventTest, ARestartWhileMeasuringRaisesTheSameWarning) {
+  SimulatedBus bus;
+  SimulatedSensor& device = bus.add(address_of(1));
+  DallasTemp sensor(bus, "s1", "Sensor 1", device.address, 12, 60);
+  for (uint32_t now_ms = 0; now_ms < 5000; now_ms++) {
+    if (sensor.update(now_ms)) {
+      device.power_up();
+    }
+  }
+  EXPECT_TRUE(raised(EVENT_DALLAS_TEMP_ERROR));
+  EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+}
+
+TEST_F(DallasTempEventTest, ABusHeldLowRaisesAWarningThatStays) {
+  for (uint64_t address : {address_of(1), (uint64_t)0}) {
+    reset_all_events();
+    SimulatedBus bus;
+    bus.add(address_of(1));
+    DallasTemp sensor(bus, "s1", "Sensor 1", address, 12, 5);
+    uint32_t now_ms = 0;
+    float celsius;
+    run(sensor, now_ms, 5000);
+    ASSERT_TRUE(sensor.temperature(celsius));
+    EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+
+    now_ms += 500;  // so that the short comes while the sensor converts
+    run(sensor, now_ms, 100);
+    bus.shorted = true;
+    run(sensor, now_ms, 5000);
+    EXPECT_FALSE(sensor.temperature(celsius));
+    EXPECT_TRUE(raised(EVENT_ONEWIRE_BUS_ERROR));
+    EXPECT_FALSE(raised(EVENT_DALLAS_TEMP_ERROR));
+    EXPECT_EQ(get_event_pointer(EVENT_ONEWIRE_BUS_ERROR)->data, bus.pin);
+    EXPECT_EQ(get_event_level(EVENT_ONEWIRE_BUS_ERROR), EVENT_LEVEL_WARNING);
+
+    bus.shorted = false;
+    run(sensor, now_ms, 20000);
+    EXPECT_TRUE(sensor.temperature(celsius));
+    clear_event(EVENT_ONEWIRE_BUS_ERROR);
+    EXPECT_TRUE(raised(EVENT_ONEWIRE_BUS_ERROR));
+  }
+}
+
+// Neither a sensor that is not there or cannot be told apart, nor a reading that works when repeated
+TEST_F(DallasTempEventTest, OtherFailuresRaiseNothing) {
+  SimulatedBus bus;
+  DallasTemp with_address(bus, "s1", "Sensor 1", address_of(1), 12, 5);
+  DallasTemp without_address(bus, "s2", "Sensor 2", 0, 12, 5);
+  uint32_t now_ms = 0;
+  float celsius;
+  run(with_address, now_ms, 10000);  // nothing on the bus
+  run(without_address, now_ms, 10000);
+  bus.add(address_of(2, 0x01));  // not a temperature sensor
+  run(with_address, now_ms, 10000);
+  run(without_address, now_ms, 10000);
+  bus.add(address_of(3));  // several devices
+  run(without_address, now_ms, 10000);
+  EXPECT_FALSE(with_address.temperature(celsius));
+  EXPECT_FALSE(without_address.temperature(celsius));
+
+  bus.add(address_of(1));
+  bus.disturb_read_bit = 5;
+  run(with_address, now_ms, 10000);
+  EXPECT_TRUE(with_address.temperature(celsius));
+  EXPECT_FALSE(raised(EVENT_DALLAS_TEMP_ERROR));
+  EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+}
+
+// "Clear all events" does not hide a fault that is still there
+TEST_F(DallasTempEventTest, ComesBackWhenItIsClearedTooEarly) {
+  SimulatedBus bus;
+  bus.add(address_of(1));
+  bus.shorted = true;
+  DallasTemp sensor(bus, "s1", "Sensor 1", address_of(1), 12, 5);
+  uint32_t now_ms = 0;
+  run(sensor, now_ms, 5000);
+  EXPECT_TRUE(raised(EVENT_ONEWIRE_BUS_ERROR));
+  reset_all_events();
+  EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+  run(sensor, now_ms, 5000);
+  EXPECT_TRUE(raised(EVENT_ONEWIRE_BUS_ERROR));
+
+  bus.shorted = false;
+  run(sensor, now_ms, 5000);
+  reset_all_events();
+  run(sensor, now_ms, 20000);
+  EXPECT_FALSE(raised(EVENT_ONEWIRE_BUS_ERROR));
+}
+
+TEST_F(DallasTempEventTest, TheMessagesSendTheUserToTheCablingAndTheLogs) {
+  for (EVENTS_ENUM_TYPE event : {EVENT_ONEWIRE_BUS_ERROR, EVENT_DALLAS_TEMP_ERROR}) {
+    const std::string message = get_event_message_string(event).c_str();
+    EXPECT_NE(message.find("Check cabling and logs for more information"), std::string::npos) << message;
+  }
 }
 
 // Receivers are built against these numbers, so none may be one that already means something else

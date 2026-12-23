@@ -2,6 +2,7 @@
 
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 
+#include "../utils/events.h"
 #include "../utils/logging.h"
 
 namespace {
@@ -22,6 +23,17 @@ constexpr uint8_t ALARM_LOW = 0x80;  // -128
 constexpr int16_t POWER_ON_READING = 85 * 16;  // what the sensor reads until its first conversion
 
 const char* const NO_ANSWER = "no answer, check its wiring and its address";
+const char* const DISTURBED = "disturbed readings, check its wiring and the pull-up resistor";
+const char* const RESTARTED = "it restarted while measuring, check its supply";
+const char* const BUS_HELD_LOW = "its bus is held low, check for a short or a sensor connected the wrong way round";
+
+// The event a failure raises, or EVENT_NOF_EVENTS for none
+EVENTS_ENUM_TYPE event_of(const char* failure) {
+  if (failure == BUS_HELD_LOW) {
+    return EVENT_ONEWIRE_BUS_ERROR;
+  }
+  return failure == DISTURBED || failure == RESTARTED ? EVENT_DALLAS_TEMP_ERROR : EVENT_NOF_EVENTS;
+}
 
 /* The temperature in 1/16 °C. A DS18S20 rounds it to 1/2 °C, and gives the rest in two counters:
    whole degrees - 0.25 + (count per degree - count remaining) / count per degree */
@@ -40,13 +52,14 @@ int16_t decode_temperature(const uint8_t* scratchpad, bool ds18s20) {
 }  // namespace
 
 DallasTemp::DallasTemp(OneWireBus& bus, const std::string& id, const std::string& name, uint64_t address,
-                       uint8_t resolution, uint16_t update_interval_s)
+                       uint8_t resolution, uint16_t update_interval_s, uint8_t number)
     : bus_(bus),
       id_(id),
       name_(name),
       fixed_address_(address),
       resolution_(resolution),
       update_interval_ms_(update_interval_s * 1000UL),
+      number_(number),
       address_(address) {}
 
 bool DallasTemp::temperature(float& celsius) const {
@@ -87,14 +100,25 @@ bool DallasTemp::update(uint32_t now_ms) {
       step_ = Step::Wait;
       reading_ = NO_READING;
       address_ = fixed_address_;  // without one, the sensor is looked for again
-      if (!failing_) {
-        failing_ = true;
-        LOG_SET_NEXT_SEVERITY(4);  // warning
-        logging.printf("Temperature sensor %s: %s\n", name(), failure);
-      }
+      report(bus_.held_low() ? BUS_HELD_LOW : failure);
     }
   }
   return true;
+}
+
+/* Logs a failure once until the sensor works again, and along with an event that was not active yet. The event is
+   raised at every failed reading, so it comes back if it is cleared too early, and it is never cleared here. */
+void DallasTemp::report(const char* failure) {
+  const EVENTS_ENUM_TYPE event = event_of(failure);
+  const bool raises_event = event != EVENT_NOF_EVENTS;
+  if (!failing_ || (raises_event && get_event_pointer(event)->state != EVENT_STATE_ACTIVE_LATCHED)) {
+    failing_ = true;
+    LOG_SET_NEXT_SEVERITY(4);  // warning
+    logging.printf("Temperature sensor %s: %s\n", name(), failure);
+  }
+  if (raises_event) {
+    set_event_latched(event, event == EVENT_ONEWIRE_BUS_ERROR ? (int16_t)bus_.pin : number_);
+  }
 }
 
 const char* DallasTemp::find_address() {
@@ -148,11 +172,11 @@ const char* DallasTemp::collect() {
   }
   // A line held low reads as zeros, whose checksum is zero too, but these bits are always set
   if (one_wire_crc8(scratchpad, 8) != scratchpad[8] || (scratchpad[4] & 0x1F) != 0x1F) {
-    return "disturbed readings, check its wiring and the pull-up resistor";
+    return DISTURBED;
   }
   int16_t reading = decode_temperature(scratchpad, one_wire_family(address_) == ONE_WIRE_FAMILY_DS18S20);
   if (reading == POWER_ON_READING && (scratchpad[2] != ALARM_HIGH || scratchpad[3] != ALARM_LOW)) {
-    return "it restarted while measuring, check its supply";
+    return RESTARTED;
   }
   reading &= ~((1 << (12 - resolution_)) - 1);  // the bits below the resolution, which may be undefined
   reading_ = reading;
@@ -176,7 +200,7 @@ static std::vector<DallasTemp*> sensors;
 void init_dallas_temps() {
   for (const DallasTempPort& port : board_config.dallas_temps) {
     sensors.push_back(new DallasTemp(one_wire_bus(port.bus), port.id, port.name, port.address, port.resolution,
-                                     port.update_interval_s));
+                                     port.update_interval_s, sensors.size() + 1));
   }
 }
 

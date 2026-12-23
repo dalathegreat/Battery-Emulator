@@ -168,6 +168,7 @@ std::vector<uint64_t> OneWireBus::search(size_t max_devices) {
 
 #ifdef HW_UNIFIED_S3
 
+#include "../utils/events.h"
 #include "../utils/logging.h"
 #include "board_config.h"
 #include "driver/gpio.h"
@@ -192,10 +193,9 @@ constexpr uint32_t READ_SAMPLE_US = 13;      // a device holds its bit for 15 fr
 // Timed by the CPU, with interrupts off for 75 us at most, on the core of the calling task only
 class GpioOneWireBus : public OneWireBus {
  public:
-  explicit GpioOneWireBus(const OneWirePort& port) : id(port.id), pin(port.pin) {}
+  explicit GpioOneWireBus(const OneWirePort& port) : OneWireBus(port.pin), id(port.id) {}
 
   const std::string id;
-  const gpio_num_t pin;
 
   void begin() {
     if (!esp32hal->alloc_pins("1-Wire bus", pin)) {
@@ -209,8 +209,7 @@ class GpioOneWireBus : public OneWireBus {
     ready = gpio_config(&config) == ESP_OK;
   }
 
-  // Whether something pulls the idle line low
-  bool held_low() const { return ready && gpio_ll_get_level(&GPIO, pin) == 0; }
+  bool held_low() const override { return ready && gpio_ll_get_level(&GPIO, pin) == 0; }
 
   bool IRAM_ATTR reset() override {
     if (!ready || held_low()) {
@@ -273,10 +272,14 @@ void log_one_wire_devices() {
   for (GpioOneWireBus* bus : buses) {
     const std::vector<uint64_t> found = bus->search();
     if (found.empty()) {
+      const bool held_low = bus->held_low();
       LOG_SET_NEXT_SEVERITY(4);  // warning
       logging.printf("1-Wire bus %s on IO%d: %s\n", bus->id.c_str(), (int)bus->pin,
-                     bus->held_low() ? "held low, check for a short or a sensor connected the wrong way round"
-                                     : "no devices found, check the wiring and the pull-up resistor");
+                     held_low ? "held low, check for a short or a sensor connected the wrong way round"
+                              : "no devices found, check the wiring and the pull-up resistor");
+      if (held_low) {
+        set_event_latched(EVENT_ONEWIRE_BUS_ERROR, bus->pin);
+      }
       continue;
     }
     LOG_SET_NEXT_SEVERITY(6);  // info

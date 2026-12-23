@@ -12,9 +12,9 @@
 // A DS18B20, DS18S20 or DS1822 temperature sensor on a 1-Wire bus
 class DallasTemp {
  public:
-  // An address of 0 stands for the only device on the bus
+  // An address of 0 stands for the only device on the bus. The number is the data of the sensor's event.
   DallasTemp(OneWireBus& bus, const std::string& id, const std::string& name, uint64_t address, uint8_t resolution,
-             uint16_t update_interval_s);
+             uint16_t update_interval_s, uint8_t number = 1);
 
   // Starts a reading when one is due, and collects it a second later. True when that used the bus,
   // which takes up to 35 ms.
@@ -35,12 +35,15 @@ class DallasTemp {
   const char* start_conversion();
   const char* collect();
 
+  void report(const char* failure);
+
   OneWireBus& bus_;
   const std::string id_;
   const std::string name_;
   const uint64_t fixed_address_;  // the one in its port, if any
   const uint8_t resolution_;
   const uint32_t update_interval_ms_;
+  const uint8_t number_;
   std::atomic<uint64_t> address_;
 
   Step step_ = Step::First;

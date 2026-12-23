@@ -4,6 +4,7 @@
 // Unified firmware only. The host tests build the protocol, on a simulated bus.
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 
+#include <soc/gpio_num.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
@@ -31,12 +32,18 @@ uint8_t one_wire_crc8(const uint8_t* data, size_t length);
 // The master's side of a 1-Wire bus. A subclass provides the reset pulse and the single bits.
 class OneWireBus {
  public:
+  explicit OneWireBus(gpio_num_t pin) : pin(pin) {}
   virtual ~OneWireBus() = default;
+
+  const gpio_num_t pin;
 
   // Starts every transaction. True when at least one device answers.
   virtual bool reset() = 0;
   virtual void write_bit(bool bit) = 0;
   virtual bool read_bit() = 0;
+
+  // Whether something pulls the line low between transactions, so that none can work
+  virtual bool held_low() const = 0;
 
   void write_byte(uint8_t value);
   uint8_t read_byte();
