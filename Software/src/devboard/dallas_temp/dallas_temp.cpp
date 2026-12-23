@@ -133,8 +133,11 @@ const char* DallasTemp::find_address() {
     return "the device on its bus is not a supported sensor";
   }
   address_ = found[0];
-  LOG_SET_NEXT_SEVERITY(6);  // info
-  logging.printf("Temperature sensor %s: found at %s\n", name(), one_wire_address_text(found[0]).c_str());
+  if (found[0] != logged_address_) {
+    logged_address_ = found[0];
+    LOG_SET_NEXT_SEVERITY(6);  // info
+    logging.printf("Temperature sensor %s: found at %s\n", name(), one_wire_address_text(found[0]).c_str());
+  }
   return nullptr;
 }
 
