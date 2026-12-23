@@ -363,7 +363,7 @@ TEST(HealthFormatTests, MockFrameAndFullPrecisionCac) {
   expect_row(rows.line[1], "SOH 82% (82.1/100kWh)");
   expect_row(rows.line[2], "CAC 178 - 182Ah");
   expect_row(rows.line[3], "CAC IMBAL 3Ah  2%");
-  expect_row(rows.line[4], "SOC IMBAL 1%");
+  expect_row(rows.line[4], "SOC --  IMBAL 1%");
 }
 
 TEST(HealthFormatTests, CacPercentUsesUnroundedDeltaAndAverage) {
@@ -381,7 +381,7 @@ TEST(HealthFormatTests, CacPercentUsesUnroundedDeltaAndAverage) {
   format_health(in, rows);
   expect_row(rows.line[2], "CAC 178 - 182Ah");
   expect_row(rows.line[3], "CAC IMBAL 3Ah  1%");
-  expect_row(rows.line[4], "SOC IMBAL 1%");
+  expect_row(rows.line[4], "SOC --  IMBAL 1%");
 }
 
 TEST(HealthFormatTests, ValidZeroAndUnavailable) {
@@ -396,11 +396,129 @@ TEST(HealthFormatTests, ValidZeroAndUnavailable) {
   expect_row(rows.line[1], "SOH --");
   expect_row(rows.line[2], "CAC --");
   expect_row(rows.line[3], "CAC IMBAL --");
-  expect_row(rows.line[4], "SOC IMBAL 0%");
+  expect_row(rows.line[4], "SOC --  IMBAL 0%");
 
   HealthInputs none{};
   format_health(none, rows);
-  expect_row(rows.line[4], "SOC IMBAL --");
+  expect_row(rows.line[4], "SOC --  IMBAL --");
+}
+
+// Health row 5, Option 1: the pack's real SOC and the brick SOC imbalance, both in whole percent.
+TEST(HealthFormatTests, SocRowShowsRealSocAndImbalance) {
+  HealthInputs in{};
+  in.capacity = true;
+  in.capacity_x10 = 659;
+  in.soh = true;
+  in.soh_current_x10 = 659;
+  in.soh_new_x10 = 821;
+  in.cac = true;
+  in.cac_min_x10 = 2022;
+  in.cac_max_x10 = 2033;
+  in.cac_avg_x10 = 2028;
+  in.soc = true;
+  in.real_soc = 9220;  // 92.2%
+  in.socimb = true;
+  in.soc_min_x10 = 897;
+  in.soc_max_x10 = 932;  // 3.5%
+
+  HealthRows rows{};
+  format_health(in, rows);
+  // Rows 1-4 keep their old format.
+  expect_row(rows.line[0], "CAPACITY 65.9kWh");
+  expect_row(rows.line[1], "SOH 80% 65.9/82.1");
+  expect_row(rows.line[2], "CAC 202 - 203Ah");
+  expect_row(rows.line[3], "CAC IMBAL 1Ah  1%");
+  expect_row(rows.line[4], "SOC 92%  IMBAL 4%");
+
+  // Real SOC drops its fraction, as the tall SOC on the top row does.
+  in.real_soc = 9299;
+  format_health(in, rows);
+  expect_row(rows.line[4], "SOC 92%  IMBAL 4%");
+}
+
+TEST(HealthFormatTests, SocRowWorstCaseFitsTheLine) {
+  HealthInputs in{};
+  in.soc = true;
+  in.real_soc = 10000;
+  in.socimb = true;
+  in.soc_min_x10 = 0;
+  in.soc_max_x10 = 1000;
+
+  HealthRows rows{};
+  format_health(in, rows);
+  expect_row(rows.line[4], "SOC 100%  IMBAL 100%");
+  EXPECT_LE(std::strlen("SOC 100%  IMBAL 100%"), 21u);
+}
+
+TEST(HealthFormatTests, SocRowZeroAndMissingValues) {
+  HealthRows rows{};
+
+  // A real 0% is shown, not treated as missing.
+  HealthInputs zero{};
+  zero.soc = true;
+  zero.real_soc = 0;
+  zero.socimb = true;
+  zero.soc_min_x10 = 0;
+  zero.soc_max_x10 = 0;
+  format_health(zero, rows);
+  expect_row(rows.line[4], "SOC 0%  IMBAL 0%");
+
+  // Real SOC not known yet, imbalance known.
+  HealthInputs no_soc{};
+  no_soc.socimb = true;
+  no_soc.soc_min_x10 = 897;
+  no_soc.soc_max_x10 = 932;
+  format_health(no_soc, rows);
+  expect_row(rows.line[4], "SOC --  IMBAL 4%");
+
+  // Real SOC out of range is not shown.
+  no_soc.soc = true;
+  no_soc.real_soc = 10001;
+  format_health(no_soc, rows);
+  expect_row(rows.line[4], "SOC --  IMBAL 4%");
+
+  // Imbalance missing or invalid (max below min, max above 100%), SOC known.
+  HealthInputs no_imbal{};
+  no_imbal.soc = true;
+  no_imbal.real_soc = 9220;
+  format_health(no_imbal, rows);
+  expect_row(rows.line[4], "SOC 92%  IMBAL --");
+  no_imbal.socimb = true;
+  no_imbal.soc_min_x10 = 500;
+  no_imbal.soc_max_x10 = 400;
+  format_health(no_imbal, rows);
+  expect_row(rows.line[4], "SOC 92%  IMBAL --");
+  no_imbal.soc_min_x10 = 500;
+  no_imbal.soc_max_x10 = 1001;
+  format_health(no_imbal, rows);
+  expect_row(rows.line[4], "SOC 92%  IMBAL --");
+}
+
+TEST(HealthFormatTests, SocHoldKeepsRealSocForThirtyMinutes) {
+  HealthHold hold{};
+  HealthInputs live{};
+  live.soc = true;
+  live.real_soc = 0;  // a held 0% stays 0%
+
+  const uint32_t t0 = 5000;
+  HealthInputs shown = health_hold_step(hold, live, t0);
+  EXPECT_TRUE(shown.soc);
+  EXPECT_EQ(shown.real_soc, 0);
+
+  HealthInputs gone{};
+  shown = health_hold_step(hold, gone, t0 + DISPLAY_VALUE_HOLD_MS);
+  EXPECT_TRUE(shown.soc);
+  EXPECT_EQ(shown.real_soc, 0);
+
+  live.real_soc = 9220;
+  shown = health_hold_step(hold, live, t0 + DISPLAY_VALUE_HOLD_MS + 1);
+  EXPECT_TRUE(shown.soc);
+  EXPECT_EQ(shown.real_soc, 9220);
+
+  shown = health_hold_step(hold, gone, t0 + 2 * DISPLAY_VALUE_HOLD_MS + 1);
+  EXPECT_TRUE(shown.soc);
+  shown = health_hold_step(hold, gone, t0 + 2 * DISPLAY_VALUE_HOLD_MS + 2);
+  EXPECT_FALSE(shown.soc);
 }
 
 TEST(HealthFormatTests, SohDropsParensWhenFullLineDoesNotFit) {

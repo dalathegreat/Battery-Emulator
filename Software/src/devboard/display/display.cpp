@@ -489,42 +489,47 @@ static HealthInputs collect_health(uint8_t index) {
   const bool live = pack_live[index];
   const auto& info = oled_pack(index).info;
 
-  if (oled_tesla_pack()) {
+  if (oled_tesla_pack() && live) {
     // Packs 1 and 2 have their own Tesla extended data. Without it nothing here is known: on a
     // Tesla, info.total_capacity_Wh is the capacity when new, or a nameplate, not the pack's own.
     const DATALAYER_INFO_TESLA* tesla =
         index == 0 ? &datalayer_extended.tesla : (index == 1 ? &datalayer_extended.tesla_2 : nullptr);
-    if (tesla == nullptr || !live) {
-      return in;
+    if (tesla != nullptr) {
+      // nominal_full_held_x10 is the current full-pack energy (0.1 kWh), 0 when it is not known.
+      if (TeslaBattery::energy_x10_plausible(tesla->nominal_full_held_x10)) {
+        in.capacity = true;
+        in.capacity_x10 = tesla->nominal_full_held_x10;
+      }
+      // Legacy S/X uses the hardware-id nameplate as the SOH denominator. That is not the pack's
+      // own capacity when new, so the SOH row stays unavailable there. 3/Y and new S/X publish both
+      // operands from the pack, and soh_estimate_known means the estimate was actually calculated.
+      const bool pack_soh = user_selected_battery_type != BatteryType::TeslaLegacy && tesla->soh_estimate_known &&
+                            TeslaBattery::energy_x10_plausible(tesla->battery_beginning_of_life);
+      if (in.capacity && pack_soh) {
+        in.soh = true;
+        in.soh_current_x10 = tesla->nominal_full_held_x10;
+        in.soh_new_x10 = tesla->battery_beginning_of_life;
+      }
+      if (tesla->cac_valid && tesla_cac_plausible(tesla->cac_min_x10, tesla->cac_avg_x10, tesla->cac_max_x10)) {
+        in.cac = true;
+        in.cac_min_x10 = tesla->cac_min_x10;
+        in.cac_max_x10 = tesla->cac_max_x10;
+        in.cac_avg_x10 = tesla->cac_avg_x10;
+      }
+      if (tesla->battery_soc_max > 0 && tesla->battery_soc_max <= 1000 &&
+          tesla->battery_soc_min <= tesla->battery_soc_max) {
+        in.socimb = true;
+        in.soc_min_x10 = (uint16_t)tesla->battery_soc_min;
+        in.soc_max_x10 = (uint16_t)tesla->battery_soc_max;
+      }
     }
-    // nominal_full_held_x10 is the current full-pack energy (0.1 kWh), 0 when it is not known.
-    if (TeslaBattery::energy_x10_plausible(tesla->nominal_full_held_x10)) {
-      in.capacity = true;
-      in.capacity_x10 = tesla->nominal_full_held_x10;
-    }
-    // Legacy S/X uses the hardware-id nameplate as the SOH denominator. That is not the pack's
-    // own capacity when new, so the SOH row stays unavailable there. 3/Y and new S/X publish both
-    // operands from the pack, and soh_estimate_known means the estimate was actually calculated.
-    const bool pack_soh = user_selected_battery_type != BatteryType::TeslaLegacy && tesla->soh_estimate_known &&
-                          TeslaBattery::energy_x10_plausible(tesla->battery_beginning_of_life);
-    if (in.capacity && pack_soh) {
-      in.soh = true;
-      in.soh_current_x10 = tesla->nominal_full_held_x10;
-      in.soh_new_x10 = tesla->battery_beginning_of_life;
-    }
-    if (tesla->cac_valid && tesla_cac_plausible(tesla->cac_min_x10, tesla->cac_avg_x10, tesla->cac_max_x10)) {
-      in.cac = true;
-      in.cac_min_x10 = tesla->cac_min_x10;
-      in.cac_max_x10 = tesla->cac_max_x10;
-      in.cac_avg_x10 = tesla->cac_avg_x10;
-    }
-    if (tesla->battery_soc_max > 0 && tesla->battery_soc_max <= 1000 &&
-        tesla->battery_soc_min <= tesla->battery_soc_max) {
-      in.socimb = true;
-      in.soc_min_x10 = (uint16_t)tesla->battery_soc_min;
-      in.soc_max_x10 = (uint16_t)tesla->battery_soc_max;
-    }
-  } else if (live && oled_pack(index).status.voltage_dV > 0 && info.total_capacity_Wh > 0) {
+  }
+  // The pack's real (unscaled) SOC, once its bus has been seen. A real 0% is a valid reading.
+  if (live && oled_pack(index).status.real_soc <= 10000) {
+    in.soc = true;
+    in.real_soc = oled_pack(index).status.real_soc;
+  }
+  if (!oled_tesla_pack() && live && oled_pack(index).status.voltage_dV > 0 && info.total_capacity_Wh > 0) {
     const uint32_t x10 = (info.total_capacity_Wh + 50u) / 100u;
     if (x10 > 0 && x10 <= 65535u) {
       in.capacity = true;

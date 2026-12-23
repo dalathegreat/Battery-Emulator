@@ -224,9 +224,10 @@ inline void format_limits(char dest[STATUS_FIELD_COLS + 1], uint16_t charge_dA, 
   snprintf(dest + 8, 8, dis < 100 ? "Dis:%2uA" : "Dis%3uA", (unsigned)dis);
 }
 
-// One health frame. SOC and cell imbalance are on the top rows, so they are not repeated here.
+// One health frame. The scaled SOC and the cell voltage imbalance are on the top rows, so they are not
+// repeated here. Row 5 shows the real (unscaled) SOC and the brick SOC imbalance.
 // Flags are independent: a missing CAC does not blank capacity.
-// Capacity and the SOH operands are 0.1 kWh. CAC is 0.1 Ah. Brick SOC is 0.1 %.
+// Capacity and the SOH operands are 0.1 kWh. CAC is 0.1 Ah. Brick SOC is 0.1 %. Real SOC is 0.01 %.
 struct HealthInputs {
   bool capacity = false;
   uint16_t capacity_x10 = 0;
@@ -240,6 +241,8 @@ struct HealthInputs {
   bool socimb = false;
   uint16_t soc_min_x10 = 0;
   uint16_t soc_max_x10 = 0;
+  bool soc = false;
+  uint16_t real_soc = 0;
 };
 
 struct HealthHold {
@@ -247,14 +250,16 @@ struct HealthHold {
   bool soh_known = false;
   bool cac_known = false;
   bool socimb_known = false;
+  bool soc_known = false;
   uint32_t capacity_ms = 0;
   uint32_t soh_ms = 0;
   uint32_t cac_ms = 0;
   uint32_t socimb_ms = 0;
+  uint32_t soc_ms = 0;
   HealthInputs saved{};
 };
 
-// Five rows under the dashed row: capacity, SOH, CAC range, CAC imbalance, brick SOC imbalance.
+// Five rows under the dashed row: capacity, SOH, CAC range, CAC imbalance, real SOC and brick SOC imbalance.
 static constexpr int HEALTH_ROWS = 5;
 struct HealthRows {
   char line[HEALTH_ROWS][22];
@@ -277,12 +282,16 @@ inline HealthInputs health_hold_step(HealthHold& hold, const HealthInputs& live,
     hold.saved.soc_min_x10 = live.soc_min_x10;
     hold.saved.soc_max_x10 = live.soc_max_x10;
   }
+  if (live.soc) {
+    hold.saved.real_soc = live.real_soc;
+  }
 
   HealthInputs shown = hold.saved;
   shown.capacity = display_hold_current(live.capacity, &hold.capacity_known, &hold.capacity_ms, now_ms);
   shown.soh = display_hold_current(live.soh, &hold.soh_known, &hold.soh_ms, now_ms);
   shown.cac = display_hold_current(live.cac, &hold.cac_known, &hold.cac_ms, now_ms);
   shown.socimb = display_hold_current(live.socimb, &hold.socimb_known, &hold.socimb_ms, now_ms);
+  shown.soc = display_hold_current(live.soc, &hold.soc_known, &hold.soc_ms, now_ms);
   return shown;
 }
 
@@ -344,13 +353,22 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
     pad_text(rows.line[3], 21, strlen(tmp) <= 21 ? tmp : "CAC IMBAL --");
   }
 
-  if (!in.socimb || in.soc_max_x10 < in.soc_min_x10 || in.soc_max_x10 > 1000) {
-    pad_text(rows.line[4], 21, "SOC IMBAL --");
+  // Real SOC drops its fraction, as the tall SOC on the top row does. The imbalance rounds to the
+  // nearest whole percent, as the SOC IMBAL row did before.
+  char soc[12];
+  char imbal[12];
+  if (!in.soc || in.real_soc > 10000) {
+    snprintf(soc, sizeof soc, "--");
   } else {
-    const unsigned pct = (unsigned)round_half_up((uint32_t)in.soc_max_x10 - in.soc_min_x10, 10);
-    snprintf(tmp, sizeof tmp, "SOC IMBAL %u%%", pct);
-    pad_text(rows.line[4], 21, strlen(tmp) <= 21 ? tmp : "SOC IMBAL --");
+    snprintf(soc, sizeof soc, "%u%%", (unsigned)(in.real_soc / 100u));
   }
+  if (!in.socimb || in.soc_max_x10 < in.soc_min_x10 || in.soc_max_x10 > 1000) {
+    snprintf(imbal, sizeof imbal, "--");
+  } else {
+    snprintf(imbal, sizeof imbal, "%u%%", (unsigned)round_half_up((uint32_t)in.soc_max_x10 - in.soc_min_x10, 10));
+  }
+  snprintf(tmp, sizeof tmp, "SOC %s  IMBAL %s", soc, imbal);
+  pad_text(rows.line[4], 21, strlen(tmp) <= 21 ? tmp : "SOC --  IMBAL --");
 }
 
 // Cell bars. One column per cell on the 48px under the top two rows, centered in 128.
