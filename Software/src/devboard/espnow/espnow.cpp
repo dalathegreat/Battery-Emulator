@@ -19,6 +19,7 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
+#include "../dallas_temp/dallas_temp.h"
 #include "../hal/hal.h"
 #include "../safety/safety.h"
 #include "../utils/events.h"
@@ -32,7 +33,8 @@ extern const char* version_number;  // defined in Software.cpp
 
 // How often a full round of frames is started.
 #define ESPNOW_CYCLE_MS 1000
-// Cell voltage / balancing frames are the largest payload; send them less often.
+// Cell voltage / balancing frames are the largest payload; send them less often. The external
+// temperature sensors follow them, as none is read more often than this.
 #define ESPNOW_CELL_CYCLE_MS 5000
 // Minimum gap between two frames.
 #define ESPNOW_FRAME_SPACING_MS 20
@@ -77,7 +79,7 @@ static uint16_t emulator_id = 0;
 static uint8_t num_batteries = 1;
 
 // Send schedule state
-enum send_phase_t { PHASE_IDLE, PHASE_SYSTEM, PHASE_AGGREGATE, PHASE_BATTERY, PHASE_CELLS, PHASE_EVENTS };
+enum send_phase_t { PHASE_IDLE, PHASE_SYSTEM, PHASE_AGGREGATE, PHASE_BATTERY, PHASE_CELLS, PHASE_TEMPS, PHASE_EVENTS };
 static send_phase_t phase = PHASE_IDLE;
 static uint32_t cycle_start_ms = 0;
 static uint32_t last_frame_ms = 0;
@@ -85,6 +87,9 @@ static uint32_t cells_last_ms = 0;
 static bool cells_due = false;
 static uint8_t cursor_battery = 0;
 static uint16_t cursor_cell = 0;
+#ifdef HW_UNIFIED_S3
+static uint8_t cursor_temp = 0;
+#endif  // HW_UNIFIED_S3
 static uint8_t cursor_event = 0;
 // The batch currently being transmitted: the ESPNOW_EVENT_REPLAY most recent occurrences,
 // most recent first. Rebuilt at the start of every cycle that sends events.
@@ -591,6 +596,29 @@ static void send_cells_frame(uint8_t index, uint16_t first_cell, uint16_t count,
   end_frame();
 }
 
+#ifdef HW_UNIFIED_S3
+static void send_temperature_frame(uint8_t index, uint8_t total) {
+  const DallasTemp& sensor = *dallas_temps()[index];
+
+  begin_frame(ESPNOW_FRAME_TEMPERATURE, 0, (index + 1 < total) ? ESPNOW_FLAG_MORE_CHUNKS : 0);
+
+  put_u8_field(ESPNOW_KEY_TEMP_SENSOR_INDEX, index);
+  put_u8_field(ESPNOW_KEY_TEMP_SENSOR_TOTAL, total);
+  put_str_field(ESPNOW_KEY_TEMP_SENSOR_ID, sensor.id());
+  put_str_field(ESPNOW_KEY_TEMP_SENSOR_NAME, sensor.name());
+  const uint64_t address = sensor.address();
+  if (address != 0) {
+    put_int(ESPNOW_KEY_TEMP_SENSOR_ADDRESS, ESPNOW_TYPE_UINT, address, 8);
+  }
+  float celsius;
+  if (sensor.temperature(celsius)) {
+    put_float_field(ESPNOW_KEY_TEMP_SENSOR_C, celsius);
+  }
+
+  end_frame();
+}
+#endif  // HW_UNIFIED_S3
+
 // Collects the ESPNOW_EVENT_REPLAY most recent occurrences into event_batch, most recent
 // first. Insertion sort over a fixed array: EVENT_NOF_EVENTS is a few hundred and the list
 // is ten long, so this is cheaper than it looks and allocates nothing.
@@ -766,6 +794,9 @@ void update_espnow() {
     }
     cursor_battery = 0;
     cursor_cell = 0;
+#ifdef HW_UNIFIED_S3
+    cursor_temp = 0;
+#endif  // HW_UNIFIED_S3
     cursor_event = 0;
     phase = PHASE_SYSTEM;
   }
@@ -804,7 +835,11 @@ void update_espnow() {
     case PHASE_CELLS: {
       if (cursor_battery >= num_batteries) {
         cursor_battery = 0;
+#ifdef HW_UNIFIED_S3
+        phase = PHASE_TEMPS;
+#else
         phase = PHASE_EVENTS;
+#endif  // HW_UNIFIED_S3
         break;
       }
       const DATALAYER_BATTERY_TYPE* d = battery_data(cursor_battery);
@@ -827,6 +862,16 @@ void update_espnow() {
       }
       break;
     }
+
+#ifdef HW_UNIFIED_S3
+    case PHASE_TEMPS:
+      if (cursor_temp < dallas_temps().size()) {
+        send_temperature_frame(cursor_temp++, dallas_temps().size());
+      } else {
+        phase = PHASE_EVENTS;
+      }
+      break;
+#endif  // HW_UNIFIED_S3
 
     case PHASE_EVENTS: {
       // One frame of the prepared batch per tick, most recent first. The batch is a

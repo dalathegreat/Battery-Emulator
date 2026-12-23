@@ -9,6 +9,7 @@
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
+#include "../dallas_temp/dallas_temp.h"
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
@@ -340,6 +341,27 @@ static String soc_percentage_text(int32_t in_use, int32_t saved, const char* by)
   return text;
 }
 
+#ifdef HW_UNIFIED_S3
+// The temperature sensors of the board config, by name, after the battery's temperature they can stand in for. The
+// value is the id of the sensor.
+static String temperature_source_options(const String& selected, const char* battery_temperature) {
+  String options = String("<option value=''>") + battery_temperature + "</option>";
+  bool listed = selected.isEmpty();
+  for (const DallasTemp* sensor : dallas_temps()) {
+    const bool is_selected = selected == sensor->id();
+    listed = listed || is_selected;
+    options += String("<option value='") + sensor->id() + "'" + (is_selected ? " selected" : "") + ">" +
+               html_escape(sensor->name()) + "</option>";
+  }
+  if (!listed) {
+    // Its port is gone from the board config. Saving the page keeps it, for when the port is back.
+    const String id = html_escape(selected);
+    options += "<option value='" + id + "' selected>" + id + " (missing)</option>";
+  }
+  return options;
+}
+#endif  // HW_UNIFIED_S3
+
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings);
 
 String settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
@@ -468,6 +490,15 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                             name_for_comm_interface);
   }
 #endif  // SMALL_FLASH_DEVICE
+
+#ifdef HW_UNIFIED_S3
+  if (var == "INVTEMPSRC") {
+    return temperature_source_options(settings.getString("INVTEMPSRC"), "Battery reported max.");
+  }
+  if (var == "QNHTEMPSRC") {
+    return temperature_source_options(settings.getString("QNHTEMPSRC"), "Battery reported average");
+  }
+#endif  // HW_UNIFIED_S3
 
   if (var == "SHUNTTYPE") {
     return options_for_enum_with_none((ShuntType)settings.getUInt("SHUNTTYPE", (int)ShuntType::None),
@@ -1532,6 +1563,52 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #define SD_SETTING_HTML ""
 #endif  // SDCARD
 
+#ifdef HW_UNIFIED_S3
+// Temperature sensors picked to stand in for a temperature that no battery reports, one for the inverter and one for
+// the QNHCK2-16
+#define TEMPSRC_SETTING_HTML \
+  R"rawliteral(
+        <div id="tempsrc" style="display:none">
+        <label></label>
+        <select name='INVTEMPSRC'>
+        %INVTEMPSRC%
+        </select>
+        </div>
+)rawliteral"
+#define QNHCK_TEMPSRC_HTML \
+  R"rawliteral(
+          <label>Ambient temperature source: </label>
+          <select name='QNHTEMPSRC'>
+          %QNHTEMPSRC%
+          </select>)rawliteral"
+// What the inverter takes the sensor's temperature as depends on the protocol, and so does the label: the names are by
+// InverterProtocolType. A sensor is picked for that purpose, so when another protocol is selected, the list goes back to
+// the battery's temperature, and to the saved sensor with the saved protocol. The battery's is the highest one, or the
+// lowest for Growatt WIT.
+#define TEMPSRC_SCRIPT \
+  R"rawliteral(
+          (function() {
+            var inv = document.querySelector('select[name=inverter]'), src = document.querySelector('select[name=INVTEMPSRC]'),
+              row = document.getElementById('tempsrc'),
+              names = {3: 'Ambient', 4: 'BMS', 6: 'Main control unit', 8: 'Environment', 10: 'BMS', 19: 'BMS', 23: 'BMS'};
+            function saved(s) { var o = s.querySelector('option[selected]'); return o ? o.value : ''; }
+            function fit(changed) {
+              var name = names[inv.value];
+              row.style.display = name ? 'contents' : 'none';
+              row.querySelector('label').textContent = (name || '') + ' temperature source: ';
+              src.options[0].text = 'Battery reported ' + (inv.value == 8 ? 'min.' : 'max.');
+              if (changed) src.value = inv.value == saved(inv) ? saved(src) : '';
+            }
+            inv.addEventListener('change', fit);
+            fit();
+          })();
+)rawliteral"
+#else
+#define TEMPSRC_SETTING_HTML ""
+#define QNHCK_TEMPSRC_HTML ""
+#define TEMPSRC_SCRIPT ""
+#endif  // HW_UNIFIED_S3
+
 #ifndef SMALL_FLASH_DEVICE
 // Chargers: their rows in the Optional components card and their CSS, the card with the
 // charger's outputs and setpoints, and the scripts behind that card's Edit buttons
@@ -1643,6 +1720,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
           <div class="if-qnhauto">
           <label>Zero point drift (mV/°C): </label>
           <input type='number' name='QNHTC' value='%QNHTC%' min='-5' max='5' step='0.01' />
+)rawliteral" QNHCK_TEMPSRC_HTML R"rawliteral(
           </div>
 
           <div class="if-qnhmanual">
@@ -1891,7 +1969,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
             sel.addEventListener('change', syncShunt);
           });
           syncShunt();
-          %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT R"rawliteral(
+          %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT TEMPSRC_SCRIPT R"rawliteral(
     </script>
 )rawliteral"
 
@@ -2648,7 +2726,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
           %INVICNT%
         </select>
         </div>
-
+)rawliteral" TEMPSRC_SETTING_HTML R"rawliteral(
         </div>
 
         <div class="if-inverter">

@@ -48,8 +48,9 @@ gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describi
 different wirings of the same board share the name and differ in the pin layout. Below
 that the page lists every port type the firmware supports. First come the ports the file
 describes, in file order, with the pins each one claims, as `sck: IO12` (or just `IO5`
-for a port whose only pin is `pin`) - followed by `id: spi_1` on a bus port, and by
-`bus id: spi_1` on a device that sits on that bus - and what became of it:
+for a port whose only pin is `pin`) - followed by `id: spi_1` on a port that has an `id`,
+such as a bus port, and by `bus id: spi_1` on a device that sits on that bus - and what
+became of it:
 
 - **active** - enabled and applied;
 - **not enabled** - described in the file but not claimed, so its pins stay free;
@@ -79,6 +80,8 @@ which the firmware matches on, and an `enabled` flag.
 | `i2c` | `sda`, `scl` | `id`, `freq_hz` |
 | `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
 | `precharge_dac` | none, its bus has them | `bus`, `address` |
+| `one_wire` | `pin` | `id` |
+| `dallas_temp` | none, its bus has it | `id`, `one_wire_id`, `address`, `resolution`, `update_interval` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
 | `contactor_second_battery` | `pin` | `active_low` |
 | `contactor_third_battery` | `pin` | `active_low` |
@@ -124,6 +127,15 @@ ESP32-S3 IO19 is the USB port, so the unified image only drives the DAC on the I
 bus this port names, and without one the battery runs with the precharge voltage
 uncontrolled.
 
+`dallas_temp` is a DS18B20, DS18S20 or DS1822 temperature sensor on the bus of a
+`one_wire` port. The firmware tells them apart by their address, so the port does not say
+which one it is. The temperature is shown under the port's `name`, up to 32 characters, on
+the main page and in Home Assistant, and its `id` identifies it in the MQTT and ESP-NOW
+messages. A sensor that has its bus to itself needs no `address`. Where several devices
+share a bus each sensor needs its own, which the log lists at boot. `resolution` is 9 to 12
+bits, 12 when left out, and `update_interval` 5 to 300 seconds, 60 when left out. At most 24
+sensors may be enabled, as all the temperatures travel in one MQTT message.
+
 ### Enabled and disabled ports
 
 A disabled port is still parsed and validated, but its pins are not allocated. Pin
@@ -131,9 +143,9 @@ conflicts are only checked between *enabled* ports, which is what lets one file 
 several wiring options for the same pins.
 
 - At most one enabled port per type, or per `(type, interface)` pair for `mcp2518fd`.
-  Bus ports are the exception: there may be several, but each enabled one needs an
-  `id` of its own.
-- Two enabled ports of the same type is an error.
+  Bus ports and `dallas_temp` ports are the exception: there may be several, but each
+  enabled one needs an `id` of its own.
+- Two enabled ports of the same type is otherwise an error.
 - No enabled port of a type simply means the feature is absent on this board.
 
 `enabled` describes what the board has, not what the installation uses. Whether a
@@ -205,8 +217,8 @@ An id is unique among enabled ports, but disabled alternatives may share one, so
 file can describe two wirings of the same bus and the devices follow whichever is
 enabled. Enable a bus port together with the devices on it.
 
-The ESP32-S3 has two SPI controllers and two I2C controllers, so two of each kind of
-bus port at most. An `spi` port may name its controller in `spi_bus`, `fspi` or `hspi`;
+The ESP32-S3 has two SPI controllers and two I2C controllers, so two `spi` and two `i2c`
+ports at most. An `spi` port may name its controller in `spi_bus`, `fspi` or `hspi`;
 without it, the firmware gives it whichever is free. The firmware reserves a bus's
 lines once for all the devices on it, and drives every SPI chip select high at boot,
 so no chip takes another's traffic for its own.
@@ -218,6 +230,21 @@ through the Arduino SPI class and needs a bus without them. Devices can only sha
 they are wired to: a bus port's pins are the bus, so a chip with its own SCK, MOSI and
 MISO traces, like the T-2CAN's onboard controller next to its add-on header, needs a bus
 port of its own.
+
+A `one_wire` port is the data line of a 1-Wire bus, with an `id` like the other bus
+ports, and the `dallas_temp` ports on it name it in `one_wire_id`:
+
+```json
+{ "type": "one_wire", "id": "one_wire_1", "enabled": true, "gpio": { "pin": 4 } },
+{ "type": "dallas_temp", "id": "rack_top", "name": "Rack top", "enabled": true,
+  "one_wire_id": "one_wire_1", "address": "0x2200000b5a41c728" }
+```
+
+The line needs a pull-up resistor of 4.7 kΩ to 3.3 V: the chip's own, which the firmware
+turns on as well, is too weak for it. With more than a dozen sensors on the bus, or beyond
+some 10 m of cable, it takes a lower one, such as 2.2 kΩ. The sensors need all three wires,
+as they are not powered through the data line. No controller is involved, so there may be as
+many of these buses as there are free pins.
 
 ## Validation
 

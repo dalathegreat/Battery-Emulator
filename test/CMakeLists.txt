@@ -93,6 +93,9 @@ add_executable(tests
     ../Software/src/communication/rs485/comm_rs485.cpp
     ../Software/src/devboard/safety/safety.cpp
     ../Software/src/devboard/hal/hal.cpp
+    ../Software/src/devboard/hal/one_wire_bus.cpp
+    ../Software/src/devboard/dallas_temp/dallas_temp.cpp
+    ../Software/src/devboard/dallas_temp/temperature_source.cpp
     ../Software/src/devboard/utils/types.cpp
     ../Software/src/devboard/utils/events.cpp
     ../Software/src/devboard/utils/system_clock.cpp

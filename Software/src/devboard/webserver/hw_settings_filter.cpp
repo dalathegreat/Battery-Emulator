@@ -65,6 +65,10 @@ String unavailable_settings_css() {
     hide_field(css, "EXTPRECHARGE");
     hide_block(css, "if-extprecharge");
   }
+  if (cfg.dallas_temps.empty()) {
+    hide_field(css, "INVTEMPSRC");
+    hide_field(css, "QNHTEMPSRC");
+  }
   if (!cfg.has_status_led()) {
     hide_field(css, "LEDMODE");
   }

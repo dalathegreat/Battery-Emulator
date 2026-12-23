@@ -132,13 +132,16 @@ enum espnow_type_t {
 #define ESPNOW_LEN_CODE_MAX_INLINE 29
 
 enum espnow_frame_type_t {
-  ESPNOW_FRAME_SYSTEM = 0x01,   /* emulator-wide state, battery_id = 0 */
-  ESPNOW_FRAME_BATTERY = 0x02,  /* per-battery scalars, battery_id = 1..3 */
-  ESPNOW_FRAME_CELLS = 0x03,    /* per-battery cell voltages + balancing bits */
-  ESPNOW_FRAME_EVENT = 0x04,    /* one emulator event */
-  ESPNOW_FRAME_AGGREGATE = 0x05 /* every configured pack rolled into one, battery_id = 0. Only
-                                   sent when more than one battery is configured: with a single
-                                   pack it would repeat ESPNOW_FRAME_BATTERY verbatim */
+  ESPNOW_FRAME_SYSTEM = 0x01,     /* emulator-wide state, battery_id = 0 */
+  ESPNOW_FRAME_BATTERY = 0x02,    /* per-battery scalars, battery_id = 1..3 */
+  ESPNOW_FRAME_CELLS = 0x03,      /* per-battery cell voltages + balancing bits */
+  ESPNOW_FRAME_EVENT = 0x04,      /* one emulator event */
+  ESPNOW_FRAME_AGGREGATE = 0x05,  /* every configured pack rolled into one, battery_id = 0. Only
+                                     sent when more than one battery is configured: with a single
+                                     pack it would repeat ESPNOW_FRAME_BATTERY verbatim */
+  ESPNOW_FRAME_TEMPERATURE = 0x06 /* one external temperature sensor, battery_id = 0. Only sent by
+                                     the Unified firmware, for the dallas_temp ports of its board
+                                     config */
 };
 
 /* -------------------------------------------------------------------------------------
@@ -150,7 +153,9 @@ enum espnow_frame_type_t {
  *   0x50..0x8F  battery live measurements
  *   0x90..0x9F  cell arrays
  *   0xA0..0xAF  events
- *   0xB0..0xEF  free for future upstream use
+ *   0xB0..0xCF  the whole installation
+ *   0xD0..0xDF  external temperature sensors
+ *   0xE0..0xEF  free for future upstream use
  *   0xF0..0xFE  reserved for private forks; upstream will never allocate here
  *   0xFF        escape for a future 16 bit key space - the real key is the first
  *               two bytes of the value (LE), so the record still skips correctly
@@ -283,11 +288,23 @@ enum espnow_key_t {
   ESPNOW_KEY_AGG_TOTAL_DISCHARGED_WH = 0xC3,      /* INT32  Wh lifetime, every pack summed */
   ESPNOW_KEY_AGG_CHARGING_STATE = 0xC4,           /* UINT8  ChargingState (types.h), from the
                                                      summed current */
-  ESPNOW_KEY_AGG_LIMITING_FACTOR = 0xC5           /* UINT8  LimitingFactor (types.h). Describes
+  ESPNOW_KEY_AGG_LIMITING_FACTOR = 0xC5,          /* UINT8  LimitingFactor (types.h). Describes
                                                      why the inverter's limit is what it is, so
                                                      it belongs to the installation, not a pack.
                                                      ESPNOW_KEY_LIMITING_FACTOR is only sent in
                                                      a pack frame when there is a single pack */
+
+  /* ---- external temperature sensors (ESPNOW_FRAME_TEMPERATURE) ----
+     One frame per sensor, all of them sent as a batch in the order of the board config, every
+     frame but the last with ESPNOW_FLAG_MORE_CHUNKS set. */
+  ESPNOW_KEY_TEMP_SENSOR_INDEX = 0xD0,   /* UINT8  position in the batch, from 0 */
+  ESPNOW_KEY_TEMP_SENSOR_TOTAL = 0xD1,   /* UINT8  number of sensors in the batch */
+  ESPNOW_KEY_TEMP_SENSOR_ID = 0xD2,      /* STR    id of the sensor's port, unique among them */
+  ESPNOW_KEY_TEMP_SENSOR_NAME = 0xD3,    /* STR    name of the sensor's port */
+  ESPNOW_KEY_TEMP_SENSOR_ADDRESS = 0xD4, /* UINT64 1-Wire address. Its lowest byte tells the model:
+                                            0x28 DS18B20, 0x10 DS18S20, 0x22 DS1822. Omitted until
+                                            a sensor with none in its port has been found */
+  ESPNOW_KEY_TEMP_SENSOR_C = 0xD5        /* FLOAT  degrees C, omitted while there is no reading */
 };
 
 void init_espnow();

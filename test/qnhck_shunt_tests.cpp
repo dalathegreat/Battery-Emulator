@@ -6,10 +6,12 @@
 #include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/datalayer/battery_aggregate.h"
 #include "../Software/src/datalayer/datalayer.h"
+#include "../Software/src/devboard/dallas_temp/temperature_source.h"
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/shunt/QNHCK2-16.h"
 #include "../Software/src/shunt/Shunt.h"
+#include "fake_dallas_temp.h"
 
 /* The QNHCK2-16 Hall sensor: turning its output voltage into a current, deciding whether a
    reading can be its zero point, and the aggregate handing its current to the inverter in place
@@ -460,6 +462,120 @@ TEST_F(QnhckTemperatureCompensationTest, NotForAZeroPointSetByHand) {
   set_temperature(300);
   feed(sensor, 1001, 2000, 1650);
 
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 800);
+}
+
+// The same with a temperature sensor picked for the air around the clamp. The batteries stay at 20 °C unless they are
+// what a test is about.
+class QnhckAmbientSensorTest : public QnhckTemperatureCompensationTest {
+ protected:
+  void SetUp() override {
+    QnhckTemperatureCompensationTest::SetUp();
+    qnhck_zero_tempco_uV_per_C = 1000;  // 1 mV/°C: 10 °C warmer moves 1.640 V to 1.650 V
+    set_temperature_sources("", "clamp");
+  }
+
+  void TearDown() override {
+    set_temperature_sources("", "");
+    QnhckTemperatureCompensationTest::TearDown();
+  }
+
+  FakeDallasTemp ambient{"clamp"};
+};
+
+TEST_F(QnhckAmbientSensorTest, TheZeroPointFollowsItInsteadOfTheBatteries) {
+  ambient.reads(5);
+  Qnhck2_16Shunt sensor;
+  feed(sensor, 1, 2000, 1640);
+  close_contactors();
+  set_temperature(400);  // The batteries warm up, the air doesn't
+  feed(sensor, 2001, 3000, 1640);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  ambient.reads(15);
+  feed(sensor, 3001, 4000, 1650);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  // The next opening measures afresh at the temperature it ends at, and starts over from there
+  open_contactors();
+  feed(sensor, 4001, 6000, 1650);
+  close_contactors();
+  ambient.reads(5);
+  feed(sensor, 6001, 7000, 1640);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+}
+
+// The 25 °C between the air and the batteries are no drift
+TEST_F(QnhckAmbientSensorTest, WhileItFailsTheBatteriesStandInWithTheirOwnChange) {
+  ambient.reads(-5);
+  Qnhck2_16Shunt sensor;
+  feed(sensor, 1, 2000, 1640);
+  close_contactors();
+  ambient.fails();
+  feed(sensor, 2001, 3000, 1640);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  set_temperature(300);
+  feed(sensor, 3001, 4000, 1650);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  // Once it works again, its own change since the zero point was measured counts
+  ambient.reads(0);
+  feed(sensor, 4001, 5000, 1645);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+}
+
+TEST_F(QnhckAmbientSensorTest, WithoutAReadingAsTheZeroPointWasMeasuredTheBatteriesStandInUntilTheNextOpening) {
+  Qnhck2_16Shunt sensor;
+  feed(sensor, 1, 2000, 1640);
+  close_contactors();
+  ambient.reads(-5);
+  set_temperature(300);
+  feed(sensor, 2001, 3000, 1650);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  open_contactors();
+  feed(sensor, 3001, 5000, 1650);  // Measured at -5.0 °C in the air
+  close_contactors();
+  ambient.reads(5);
+  feed(sensor, 5001, 6000, 1660);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+}
+
+TEST_F(QnhckAmbientSensorTest, NeedsNoTemperatureFromTheBatteries) {
+  battery_detected = false;
+  ambient.reads(5);
+  Qnhck2_16Shunt sensor;
+  feed(sensor, 1, 2000, 1640);
+  close_contactors();
+  ambient.reads(15);
+  feed(sensor, 2001, 3000, 1650);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 0);
+
+  ambient.fails();
+  feed(sensor, 3001, 4000, 1650);
+  EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 800);  // As measured, without a temperature from anywhere
+}
+
+TEST_F(QnhckAmbientSensorTest, NotOutsideTheOperatingRange) {
+  int16_t temperature_dC;
+  ambient.reads(-25);
+  EXPECT_TRUE(qnhck_ambient_temperature_dC(temperature_dC));
+  EXPECT_EQ(temperature_dC, -250);
+  ambient.reads(-25.0625);
+  EXPECT_FALSE(qnhck_ambient_temperature_dC(temperature_dC));
+  ambient.reads(85.0625);
+  EXPECT_FALSE(qnhck_ambient_temperature_dC(temperature_dC));
+}
+
+TEST_F(QnhckAmbientSensorTest, OffWithoutACoefficient) {
+  qnhck_zero_tempco_uV_per_C = 0;
+  ambient.reads(5);
+  Qnhck2_16Shunt sensor;
+  feed(sensor, 1, 2000, 1640);
+  close_contactors();
+  ambient.reads(15);
+  feed(sensor, 2001, 3000, 1650);
   EXPECT_EQ(datalayer.shunt.measured_amperage_mA, 800);
 }
 

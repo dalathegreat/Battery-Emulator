@@ -22,6 +22,10 @@ String html_escape(const String& var) {
       case '\'':
         escaped += "&#39;";
         break;
+      case '%':
+        // Starts a placeholder in the pages that go through the web server's template engine
+        escaped += "&#37;";
+        break;
       default:
         // All other characters (including UTF-8 bytes) are added as-is.
         escaped += c;

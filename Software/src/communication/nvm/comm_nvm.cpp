@@ -10,6 +10,7 @@
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/mqtt/mqtt.h"
 #ifdef HW_UNIFIED_S3
+#include "../../devboard/dallas_temp/temperature_source.h"
 #include "../../devboard/hal/board_config.h"
 #endif
 #include "../../devboard/network/hostname.h"
@@ -402,6 +403,11 @@ void init_stored_settings() {
   }
   qnhck_zero_tempco_uV_per_C = (int16_t)tempco;
 #endif  // SMALL_FLASH_DEVICE
+
+#ifdef HW_UNIFIED_S3
+  // The temperature sensors picked for the inverter and the QNHCK2-16, by id. Only stored when one is.
+  set_temperature_sources(settings.getString("INVTEMPSRC").c_str(), settings.getString("QNHTEMPSRC").c_str());
+#endif  // HW_UNIFIED_S3
 
   datalayer_extended.bydAtto3.auto_calibrate_soc_drift_percent =
       constrain(settings.getUInt("BYDAUTOCALDRIFT", 5), 1u, 20u);
