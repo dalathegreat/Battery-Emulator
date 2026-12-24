@@ -465,6 +465,17 @@ TEST(AsyncSpiClockTest, DriverClocksAreExact) {
   }
 }
 
+TEST(AsyncSpiClockTest, BitCyclesMatchTheClock) {
+  EXPECT_EQ(asyncSpiBitCycles(asyncSpiClockReg(kApb, 80000000)), 1u);
+  EXPECT_EQ(asyncSpiBitCycles(asyncSpiClockReg(kApb, 16000000)), 5u);
+  EXPECT_EQ(asyncSpiBitCycles(asyncSpiClockReg(kApb, 10000000)), 8u);
+  EXPECT_EQ(asyncSpiBitCycles(asyncSpiClockReg(kApb, 1000000)), 80u);
+  for (uint32_t hz : {40000000u, 20000000u, 17000000u, 8000000u, 3000000u, 1234567u, 333333u, 10000u}) {
+    const uint32_t reg = asyncSpiClockReg(kApb, hz);
+    EXPECT_EQ(kApb / asyncSpiBitCycles(reg), decodeClockReg(reg)) << hz;
+  }
+}
+
 TEST(AsyncSpiClockTest, OtherClocksAreNeverFaster) {
   for (uint32_t hz : {100000000u, 30000000u, 17000000u, 3000000u, 1234567u, 333333u, 10000u}) {
     const uint32_t reg = asyncSpiClockReg(kApb, hz);

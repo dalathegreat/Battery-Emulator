@@ -30,6 +30,12 @@ CAN_Interface can_interface_for(comm_interface comm) {
       return CANFD_ADDON_MCP2518;
     case comm_interface::CanFdAddonMcp2518_2:
       return CANFD_ADDON_MCP2518_2;
+#ifdef HW_UNIFIED_S3
+    case comm_interface::CanFdAddonMcp2518_3:
+      return CANFD_ADDON_MCP2518_3;
+    case comm_interface::CanFdAddonMcp2518_4:
+      return CANFD_ADDON_MCP2518_4;
+#endif
     default:
       return NO_CAN_INTERFACE;  // RS485 and Modbus carry no CAN traffic
   }
@@ -47,11 +53,16 @@ std::vector<CanPort> configured_can_ports() {
 }
 
 bool is_fd_capable(CAN_Interface can) {
+#ifdef HW_UNIFIED_S3
+  if (can == CANFD_ADDON_MCP2518_3 || can == CANFD_ADDON_MCP2518_4) {
+    return true;
+  }
+#endif
   return can == CANFD_NATIVE || can == CANFD_ADDON_MCP2518 || can == CANFD_ADDON_MCP2518_2;
 }
 
-// format_can_frame() in comm_can.cpp writes rx as '0' + interface*2 and tx as
-// '1' + interface*2, so the channel numbers follow from the runtime enum.
+// format_can_frame() in comm_can.cpp writes rx as channel interface*2 and tx as
+// interface*2 + 1, so the channel numbers follow from the runtime enum.
 String channel_pair(CAN_Interface can, bool fd) {
   int n = (int)can * 2;
   return String(fd ? "RX" : "rx") + String(n) + "/" + String(fd ? "TX" : "tx") + String(n + 1);
