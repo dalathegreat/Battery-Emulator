@@ -615,35 +615,54 @@ void TeslaBattery::
   }
 
   // Check if user requests some action
-  if (user_requests_isolation_clear) {
-    stateMachineClearIsolationFault = 0;  //Start the isolation fault statemachine
+  // A request stays pending while another sequence waits to start (start_sequence refuses), and runs after it
+  if (user_requests_isolation_clear && start_sequence(TESLA_UDS_ISO_CLEAR)) {
     user_requests_isolation_clear = false;
+    set_event(EVENT_ISOLATION_CLEAR_REQ, 0, battery_index);
+    clear_event(EVENT_ISOLATION_CLEAR_REQ, battery_index);
   }
   if (user_requests_bms_reset) {
-    if (battery_contactor == 1 && BMS_a180_SW_ECU_reset_blocked == false) {
-      //Start the BMS ECU reset statemachine, only if contactors are OPEN and BMS ECU allows it
-      stateMachineBMSReset = 0;
+    // Only with contactors open, and when the BMS allows a reset
+    if (battery_contactor != 1 || BMS_a180_SW_ECU_reset_blocked) {
+      user_requests_bms_reset = false;
+      uds_sequence_failed(TESLA_UDS_BMS_RESET);
+    } else if (start_sequence(TESLA_UDS_BMS_RESET)) {
       user_requests_bms_reset = false;
       logging.println("INFO: BMS reset requested");
-    } else {
-      stateMachineBMSReset = 0xFF;
-      user_requests_bms_reset = false;
-      set_event(EVENT_BMS_RESET_REQ_FAIL, 0, battery_index);  // also printing a log entry
-      clear_event(EVENT_BMS_RESET_REQ_FAIL, battery_index);
     }
   }
   if (user_requests_soc_reset) {
-    if ((datalayer_battery->status.real_soc < 1500 || datalayer_battery->status.real_soc > 9000) &&
-        battery_contactor == 1) {
-      //Start the SOC reset statemachine, only if SOC less than 15% or greater than 90%, and contactors open
-      stateMachineSOCReset = 0;
+    // Only below 15 % or above 90 % SOC, with contactors open
+    if ((datalayer_battery->status.real_soc >= 1500 && datalayer_battery->status.real_soc <= 9000) ||
+        battery_contactor != 1) {
+      user_requests_soc_reset = false;
+      uds_sequence_failed(TESLA_UDS_SOC_RESET);
+    } else if (start_sequence(TESLA_UDS_SOC_RESET)) {
       user_requests_soc_reset = false;
       logging.println("INFO: SOC reset requested");
+    }
+  }
+  // HVP and PCS reset are a single fire-and-forget ECUReset to that ECU, only with contactors open
+  if (user_requests_hvp_reset) {
+    user_requests_hvp_reset = false;
+    if (battery_contactor == 1) {
+      pending_hvp_reset = true;
+      set_event(EVENT_HVP_RESET_REQ_SUCCESS, 0, battery_index);
+      clear_event(EVENT_HVP_RESET_REQ_SUCCESS, battery_index);
     } else {
-      stateMachineSOCReset = 0xFF;
-      user_requests_soc_reset = false;
-      set_event(EVENT_BATTERY_SOC_RESET_FAIL, 0, battery_index);  // also printing a log entry
-      clear_event(EVENT_BATTERY_SOC_RESET_FAIL, battery_index);
+      set_event(EVENT_HVP_RESET_REQ_FAIL, 0, battery_index);
+      clear_event(EVENT_HVP_RESET_REQ_FAIL, battery_index);
+    }
+  }
+  if (user_requests_pcs_reset) {
+    user_requests_pcs_reset = false;
+    if (battery_contactor == 1) {
+      pending_pcs_reset = true;
+      set_event(EVENT_PCS_RESET_REQ_SUCCESS, 0, battery_index);
+      clear_event(EVENT_PCS_RESET_REQ_SUCCESS, battery_index);
+    } else {
+      set_event(EVENT_PCS_RESET_REQ_FAIL, 0, battery_index);
+      clear_event(EVENT_PCS_RESET_REQ_FAIL, battery_index);
     }
   }
 
@@ -670,8 +689,8 @@ void TeslaBattery::
     memcpy(datalayer_tesla->battery_serialNumber, battery_serialNumber, sizeof(battery_serialNumber));
     datalayer_tesla->battery_manufactureDate = battery_manufactureDate;
     //We have valid data and comms with the battery, attempt to query part number
-    if (!parsed_battery_partNumber && stateMachineBMSQuery == 0xFF) {
-      stateMachineBMSQuery = 0;
+    if (!parsed_battery_partNumber && !uds_is_busy()) {
+      start_sequence(TESLA_UDS_PART_NUMBER);
     }
   }
   //Via UDS
@@ -742,6 +761,7 @@ void TeslaBattery::
   datalayer_tesla->BMS_contactorState = BMS_contactorState;
   datalayer_tesla->BMS_state = BMS_state;
   datalayer_tesla->BMS_hvState = BMS_hvState;
+  update_balancing();
   datalayer_tesla->BMS_uiChargeStatus = BMS_uiChargeStatus;
   datalayer_tesla->BMS_diLimpRequest = BMS_diLimpRequest;
   datalayer_tesla->BMS_chgPowerAvailable = BMS_chgPowerAvailable;
@@ -1277,6 +1297,10 @@ static void tesla_decode_cac_frame(const CAN_frame& rx_frame, DATALAYER_INFO_TES
 void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
   // mux, temp, mux0_read, mux1_read are instance member variables (TESLA-BATTERY.h)
 
+  if (handle_incoming_uds_can_frame(rx_frame)) {
+    return;
+  }
+
   switch (rx_frame.ID) {
     case 0x352:  // 850 BMS_energyStatus newer BMS
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
@@ -1749,11 +1773,30 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
              (0x1F));  //8|5@1+ (1,0) [0|31] ""//0 "BMS_CONFIG_0" 1 "BMS_CONFIG_1" 10 "BMS_CONFIG_10" 11 "BMS_CONFIG_11" 12 "BMS_CONFIG_12" 13 "BMS_CONFIG_13" 14 "BMS_CONFIG_14" 15 "BMS_CONFIG_15" 16 "BMS_CONFIG_16" 17 "BMS_CONFIG_17" 18 "BMS_CONFIG_18" 19 "BMS_CONFIG_19" 2 "BMS_CONFIG_2" 20 "BMS_CONFIG_20" 21 "BMS_CONFIG_21" 22 "BMS_CONFIG_22" 23 "BMS_CONFIG_23" 24 "BMS_CONFIG_24" 25 "BMS_CONFIG_25" 26 "BMS_CONFIG_26" 27 "BMS_CONFIG_27" 28 "BMS_CONFIG_28" 29 "BMS_CONFIG_29" 3 "BMS_CONFIG_3" 30 "BMS_CONFIG_30" 31 "BMS_CONFIG_31" 4 "BMS_CONFIG_4" 5 "BMS_CONFIG_5" 6 "BMS_CONFIG_6" 7 "BMS_CONFIG_7" 8 "BMS_CONFIG_8" 9 "BMS_CONFIG_9" ;
       }
       break;
+    case 0x372:  // BMS_log1, multiplexed. Mux page 3 carries the balancing state (not sent by every firmware)
+      datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+      if (rx_frame.data.u8[0] == 3) {
+        datalayer_tesla->BMS_balanceState = rx_frame.data.u8[1] & 0x0F;  //8|4@1+ (1,0)
+        datalayer_tesla->BMS_balanceState_seen = true;
+      }
+      break;
     case 0x3B2:  // BMS_log2, multiplexed. Mux page 0 carries the pack CAC, a page is sent about every 30 s
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       // Mux 0 has the low 6 bits zero in both layouts (bit 6 is checked in the decoder)
       if ((rx_frame.data.u8[0] & 0x3F) == 0) {
         tesla_decode_cac_frame(rx_frame, datalayer_tesla);
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 35) {
+        //BMS_balanceTimeThisCycle m35 : 24|16@1+ (0.5,0) "s"
+        datalayer_tesla->BMS_balanceTimeThisCycle_s = ((rx_frame.data.u8[4] << 8) | rx_frame.data.u8[3]) / 2;
+        datalayer_tesla->BMS_balanceTimeThisCycle_seen = true;
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 39) {
+        //BMS_cumulativeBleedTime m39 : 8|24@1+ (1,0) "s"
+        const uint32_t total = (rx_frame.data.u8[3] << 16) | (rx_frame.data.u8[2] << 8) | rx_frame.data.u8[1];
+        const uint32_t step = total - datalayer_tesla->BMS_cumulativeBleedTime_s;
+        bleed_time_advancing =
+            datalayer_tesla->BMS_cumulativeBleedTime_seen && step > 0 && step <= TESLA_BLEED_MAX_STEP_S;
+        datalayer_tesla->BMS_cumulativeBleedTime_s = total;
+        datalayer_tesla->BMS_cumulativeBleedTime_seen = true;
       }
       break;
     case 0x7AA:  //1962 HVP_debugMessage:
@@ -2409,79 +2452,24 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       }
       */
       break;
-    case 0x612:  // CAN UDS responses for BMS
-      datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
-      //BMS Query
-      if (stateMachineBMSQuery != 0xFF && stateMachineBMSReset == 0xFF && stateMachineSOCReset == 0xFF) {
-        if (memcmp(rx_frame.data.u8, "\x02\x50\x03\xAA\xAA\xAA\xAA\xAA", 8) == 0) {
-          //Received initial response, proceed to actual query
-          logging.println("CAN UDS: Received BMS query initial handshake reply");
-          stateMachineBMSQuery = 1;
-          break;
-        }
-        if (rx_frame.data.u8[0] == 0x10) {
-          //Received first data frame
-          battery_partNumber[0] = rx_frame.data.u8[5];
-          battery_partNumber[1] = rx_frame.data.u8[6];
-          battery_partNumber[2] = rx_frame.data.u8[7];
-          logging.println("CAN UDS: Received BMS query data frame");
-          stateMachineBMSQuery = 2;
-          break;
-        }
-        if (rx_frame.data.u8[0] == 0x21) {
-          //Second part of part number after flow control
-          battery_partNumber[3] = rx_frame.data.u8[1];
-          battery_partNumber[4] = rx_frame.data.u8[2];
-          battery_partNumber[5] = rx_frame.data.u8[3];
-          battery_partNumber[6] = rx_frame.data.u8[4];
-          battery_partNumber[7] = rx_frame.data.u8[5];
-          battery_partNumber[8] = rx_frame.data.u8[6];
-          battery_partNumber[9] = rx_frame.data.u8[7];
-          logging.println("CAN UDS: Received BMS query second data frame");
-          break;
-        }
-        if (rx_frame.data.u8[0] == 0x22) {
-          //Final part of part number
-          battery_partNumber[10] = rx_frame.data.u8[1];
-          battery_partNumber[11] = rx_frame.data.u8[2];
-          logging.println("CAN UDS: Received BMS query final data frame");
-          break;
-        }
-        if (memcmp(rx_frame.data.u8, "\x23\x00\x00\x00\xAA\xAA\xAA\xAA", 8) == 0) {
-          //Received final frame
-          logging.println("CAN UDS: Received BMS query termination frame");
-          parsed_battery_partNumber = true;
-          stateMachineBMSQuery = 0xFF;
-          break;
-        }
-      }
-      //BMS ECU responses
-      if (memcmp(rx_frame.data.u8, "\x02\x67\x06\xAA\xAA\xAA\xAA\xAA", 8) == 0) {
-        logging.println("CAN UDS: BMS ECU unlocked");
-      }
-      if (memcmp(rx_frame.data.u8, "\x03\x7F\x11\x78\xAA\xAA\xAA\xAA", 8) == 0) {
-        logging.println("CAN UDS: BMS ECU reset request successful but ECU busy, response pending");
-      }
-      if (memcmp(rx_frame.data.u8, "\x02\x51\x01\xAA\xAA\xAA\xAA\xAA", 8) == 0) {
-        set_event(EVENT_BMS_RESET_REQ_SUCCESS, 0, battery_index);  // also printing a log entry
-        clear_event(EVENT_BMS_RESET_REQ_SUCCESS, battery_index);
-      }
-      if (memcmp(rx_frame.data.u8, "\x05\x71\x01\x04\x07\x01\xAA\xAA", 8) == 0) {
-        set_event(EVENT_BATTERY_SOC_RESET_SUCCESS, 0, battery_index);  // also printing a log entry
-        clear_event(EVENT_BATTERY_SOC_RESET_SUCCESS, battery_index);
-        stateMachineBMSReset = 6;  // BMS ECU already unlocked etc. so we jump straight to reset
-      }
-      if (memcmp(rx_frame.data.u8, "\x05\x71\x01\x04\x07\x00\xAA\xAA", 8) == 0) {
-        set_event(EVENT_BATTERY_SOC_RESET_FAIL, 0, battery_index);  // also printing a log entry
-        clear_event(EVENT_BATTERY_SOC_RESET_FAIL, battery_index);
-      }
-      break;
     default:
       break;
   }
 }
 
 void TeslaBattery::transmit_can(unsigned long currentMillis) {
+  transmit_uds_can(currentMillis);
+
+  // HVP/PCS ECUReset, already gated on contactors open in update_values
+  if (pending_hvp_reset) {
+    pending_hvp_reset = false;
+    send_ecu_reset(HVP_UDS_REQUEST);
+  }
+  if (pending_pcs_reset) {
+    pending_pcs_reset = false;
+    send_ecu_reset(PCS_UDS_REQUEST);
+  }
+
   // Ensure we only send one message branch at a time, to reduce worst-case
   // runtime.
   // transmitPhase is an instance member variable (TESLA-BATTERY.h)
@@ -2663,175 +2651,6 @@ void TeslaBattery::transmit_can(unsigned long currentMillis) {
     generateTESLA_229(TESLA_229);
     generateFrameCounterChecksum(TESLA_2A8, 52, 4, 56, 8);
     generateFrameCounterChecksum(TESLA_2E8, 52, 4, 56, 8);
-
-    if (stateMachineClearIsolationFault != 0xFF) {
-      //This implementation should be rewritten to actually reply to the UDS responses sent by the BMS
-      //While this may work, it is not the correct way to implement this clearing logic
-      switch (stateMachineClearIsolationFault) {
-        case 0:
-          TESLA_602.data = {0x02, 0x27, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineClearIsolationFault = 1;
-          break;
-        case 1:
-          TESLA_602.data = {0x30, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          // BMS should reply 02 50 C0 FF FF FF FF FF
-          stateMachineClearIsolationFault = 2;
-          break;
-        case 2:
-          TESLA_602.data = {0x10, 0x12, 0x27, 0x06, 0x35, 0x34, 0x37, 0x36};
-          transmit_can_frame(&TESLA_602);
-          // BMS should reply 7E FF FF FF FF FF FF
-          stateMachineClearIsolationFault = 3;
-          break;
-        case 3:
-          TESLA_602.data = {0x21, 0x31, 0x30, 0x33, 0x32, 0x3D, 0x3C, 0x3F};
-          transmit_can_frame(&TESLA_602);
-          stateMachineClearIsolationFault = 4;
-          break;
-        case 4:
-          TESLA_602.data = {0x22, 0x3E, 0x39, 0x38, 0x3B, 0x3A, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          //Should generate a CAN UDS log message indicating ECU unlocked
-          stateMachineClearIsolationFault = 5;
-          break;
-        case 5:
-          TESLA_602.data = {0x04, 0x31, 0x01, 0x04, 0x0A, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineClearIsolationFault = 0xFF;
-          break;
-        default:
-          //Something went wrong. Reset all and cancel
-          stateMachineClearIsolationFault = 0xFF;
-          break;
-      }
-    }
-    if (stateMachineBMSReset != 0xFF) {
-      //This implementation should be rewritten to actually reply to the UDS responses sent by the BMS
-      //While this may work, it is not the correct way to implement this reset logic
-      switch (stateMachineBMSReset) {
-        case 0:
-          TESLA_602.data = {0x02, 0x27, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 1;
-          break;
-        case 1:
-          TESLA_602.data = {0x30, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 2;
-          break;
-        case 2:
-          TESLA_602.data = {0x10, 0x12, 0x27, 0x06, 0x35, 0x34, 0x37, 0x36};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 3;
-          break;
-        case 3:
-          TESLA_602.data = {0x21, 0x31, 0x30, 0x33, 0x32, 0x3D, 0x3C, 0x3F};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 4;
-          break;
-        case 4:
-          TESLA_602.data = {0x22, 0x3E, 0x39, 0x38, 0x3B, 0x3A, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          //Should generate a CAN UDS log message indicating ECU unlocked
-          stateMachineBMSReset = 5;
-          break;
-        case 5:
-          TESLA_602.data = {0x02, 0x10, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 6;
-          break;
-        case 6:
-          TESLA_602.data = {0x02, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineBMSReset = 7;
-          break;
-        case 7:
-          TESLA_602.data = {0x02, 0x11, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          //Should generate a CAN UDS log message(s) indicating ECU has reset
-          stateMachineBMSReset = 0xFF;
-          break;
-        default:
-          //Something went wrong. Reset all and cancel
-          stateMachineBMSReset = 0xFF;
-          break;
-      }
-    }
-    if (stateMachineSOCReset != 0xFF) {
-      //This implementation should be rewritten to actually reply to the UDS responses sent by the BMS
-      //While this may work, it is not the correct way to implement this
-      switch (stateMachineSOCReset) {
-        case 0:
-          TESLA_602.data = {0x02, 0x27, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineSOCReset = 1;
-          break;
-        case 1:
-          TESLA_602.data = {0x30, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineSOCReset = 2;
-          break;
-        case 2:
-          TESLA_602.data = {0x10, 0x12, 0x27, 0x06, 0x35, 0x34, 0x37, 0x36};
-          transmit_can_frame(&TESLA_602);
-          stateMachineSOCReset = 3;
-          break;
-        case 3:
-          TESLA_602.data = {0x21, 0x31, 0x30, 0x33, 0x32, 0x3D, 0x3C, 0x3F};
-          transmit_can_frame(&TESLA_602);
-          stateMachineSOCReset = 4;
-          break;
-        case 4:
-          TESLA_602.data = {0x22, 0x3E, 0x39, 0x38, 0x3B, 0x3A, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          //Should generate a CAN UDS log message indicating ECU unlocked
-          stateMachineSOCReset = 5;
-          break;
-        case 5:
-          TESLA_602.data = {0x04, 0x31, 0x01, 0x04, 0x07, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          stateMachineSOCReset = 0xFF;
-          break;
-        default:
-          //Something went wrong. Reset all and cancel
-          stateMachineSOCReset = 0xFF;
-          break;
-      }
-    }
-    if (stateMachineBMSQuery != 0xFF) {
-      //This implementation should be rewritten to actually reply to the UDS responses sent by the BMS
-      //While this may work, it is not the correct way to implement this query logic
-      switch (stateMachineBMSQuery) {
-        case 0:
-          //Initial request
-          logging.println("CAN UDS: Sending BMS query initial handshake");
-          TESLA_602.data = {0x02, 0x10, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          break;
-        case 1:
-          //Send query
-          logging.println("CAN UDS: Sending BMS query for pack part number");
-          TESLA_602.data = {0x03, 0x22, 0xF0, 0x14, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          break;
-        case 2:
-          //Flow control
-          logging.println("CAN UDS: Sending BMS query flow control");
-          TESLA_602.data = {0x30, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-          transmit_can_frame(&TESLA_602);
-          break;
-        case 3:
-          break;
-        case 4:
-          break;
-        default:
-          //Something went wrong. Reset all and cancel
-          stateMachineBMSQuery = 0xFF;
-          break;
-      }
-    }
   }
 
   //Send 500ms messages
@@ -3078,7 +2897,247 @@ void TeslaBattery::printFaultCodesPcsCp() {
   }
 }
 
+// Start and end events on the edges of ACTIVE only, as the Nissan Leaf driver does
+void TeslaBattery::set_balancing_status(balancing_status_enum new_status) {
+  if (new_status == datalayer_battery->status.balancing_status) {
+    return;
+  }
+  if (new_status == BALANCING_STATUS_ACTIVE) {
+    set_event_latched(EVENT_BALANCING_START, 0, battery_index);
+  } else if (datalayer_battery->status.balancing_status == BALANCING_STATUS_ACTIVE) {
+    set_event(EVENT_BALANCING_END, 0, battery_index);
+  }
+  datalayer_battery->status.balancing_status = new_status;
+}
+
+void TeslaBattery::update_balancing() {
+  const uint8_t state = datalayer_tesla->BMS_balanceState;
+  if (!datalayer_tesla->BMS_balanceState_seen && !datalayer_tesla->BMS_cumulativeBleedTime_seen) {
+    return;  // Nothing received yet, the status stays unknown
+  }
+  if (state != BALANCE_STATE_IDLE && state != BALANCE_STATE_BALANCING && state != BALANCE_STATE_VSH_TEST) {
+    set_balancing_status(BALANCING_STATUS_UNKNOWN);  // A state this driver does not know: do not guess
+  } else if (datalayer_tesla->BMS_balanceState_seen ? state == BALANCE_STATE_BALANCING : bleed_time_advancing) {
+    set_balancing_status(BALANCING_STATUS_ACTIVE);
+  } else {
+    set_balancing_status(BALANCING_STATUS_READY);
+  }
+
+  if (datalayer_battery->status.balancing_status != BALANCING_STATUS_ACTIVE) {
+    clear_bleed_status();
+  } else if (!uds_is_busy() &&
+             (brick_bleed_last_poll == 0 || millis() - brick_bleed_last_poll >= TESLA_BLEED_POLL_INTERVAL_MS)) {
+    brick_bleed_last_poll = millis();
+    start_sequence(TESLA_UDS_BLEED);
+  }
+}
+
+// Balancing has stopped: no brick stays marked, and the next episode starts from a new baseline
+void TeslaBattery::clear_bleed_status() {
+  if (!brick_bleed_baseline && brick_bleed_last_poll == 0) {
+    return;
+  }
+  datalayer_battery->status.cell_balancing_status = {};
+  datalayer_tesla->brick_bleed_active = 0;
+  datalayer_tesla->brick_bleed_valid = false;
+  brick_bleed_baseline = false;
+  brick_bleed_last_poll = 0;
+}
+
+// Routine 0x0434 results: lifetime bleed seconds per brick, from first_brick (bricks count from 1)
+bool TeslaBattery::request_bleed_page(uint16_t first_brick) {
+  const uint8_t request[] = {0x03, 0x04, 0x34, static_cast<uint8_t>(first_brick >> 8),
+                             static_cast<uint8_t>(first_brick)};
+  brick_bleed_requested = first_brick;
+  return send_sequence_message(TESLA_UDS_BLEED_PAGE, SID::RoutineControl, request, sizeof(request));
+}
+
+// SecurityAccess level 5: the key is the 16 byte seed, each byte XOR 0x35
+bool TeslaBattery::send_security_key(uint16_t next_state, const uint8_t* seed_response, uint16_t len,
+                                     uint8_t send_subfunction) {
+  if (len < 18) {
+    return false;
+  }
+  uint8_t key[17] = {send_subfunction};
+  for (uint8_t i = 0; i < 16; i++) {
+    key[i + 1] = seed_response[i + 2] ^ 0x35;
+  }
+  return send_sequence_message(next_state, SID::SecurityAccess, key, sizeof(key));
+}
+
+// Fire-and-forget ECUReset (hardReset, positive response suppressed) to the HVP or PCS.
+// Sent as a raw frame so it never disturbs the BMS UDS channel
+void TeslaBattery::send_ecu_reset(uint16_t req_id) {
+  CAN_frame frame = {};
+  frame.ID = req_id;
+  frame.DLC = 8;
+  static const uint8_t body[8] = {0x02, 0x11, 0x81, 0x55, 0x55, 0x55, 0x55, 0x55};
+  memcpy(frame.data.u8, body, sizeof(body));
+  transmit_can_frame(&frame);
+}
+
+// A step was refused, answered negatively or timed out: the sequence ends here
+void TeslaBattery::uds_sequence_failed(uint16_t state) {
+  if (state >= TESLA_UDS_BMS_RESET && state <= TESLA_UDS_BMS_RESET_ECU) {
+    set_event(EVENT_BMS_RESET_REQ_FAIL, 0, battery_index);
+    clear_event(EVENT_BMS_RESET_REQ_FAIL, battery_index);
+  } else if (state >= TESLA_UDS_SOC_RESET && state <= TESLA_UDS_SOC_RESET_ROUTINE) {
+    set_event(EVENT_BATTERY_SOC_RESET_FAIL, 0, battery_index);
+    clear_event(EVENT_BATTERY_SOC_RESET_FAIL, battery_index);
+  } else if (state >= TESLA_UDS_ISO_CLEAR && state <= TESLA_UDS_ISO_CLEAR_INTERNAL) {
+    set_event(EVENT_ISOLATION_CLEAR_FAIL, 0, battery_index);
+    clear_event(EVENT_ISOLATION_CLEAR_FAIL, battery_index);
+  }
+}
+
+void TeslaBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8_t* data, uint16_t len) {
+  static const uint8_t SEED_REQUEST[] = {0x05};
+  static const uint8_t SESSION_DEFAULT[] = {0x01};
+  static const uint8_t SESSION_EXTENDED[] = {0x03};
+  static const uint8_t HARD_RESET[] = {0x01};
+  static const uint8_t SEED_REQUEST_19[] = {0x13};
+  static const uint8_t START_RESET_ISO_COUNTERS[] = {0x01, 0x04, 0x36};
+  static const uint8_t START_CLEAR_INTERNAL_ISO[] = {0x01, 0x04, 0x44};
+  static const uint8_t START_SOC_RESET[] = {0x01, 0x04, 0x07};
+  static const uint8_t DID_PART_NUMBER[] = {0xF0, 0x14};
+  static const uint8_t START_BLEED_TIME_READ[] = {0x01, 0x04, 0x34};
+
+  bool ok = (sid != kNegativeResponseSid);
+  if (ok) {
+    switch (state) {
+      // Isolation clear, as ODIN's CLEAR-ISOLATION-CONDITION does it: unlock at level 19, reset the isolation
+      // counters (0x436), then clear the internal isolation alert (0x444)
+      // Only works on pack firmware < 2024.44, after which it moved to mothership/server signed key
+      case TESLA_UDS_ISO_CLEAR:
+        ok = send_sequence_message(TESLA_UDS_ISO_CLEAR_SEED, SID::SecurityAccess, SEED_REQUEST_19, 1);
+        break;
+      case TESLA_UDS_ISO_CLEAR_SEED:
+        ok = send_security_key(TESLA_UDS_ISO_CLEAR_KEY, data, len, 0x14);
+        break;
+      case TESLA_UDS_ISO_CLEAR_KEY:
+        ok = send_sequence_message(TESLA_UDS_ISO_CLEAR_COUNTERS, SID::RoutineControl, START_RESET_ISO_COUNTERS, 3);
+        break;
+      case TESLA_UDS_ISO_CLEAR_COUNTERS:
+        ok = send_sequence_message(TESLA_UDS_ISO_CLEAR_INTERNAL, SID::RoutineControl, START_CLEAR_INTERNAL_ISO, 3);
+        break;
+      case TESLA_UDS_ISO_CLEAR_INTERNAL:
+        set_event(EVENT_ISOLATION_CLEAR_SUCCESS, 0, battery_index);
+        clear_event(EVENT_ISOLATION_CLEAR_SUCCESS, battery_index);
+        break;
+
+      // BMS reset as the Tesla tools do it: extended session, then ECU reset, no SecurityAccess
+      case TESLA_UDS_BMS_RESET:
+        ok = send_sequence_message(TESLA_UDS_BMS_RESET_SESSION, SID::DiagnosticSessionControl, SESSION_EXTENDED, 1);
+        break;
+      case TESLA_UDS_BMS_RESET_SESSION:
+        // Not retried: a lost response must not reset the BMS a second time
+        ok = send_sequence_message(TESLA_UDS_BMS_RESET_ECU, SID::ECUReset, HARD_RESET, 1, 10, 0);
+        break;
+      case TESLA_UDS_BMS_RESET_ECU:
+        set_event(EVENT_BMS_RESET_REQ_SUCCESS, 0, battery_index);
+        clear_event(EVENT_BMS_RESET_REQ_SUCCESS, battery_index);
+        break;
+
+      // SOC reset: extended session, unlock, routine 0x0407, then default session and ECU reset to apply it
+      case TESLA_UDS_SOC_RESET:
+        ok = send_sequence_message(TESLA_UDS_SOC_RESET_SESSION, SID::DiagnosticSessionControl, SESSION_EXTENDED, 1);
+        break;
+      case TESLA_UDS_SOC_RESET_SESSION:
+        ok = send_sequence_message(TESLA_UDS_SOC_RESET_SEED, SID::SecurityAccess, SEED_REQUEST, 1);
+        break;
+      case TESLA_UDS_SOC_RESET_SEED:
+        ok = send_security_key(TESLA_UDS_SOC_RESET_KEY, data, len, 0x06);
+        break;
+      case TESLA_UDS_SOC_RESET_KEY:
+        ok = send_sequence_message(TESLA_UDS_SOC_RESET_ROUTINE, SID::RoutineControl, START_SOC_RESET, 3);
+        break;
+      case TESLA_UDS_SOC_RESET_ROUTINE:
+        // 71 01 04 07 <result>, 1 = done. The reset that follows is the tail of the BMS reset
+        ok = (len >= 5 && data[4] == 0x01);
+        if (ok) {
+          set_event(EVENT_BATTERY_SOC_RESET_SUCCESS, 0, battery_index);
+          clear_event(EVENT_BATTERY_SOC_RESET_SUCCESS, battery_index);
+          if (!send_sequence_message(TESLA_UDS_BMS_RESET_SESSION, SID::DiagnosticSessionControl, SESSION_DEFAULT, 1)) {
+            uds_sequence_failed(TESLA_UDS_BMS_RESET_SESSION);  // The reset that applies it was not sent
+          }
+        }
+        break;
+
+      case TESLA_UDS_PART_NUMBER:
+        ok = send_sequence_message(TESLA_UDS_PART_NUMBER_SESSION, SID::DiagnosticSessionControl, SESSION_EXTENDED, 1);
+        break;
+      case TESLA_UDS_PART_NUMBER_SESSION:
+        ok = send_sequence_message(TESLA_UDS_PART_NUMBER_READ, SID::ReadDataByIdentifier, DID_PART_NUMBER, 2);
+        break;
+      case TESLA_UDS_PART_NUMBER_READ:
+        // 62 F0 14 followed by the 12 character part number
+        if (len >= 3 + sizeof(battery_partNumber)) {
+          memcpy(battery_partNumber, &data[3], sizeof(battery_partNumber));
+          parsed_battery_partNumber = true;
+        }
+        break;
+
+      case TESLA_UDS_BLEED:
+        ok = send_sequence_message(TESLA_UDS_BLEED_SESSION, SID::DiagnosticSessionControl, SESSION_EXTENDED, 1);
+        break;
+      case TESLA_UDS_BLEED_SESSION:
+        ok = send_sequence_message(TESLA_UDS_BLEED_COUNT, SID::RoutineControl, START_BLEED_TIME_READ, 3);
+        break;
+      case TESLA_UDS_BLEED_COUNT: {
+        // 71 01 04 34 <brick count>
+        const uint16_t count = len >= 6 ? (data[4] << 8) | data[5] : 0;
+        ok = count >= 1 && count <= TESLA_MAX_BRICKS;
+        if (ok) {
+          datalayer_tesla->brick_bleed_count = count;
+          brick_bleed_counting = 0;
+          ok = request_bleed_page(1);
+        }
+        break;
+      }
+      case TESLA_UDS_BLEED_PAGE: {
+        // 71 03 04 34 <first brick> <last brick>, then 4 bytes of seconds per brick
+        const uint16_t first = len >= 12 ? (data[4] << 8) | data[5] : 0;
+        uint16_t last = len >= 12 ? (data[6] << 8) | data[7] : 0;
+        ok = first == brick_bleed_requested && last >= first;  // Anything else is not the page that was asked for
+        if (!ok) {
+          break;
+        }
+        // Not past the bricks this response holds, nor past the pack
+        if (last - first >= (len - 8) / 4) {
+          last = first + (len - 8) / 4 - 1;
+        }
+        if (last > datalayer_tesla->brick_bleed_count) {
+          last = datalayer_tesla->brick_bleed_count;
+        }
+        for (uint16_t brick = first; brick <= last; brick++) {
+          const uint8_t* p = &data[8 + (brick - first) * 4];
+          const uint32_t seconds = (static_cast<uint32_t>(p[0]) << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
+          const bool bleeding = brick_bleed_baseline && seconds > brick_bleed_time_s[brick - 1];
+          datalayer_battery->status.cell_balancing_status.set(brick - 1, bleeding);
+          brick_bleed_counting += bleeding;
+          brick_bleed_time_s[brick - 1] = seconds;
+        }
+        if (last < datalayer_tesla->brick_bleed_count) {
+          ok = last >= first && request_bleed_page(last + 1);  // Always at least one brick further
+        } else {
+          datalayer_tesla->brick_bleed_active = brick_bleed_counting;
+          datalayer_tesla->brick_bleed_valid = brick_bleed_baseline;
+          brick_bleed_baseline = true;
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+  if (!ok) {
+    uds_sequence_failed(state);
+  }
+}
+
 void TeslaBattery::setup(void) {  // Performs one time setup at startup
+  setup_uds(0x602, 0x612);
 
   if (allows_contactor_closing) {
     *allows_contactor_closing = true;

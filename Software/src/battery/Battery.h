@@ -105,6 +105,8 @@ class Battery {
 
   virtual bool supports_clear_isolation() { return false; }
   virtual bool supports_reset_BMS() { return false; }
+  virtual bool supports_reset_HVP() { return false; }
+  virtual bool supports_reset_PCS() { return false; }
   virtual bool supports_reset_SOC() { return false; }
   virtual bool supports_reset_crash() { return false; }
   virtual bool supports_reset_NVROL() { return false; }
@@ -138,6 +140,8 @@ class Battery {
   virtual void clear_isolation() {}
   virtual void calibrate_SOC() {}
   virtual void reset_BMS() {}
+  virtual void reset_HVP() {}
+  virtual void reset_PCS() {}
   virtual void reset_SOC() {}
   virtual void reset_crash() {}
   virtual void reset_contactor() {}

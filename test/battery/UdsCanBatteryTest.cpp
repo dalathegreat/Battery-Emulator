@@ -521,7 +521,7 @@ TEST_F(UdsCanBatteryTest, SequenceRefusedWhileBusyOrPaused) {
 }
 
 TEST_F(UdsCanBatteryTest, SequencePayloadLongerThanBufferIsRefused) {
-  uint8_t payload[17] = {0};
+  uint8_t payload[21] = {0};
   EXPECT_FALSE(battery->send_sequence_message(0x1002, SID::WriteDataByIdentifier, payload, sizeof(payload)));
   EXPECT_TRUE(get_transmitted_frames().empty());
   EXPECT_FALSE(battery->uds_is_busy());

@@ -113,6 +113,27 @@ static const uint8_t notice_events[] = {
     EVENT_BMS_RESET_REQ_SUCCESS,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT2,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT3,
+    EVENT_HVP_RESET_REQ_SUCCESS,
+    EVENT_HVP_RESET_REQ_SUCCESS_BAT2,
+    EVENT_HVP_RESET_REQ_SUCCESS_BAT3,
+    EVENT_HVP_RESET_REQ_FAIL,
+    EVENT_HVP_RESET_REQ_FAIL_BAT2,
+    EVENT_HVP_RESET_REQ_FAIL_BAT3,
+    EVENT_PCS_RESET_REQ_SUCCESS,
+    EVENT_PCS_RESET_REQ_SUCCESS_BAT2,
+    EVENT_PCS_RESET_REQ_SUCCESS_BAT3,
+    EVENT_PCS_RESET_REQ_FAIL,
+    EVENT_PCS_RESET_REQ_FAIL_BAT2,
+    EVENT_PCS_RESET_REQ_FAIL_BAT3,
+    EVENT_ISOLATION_CLEAR_REQ,
+    EVENT_ISOLATION_CLEAR_REQ_BAT2,
+    EVENT_ISOLATION_CLEAR_REQ_BAT3,
+    EVENT_ISOLATION_CLEAR_SUCCESS,
+    EVENT_ISOLATION_CLEAR_SUCCESS_BAT2,
+    EVENT_ISOLATION_CLEAR_SUCCESS_BAT3,
+    EVENT_ISOLATION_CLEAR_FAIL,
+    EVENT_ISOLATION_CLEAR_FAIL_BAT2,
+    EVENT_ISOLATION_CLEAR_FAIL_BAT3,
     // Reset cause - fires exactly once per boot and answers "why did it come back".
     // The WDT/panic/lockup causes are already warning.
     EVENT_RESET_UNKNOWN,
@@ -282,6 +303,13 @@ void init_events(void) {
   events.entries[EVENT_PERIODIC_BMS_RESET].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_BMS_RESET_REQ_SUCCESS, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BMS_RESET_REQ_FAIL, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_HVP_RESET_REQ_SUCCESS, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_HVP_RESET_REQ_FAIL, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_PCS_RESET_REQ_SUCCESS, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_PCS_RESET_REQ_FAIL, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_ISOLATION_CLEAR_REQ, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_ISOLATION_CLEAR_SUCCESS, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_ISOLATION_CLEAR_FAIL, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BATTERY_TEMP_DEVIATION_HIGH, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_BATTERY_REQUESTS_HEAT, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BATTERY_TOO_LOW_TO_HEAT, EVENT_LEVEL_INFO);
@@ -711,6 +739,20 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "BMS reset request completed successfully.";
     case EVENT_BMS_RESET_REQ_FAIL:
       return "BMS reset request failed - check contactors are open.";
+    case EVENT_HVP_RESET_REQ_SUCCESS:
+      return "HVP reset request sent.";
+    case EVENT_HVP_RESET_REQ_FAIL:
+      return "HVP reset request failed - check contactors are open.";
+    case EVENT_PCS_RESET_REQ_SUCCESS:
+      return "PCS reset request sent.";
+    case EVENT_PCS_RESET_REQ_FAIL:
+      return "PCS reset request failed - check contactors are open.";
+    case EVENT_ISOLATION_CLEAR_REQ:
+      return "Isolation clear sequence started.";
+    case EVENT_ISOLATION_CLEAR_SUCCESS:
+      return "Isolation condition cleared.";
+    case EVENT_ISOLATION_CLEAR_FAIL:
+      return "Isolation clear failed - the BMS refused or did not answer.";
     case EVENT_GPIO_CONFLICT:
       return "GPIO Pin Conflict: The pin used by '" + esp32hal->failed_allocator() + "' is already allocated by '" +
              esp32hal->conflicting_allocator() + "'. Please check your configuration and assign different pins.";
