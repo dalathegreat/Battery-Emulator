@@ -48,7 +48,6 @@ const BydModbusInverter::FaultMapping BydModbusInverter::FAULT_MAP[] = {
     {EVENT_RESET_EFUSE, 3, 46},                  // A restart process has been initiated: efuse, glitch, lockup
     {EVENT_CONTACTOR_WELDED, 3, 47},             // Internal hardware failure at the battery control unit (BCU)
     {EVENT_WATER_INGRESS, 3, 47},                // Internal hardware failure at the battery control unit (BCU)
-    {EVENT_PRECHARGE_FAILURE, 1, 48},            // Precharging takes too long
     {EVENT_AUTOMATIC_PRECHARGE_FAILURE, 1, 48},  // Precharging takes too long
     {EVENT_CONTACTOR_WATCHDOG_FAILED, 3, 48},    // Precharging takes too long
     {EVENT_INTERNAL_OPEN_FAULT, 3, 49},          // Faulty wiring of the battery supply line
@@ -337,12 +336,14 @@ void BydModbusInverter::handle_inverter_control_data() {
   }
 
   // UTC (403-406), a big-endian uint64 holding Unix epoch seconds. The inverter writes its clock here
-  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between.
+  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between, unless NTP
+  // has set it in the 2 hours before (see system_clock.h). It is UTC, and the ESP32's clock stays UTC:
+  // any timezone or DST handling has to be done in the UI.
   const uint64_t inverter_utc = ((uint64_t)mbPV[control_block + 3] << 48) | ((uint64_t)mbPV[control_block + 4] << 32) |
                                 ((uint64_t)mbPV[control_block + 5] << 16) | (uint64_t)mbPV[control_block + 6];
   if (inverter_utc > 0 && inverter_utc != last_inverter_utc_s) {
     last_inverter_utc_s = inverter_utc;
-    const bool first = !clock_valid;
+    const bool first = !clock_valid || clock_from_ntp;  // Also when it takes over from NTP
     if (clock_set_utc(inverter_utc) && first) {
       logging.printf("%sClock set from the inverter's time\n", log_prefix);
     }

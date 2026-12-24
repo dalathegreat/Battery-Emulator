@@ -179,9 +179,6 @@
   XX(EVENT_KWH_PLAUSIBILITY_ERROR)           \
   XX(EVENT_KWH_PLAUSIBILITY_ERROR_BAT2)      \
   XX(EVENT_KWH_PLAUSIBILITY_ERROR_BAT3)      \
-  XX(EVENT_PID_FAILED)                       \
-  XX(EVENT_PID_FAILED_BAT2)                  \
-  XX(EVENT_PID_FAILED_BAT3)                  \
   XX(EVENT_RJXZS_LOG)                        \
   XX(EVENT_RJXZS_LOG_BAT2)                   \
   XX(EVENT_RJXZS_LOG_BAT3)                   \
@@ -223,9 +220,7 @@
   XX(EVENT_SOH_DIFFERENCE)                   \
   XX(EVENT_SOH_LOW)                          \
   XX(EVENT_LOW_HEAP_MEMORY)                  \
-  XX(EVENT_PRECHARGE_FAILURE)                \
   XX(EVENT_INVERTER_OPEN_CONTACTOR)          \
-  XX(EVENT_INTERFACE_MISSING)                \
   XX(EVENT_MODBUS_INVERTER_MISSING)          \
   XX(EVENT_MODBUS_INVERTER_DETECTED)         \
   XX(EVENT_NO_ENABLE_DETECTED)               \
@@ -240,10 +235,6 @@
   XX(EVENT_DUMMY_WARNING)                    \
   XX(EVENT_DUMMY_ERROR)                      \
   XX(EVENT_PERSISTENT_SAVE_INFO)             \
-  XX(EVENT_SERIAL_RX_WARNING)                \
-  XX(EVENT_SERIAL_RX_FAILURE)                \
-  XX(EVENT_SERIAL_TX_FAILURE)                \
-  XX(EVENT_SERIAL_TRANSMITTER_FAILURE)       \
   XX(EVENT_SMA_PAIRING)                      \
   XX(EVENT_TASK_OVERRUN)                     \
   XX(EVENT_RECOVERY_START)                   \
@@ -332,6 +323,7 @@ const char* get_event_level_string(EVENTS_ENUM_TYPE event);
 const char* get_event_level_string(EVENTS_LEVEL_TYPE event_level);
 
 EVENTS_LEVEL_TYPE get_event_level(void);
+EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event);
 EMULATOR_STATUS get_emulator_status();
 const char* get_emulator_status_string(EMULATOR_STATUS status);
 
@@ -343,15 +335,19 @@ void set_event(EVENTS_ENUM_TYPE event, int16_t data);
 /* Raise a battery specific event for pack 1, 2 or 3. Pass the unsuffixed EVENT_BATTERY_* variant as
    `event` and the pack number as `battery`; the concrete event is resolved from the two.
    A driver instance passes its own battery_index, so the same driver code serves every pack.
-   Out of range arguments raise EVENT_BATTERY_VALUE_UNAVAILABLE rather than corrupting an
+   Out of range arguments are dropped, with a debug log line, rather than corrupting an
    unrelated event, since the resolution is index arithmetic over the enum. */
 void set_event(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);
 void set_event_latched(EVENTS_ENUM_TYPE event, int16_t data, uint8_t battery);
 void clear_event(EVENTS_ENUM_TYPE event, uint8_t battery);
 void clear_event(EVENTS_ENUM_TYPE event);
+// Set or clear an event according to the active flag.
+void set_or_clear_event(EVENTS_ENUM_TYPE event, bool active, int16_t data = 0);
 // Suppress a CAN interface's buffer-full / bus-error events for duration_ms from now.
 void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms);
-void reset_all_events();
+void reset_all_events();          // core_loop only, from another task use request_reset_all_events()
+void request_reset_all_events();  // Use this from any task
+void handle_reset_all_events_request();
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event);
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event);
