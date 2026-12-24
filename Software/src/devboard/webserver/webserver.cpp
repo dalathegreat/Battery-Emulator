@@ -1771,6 +1771,8 @@ static void render_battery_card(String& content, const String& style, const Batt
         content += " (Remote)";
       } else if (datalayer.battery_settings.user_settings_limit_charge) {
         content += " (Manual)";
+      } else if (datalayer.battery_settings.charge_taper_limit_charge) {
+        content += " (SOC taper)";
       } else {
         content += " (BMS)";
       }
