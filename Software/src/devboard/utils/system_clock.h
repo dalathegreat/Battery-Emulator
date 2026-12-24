@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* The ESP32's system clock, in UTC. Battery Emulator has no network time, so only the inverter sets
-   it, from the clock the inverter sends: a Fronius once an hour (BYD HVS/HVM over Modbus), an SMA
+   it, from the clock the inverter sends: a Fronius once an hour (Fronius Generic Storage v1 and v2), an SMA
    every 100 ms (the BYD over SMA CAN protocols), a Sungrow every 10 s (BYD HVS/HVM over CAN) or while
    it starts talking to the battery (Sungrow SBRXXX over CAN). Those that send it more often than
    hourly set the clock through HourlyClockSync.

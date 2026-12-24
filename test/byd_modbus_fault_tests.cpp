@@ -4,7 +4,7 @@
 
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/devboard/utils/system_clock.h"
-#include "../Software/src/inverter/BYD-MODBUS.h"
+#include "../Software/src/inverter/FRONIUS-MODBUS-V1.h"
 
 /* Emulator errors, and a few warnings, become FaultBuffers entries (1000-1099), which a Fronius
    inverter reads every 20 s and lists in its event log with the texts of its BYD2 table. Each entry
