@@ -82,6 +82,7 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .bar{flex:1;border:1px solid #fff}
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
+#val{visibility:hidden}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
 </style>)html" INDEX_HTML_NAV_START
     R"html(<button onclick="location.href='/advanced'+location.search">More Battery Info</button>)html" INDEX_HTML_NAV_END
@@ -127,13 +128,13 @@ const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
 let d=[],b=[],p=-1,t;
 const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
-S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
+S=i=>{if(p in d)H(p,0);H(p=i,1);V.style.visibility='visible';V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 draw=j=>{
 d=j.d;b=j.b;G.textContent=C.textContent='';
 const k=b.some(x=>x);
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
-if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
+if(!d.length){p=-1;V.style.visibility='';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
 T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'');
 d.forEach((mV,i)=>{
@@ -146,14 +147,14 @@ r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
 if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
 G.appendChild(r);C.appendChild(e);H(i,0)});
-p in d?S(p):(p=-1,V.textContent='Value: ...')},
+p in d?S(p):(p=-1,V.style.visibility='')},
 tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
 fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);w=20000}).catch(()=>0)
 .then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{const i=(v.clientX-G.getBoundingClientRect().left-G.clientLeft)/G.scrollWidth*d.length|0;i in d&&S(i)};
 // A mouse that leaves the graph ends its hover: drop the highlight and the readout. A touch has no hover to end,
 // and its pointerleave follows every tap, so touch and pen keep the selection.
-G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.textContent='Value: ...'}};
+G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.style.visibility=''}};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,20000)
 </script>)html";
