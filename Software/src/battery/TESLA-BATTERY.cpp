@@ -618,8 +618,8 @@ void TeslaBattery::
   // A request stays pending while another sequence waits to start (start_sequence refuses), and runs after it
   if (user_requests_isolation_clear && start_sequence(TESLA_UDS_ISO_CLEAR)) {
     user_requests_isolation_clear = false;
-    set_event(EVENT_ISOLATION_CLEAR_REQ, 0);
-    clear_event(EVENT_ISOLATION_CLEAR_REQ);
+    set_event(EVENT_ISOLATION_CLEAR_REQ, 0, battery_index);
+    clear_event(EVENT_ISOLATION_CLEAR_REQ, battery_index);
   }
   if (user_requests_bms_reset) {
     // Only with contactors open, and when the BMS allows a reset
@@ -646,23 +646,23 @@ void TeslaBattery::
   if (user_requests_hvp_reset) {
     user_requests_hvp_reset = false;
     if (battery_contactor == 1) {
-      pending_ecu_reset_req_id = HVP_UDS_REQUEST;
-      set_event(EVENT_HVP_RESET_REQ_SUCCESS, 0);
-      clear_event(EVENT_HVP_RESET_REQ_SUCCESS);
+      pending_hvp_reset = true;
+      set_event(EVENT_HVP_RESET_REQ_SUCCESS, 0, battery_index);
+      clear_event(EVENT_HVP_RESET_REQ_SUCCESS, battery_index);
     } else {
-      set_event(EVENT_HVP_RESET_REQ_FAIL, 0);
-      clear_event(EVENT_HVP_RESET_REQ_FAIL);
+      set_event(EVENT_HVP_RESET_REQ_FAIL, 0, battery_index);
+      clear_event(EVENT_HVP_RESET_REQ_FAIL, battery_index);
     }
   }
   if (user_requests_pcs_reset) {
     user_requests_pcs_reset = false;
     if (battery_contactor == 1) {
-      pending_ecu_reset_req_id = PCS_UDS_REQUEST;
-      set_event(EVENT_PCS_RESET_REQ_SUCCESS, 0);
-      clear_event(EVENT_PCS_RESET_REQ_SUCCESS);
+      pending_pcs_reset = true;
+      set_event(EVENT_PCS_RESET_REQ_SUCCESS, 0, battery_index);
+      clear_event(EVENT_PCS_RESET_REQ_SUCCESS, battery_index);
     } else {
-      set_event(EVENT_PCS_RESET_REQ_FAIL, 0);
-      clear_event(EVENT_PCS_RESET_REQ_FAIL);
+      set_event(EVENT_PCS_RESET_REQ_FAIL, 0, battery_index);
+      clear_event(EVENT_PCS_RESET_REQ_FAIL, battery_index);
     }
   }
 
@@ -2460,9 +2460,14 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 void TeslaBattery::transmit_can(unsigned long currentMillis) {
   transmit_uds_can(currentMillis);
 
-  if (pending_ecu_reset_req_id != 0) {  // HVP/PCS ECUReset, already gated on contactors-open in update_values
-    send_ecu_reset(pending_ecu_reset_req_id);
-    pending_ecu_reset_req_id = 0;
+  // HVP/PCS ECUReset, already gated on contactors open in update_values
+  if (pending_hvp_reset) {
+    pending_hvp_reset = false;
+    send_ecu_reset(HVP_UDS_REQUEST);
+  }
+  if (pending_pcs_reset) {
+    pending_pcs_reset = false;
+    send_ecu_reset(PCS_UDS_REQUEST);
   }
 
   // Ensure we only send one message branch at a time, to reduce worst-case
@@ -2980,8 +2985,8 @@ void TeslaBattery::uds_sequence_failed(uint16_t state) {
     set_event(EVENT_BATTERY_SOC_RESET_FAIL, 0, battery_index);
     clear_event(EVENT_BATTERY_SOC_RESET_FAIL, battery_index);
   } else if (state >= TESLA_UDS_ISO_CLEAR && state <= TESLA_UDS_ISO_CLEAR_INTERNAL) {
-    set_event(EVENT_ISOLATION_CLEAR_FAIL, 0);
-    clear_event(EVENT_ISOLATION_CLEAR_FAIL);
+    set_event(EVENT_ISOLATION_CLEAR_FAIL, 0, battery_index);
+    clear_event(EVENT_ISOLATION_CLEAR_FAIL, battery_index);
   }
 }
 
@@ -3016,8 +3021,8 @@ void TeslaBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8
         ok = send_sequence_message(TESLA_UDS_ISO_CLEAR_INTERNAL, SID::RoutineControl, START_CLEAR_INTERNAL_ISO, 3);
         break;
       case TESLA_UDS_ISO_CLEAR_INTERNAL:
-        set_event(EVENT_ISOLATION_CLEAR_SUCCESS, 0);
-        clear_event(EVENT_ISOLATION_CLEAR_SUCCESS);
+        set_event(EVENT_ISOLATION_CLEAR_SUCCESS, 0, battery_index);
+        clear_event(EVENT_ISOLATION_CLEAR_SUCCESS, battery_index);
         break;
 
       // BMS reset as the Tesla tools do it: extended session, then ECU reset, no SecurityAccess
@@ -3052,7 +3057,9 @@ void TeslaBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8
         if (ok) {
           set_event(EVENT_BATTERY_SOC_RESET_SUCCESS, 0, battery_index);
           clear_event(EVENT_BATTERY_SOC_RESET_SUCCESS, battery_index);
-          send_sequence_message(TESLA_UDS_BMS_RESET_SESSION, SID::DiagnosticSessionControl, SESSION_DEFAULT, 1);
+          if (!send_sequence_message(TESLA_UDS_BMS_RESET_SESSION, SID::DiagnosticSessionControl, SESSION_DEFAULT, 1)) {
+            uds_sequence_failed(TESLA_UDS_BMS_RESET_SESSION);  // The reset that applies it was not sent
+          }
         }
         break;
 

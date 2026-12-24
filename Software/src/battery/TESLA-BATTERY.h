@@ -656,7 +656,8 @@ class TeslaBattery : public UdsCanBattery {
   bool user_requests_soc_reset = false;
   bool user_requests_hvp_reset = false;
   bool user_requests_pcs_reset = false;
-  uint16_t pending_ecu_reset_req_id = 0;  // HVP/PCS ECUReset to send on the next transmit, 0 = none
+  bool pending_hvp_reset = false;  // ECUReset to send on the next transmit
+  bool pending_pcs_reset = false;
   uint16_t battery_cell_max_v = 3300;
   uint16_t battery_cell_min_v = 3300;
   bool cellvoltagesRead = false;

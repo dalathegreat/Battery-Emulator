@@ -269,6 +269,26 @@ TEST_F(TeslaUdsTest, SocResetUnlocksWithTheSeedTheBmsSent) {
   EXPECT_TRUE(NextRequest().empty());
 }
 
+TEST_F(TeslaUdsTest, SocResetReportsWhenTheResetThatAppliesItCannotBeSent) {
+  ContactorState(1);
+  pack_->reset_SOC();
+  pack_->update_values();
+
+  EXPECT_EQ(NextRequest(), Bytes({0x10, 0x03}));
+  Reply({0x50, 0x03});
+  EXPECT_EQ(NextRequest(), Bytes({0x27, 0x05}));
+  Reply(Bytes(18, 0x67));
+  EXPECT_EQ(NextRequest().size(), 18u);
+  Reply({0x67, 0x06});
+  EXPECT_EQ(NextRequest(), Bytes({0x31, 0x01, 0x04, 0x07}));
+  Rx(0x602, {0x02, 0x3E, 0x00});  // An external diagnostic tool appears: new requests are held back
+  Reply({0x71, 0x01, 0x04, 0x07, 0x01});
+
+  EXPECT_EQ(Count(EVENT_BATTERY_SOC_RESET_SUCCESS), 1);
+  EXPECT_EQ(Count(EVENT_BMS_RESET_REQ_FAIL), 1);
+  EXPECT_EQ(Count(EVENT_BMS_RESET_REQ_SUCCESS), 0);
+}
+
 TEST_F(TeslaUdsTest, SocResetFailsWhenTheRoutineReportsFailure) {
   ContactorState(1);
   pack_->reset_SOC();
@@ -366,6 +386,36 @@ TEST_F(TeslaUdsTest, PcsResetSendsEcuResetToThePcsWhenContactorsAreOpen) {
   EXPECT_EQ(frame.data.u8[1], 0x11);
   EXPECT_EQ(frame.data.u8[2], 0x81);
   EXPECT_EQ(Count(EVENT_PCS_RESET_REQ_SUCCESS), 1);
+}
+
+TEST_F(TeslaUdsTest, HvpAndPcsResetRequestedTogetherAreBothSent) {
+  ContactorState(1);
+  pack_->reset_HVP();
+  pack_->reset_PCS();
+  pack_->update_values();
+  Pump(50);
+
+  CAN_frame frame;
+  EXPECT_TRUE(SentFrameTo(0x610, &frame));
+  EXPECT_TRUE(SentFrameTo(0x628, &frame));
+  EXPECT_EQ(Count(EVENT_HVP_RESET_REQ_SUCCESS), 1);
+  EXPECT_EQ(Count(EVENT_PCS_RESET_REQ_SUCCESS), 1);
+}
+
+TEST_F(TeslaUdsTest, ResetEventsNameThePackThatRaisedThem) {
+  pack_->battery_index = 2;
+  ContactorState(4);
+  pack_->reset_HVP();
+  pack_->reset_PCS();
+  pack_->clear_isolation();
+  pack_->update_values();
+
+  EXPECT_EQ(Count(EVENT_HVP_RESET_REQ_FAIL_BAT2), 1);
+  EXPECT_EQ(Count(EVENT_PCS_RESET_REQ_FAIL_BAT2), 1);
+  EXPECT_EQ(Count(EVENT_ISOLATION_CLEAR_REQ_BAT2), 1);
+  EXPECT_EQ(Count(EVENT_HVP_RESET_REQ_FAIL), 0);
+  EXPECT_EQ(Count(EVENT_PCS_RESET_REQ_FAIL), 0);
+  EXPECT_EQ(Count(EVENT_ISOLATION_CLEAR_REQ), 0);
 }
 
 TEST_F(TeslaUdsTest, HvpAndPcsResetAreRefusedWithContactorsClosed) {
