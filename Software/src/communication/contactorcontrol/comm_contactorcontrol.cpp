@@ -683,7 +683,7 @@ void handle_BMSpower() {
                skipped. That also ends a deferral, the next try is a new one. */
             lastPowerRemovalTime = currentTime;
             periodicResetDeferred = false;
-            logging.printf("BMS reset: Periodic reset skipped for one period, %s.\n", reason);
+            logging.printf("BMS reset: Periodic reset skipped, %s.\n", reason);
             break;
 
           case PeriodicResetVerdict::Run:
