@@ -1,4 +1,5 @@
 #include "safety.h"
+#include <algorithm>
 #include "../../battery/BATTERIES.h"
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
@@ -286,6 +287,44 @@ static void check_limits_respected(Battery* integration, const DATALAYER_BATTERY
   }
 }
 
+static void check_can_corruption(void) {
+  static uint16_t errors_at_minute_start[3] = {0, 0, 0};
+  static uint8_t seconds_into_minute = 0;
+  const DATALAYER_BATTERY_TYPE* packs[3] = {battery ? &datalayer.battery : nullptr,
+                                            battery2 ? &datalayer.battery2 : nullptr,
+                                            battery3 ? &datalayer.battery3 : nullptr};
+  const uint8_t channels[3] = {(uint8_t)can_config.battery, (uint8_t)can_config.battery_double,
+                               (uint8_t)can_config.battery_triple};
+
+  bool can_corrupted = false;
+  for (uint8_t i = 0; i < 3; i++) {
+    if (!packs[i]) {
+      continue;
+    }
+    const uint16_t errors = packs[i]->status.CAN_error_counter;
+    if (errors < errors_at_minute_start[i]) {
+      errors_at_minute_start[i] = errors;
+    }
+    if (!can_corrupted && errors - errors_at_minute_start[i] > MAX_CAN_FAILURES) {
+      can_corrupted = true;
+      set_event(EVENT_CAN_CORRUPTED_WARNING, channels[i]);
+    }
+  }
+
+  if (++seconds_into_minute < 60) {
+    return;
+  }
+  seconds_into_minute = 0;
+  if (!can_corrupted) {
+    clear_event(EVENT_CAN_CORRUPTED_WARNING);
+  }
+  for (uint8_t i = 0; i < 3; i++) {
+    if (packs[i]) {
+      errors_at_minute_start[i] = packs[i]->status.CAN_error_counter;
+    }
+  }
+}
+
 /* EVENT_SOH_DIFFERENCE is one event for the installation, so every pair of packs, battery 2 with
    battery 3 included, is compared before it is set or cleared. Compared pack by pack, a battery 3
    within range cleared the warning battery 2 had just raised. 9900 is the power-on default, not a
@@ -295,20 +334,19 @@ static void check_soh_difference(void) {
   const DATALAYER_BATTERY_TYPE* packs[3] = {&datalayer.battery, battery2 ? &datalayer.battery2 : nullptr,
                                             battery3 ? &datalayer.battery3 : nullptr};
   bool compared = false;
-  bool too_large = false;
+  int largest_difference_pptt = 0;
   for (uint8_t i = 0; i < 3; i++) {
     for (uint8_t j = i + 1; j < 3; j++) {
       if (!packs[i] || !packs[j] || packs[i]->status.soh_pptt == 9900 || packs[j]->status.soh_pptt == 9900) {
         continue;
       }
       compared = true;
-      if (std::abs(packs[i]->status.soh_pptt - packs[j]->status.soh_pptt) > MAX_SOH_DEVIATION_PPTT) {
-        too_large = true;
-      }
+      largest_difference_pptt =
+          std::max(largest_difference_pptt, std::abs(packs[i]->status.soh_pptt - packs[j]->status.soh_pptt));
     }
   }
-  if (too_large) {
-    set_event(EVENT_SOH_DIFFERENCE, (uint8_t)(MAX_SOH_DEVIATION_PPTT / 100));
+  if (largest_difference_pptt > MAX_SOH_DEVIATION_PPTT) {
+    set_event(EVENT_SOH_DIFFERENCE, largest_difference_pptt / 100);
   } else if (compared) {
     clear_event(EVENT_SOH_DIFFERENCE);
   }
@@ -600,24 +638,7 @@ void update_machineryprotection(uint32_t currentMillis) {
   // Too many malformed CAN messages received! EVENT_CAN_CORRUPTED_WARNING is shared by
   // all batteries; evaluate them together so one battery's clean state can no longer
   // clear another battery's active warning. Event data = first offending channel.
-  bool can_corrupted = false;
-  uint8_t corrupted_channel = can_config.battery;
-  if (battery && datalayer.battery.status.CAN_error_counter > MAX_CAN_FAILURES) {
-    can_corrupted = true;
-  }
-  if (battery2 && !can_corrupted && datalayer.battery2.status.CAN_error_counter > MAX_CAN_FAILURES) {
-    can_corrupted = true;
-    corrupted_channel = can_config.battery_double;
-  }
-  if (battery3 && !can_corrupted && datalayer.battery3.status.CAN_error_counter > MAX_CAN_FAILURES) {
-    can_corrupted = true;
-    corrupted_channel = can_config.battery_triple;
-  }
-  if (can_corrupted) {
-    set_event(EVENT_CAN_CORRUPTED_WARNING, corrupted_channel);
-  } else {
-    clear_event(EVENT_CAN_CORRUPTED_WARNING);
-  }
+  check_can_corruption();
 
   //Safeties verified, Zero charge/discharge ampere values incase any safety wrote the W to 0
   if (datalayer.battery.status.max_discharge_power_W == 0) {
