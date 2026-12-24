@@ -120,6 +120,36 @@
     });
   }
 
+  // The copy on GitHub can lack texts this firmware added to its own help.json and not merged
+  // to main yet. Those are taken from the copy on the device, so their buttons still show; texts
+  // found in both keep the GitHub version.
+  function addFromDevice(json) {
+    var added = false, own;
+    if (!help) return;
+    try {
+      own = JSON.parse(json).help || {};
+    } catch (e) {
+      return;
+    }
+    Object.keys(own).forEach(function (key) {
+      if (!(key in help)) {
+        help[key] = own[key];
+        added = true;
+      }
+    });
+    if (!added) return;
+    // Settings controls without a text were wrapped and marked as handled, so they are put
+    // back and scanned again. data-h elements without a text were not marked.
+    document.querySelectorAll('form .hw').forEach(function (cell) {
+      var el = cell.firstElementChild;
+      if (!cell.querySelector('.hi') && el && help[el.name]) {
+        el.handled = 0;
+        cell.replaceWith(el);
+      }
+    });
+    scan();
+  }
+
   function apply(json) {
     if (help) return true;
     try {
@@ -148,8 +178,19 @@
   // With nothing cached, whichever of the device's copy and GitHub's answers first is shown; only
   // GitHub's is cached. Without either, the page simply has no help buttons.
   var shown = cached && apply(cached);
+  if (shown) {
+    // The cached copy came from GitHub, so the device's own copy fills in what it lacks.
+    get('/help.json').then(addFromDevice).catch(function () {});
+  }
   if (!shown || Date.now() - cachedAt > 36e5) {
-    if (!shown) get('/help.json').then(apply).catch(function () {});
+    if (!shown)
+      get('/help.json')
+        .then(function (t) {
+          // GitHub's copy may have arrived first; then fill in what it lacks.
+          if (help) addFromDevice(t);
+          else apply(t);
+        })
+        .catch(function () {});
     get(url)
       .then(function (t) {
         try { store.beHelp = t; store.beHelpT = Date.now(); } catch (e) {}

@@ -8,6 +8,7 @@
 #include "../../communication/can/comm_can.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer_extended.h"
+#include "../../devboard/display/display_modes.h"
 #include "../../devboard/mqtt/mqtt.h"
 #ifdef HW_UNIFIED_S3
 #include "../../devboard/hal/board_config.h"
@@ -377,6 +378,10 @@ void init_stored_settings() {
   mqtt_password = settings.getString("MQTTPASSWORD").c_str();
 
 #ifndef SMALL_FLASH_DEVICE
+  // Missing keys are off, so only Status is shown.
+  user_selected_display_health = settings.getBool("DISPHEALTH", false);
+  user_selected_display_cell_bars = settings.getBool("DISPCELLBAR", false);
+
   // CHAdeMO CT Clamp settings
   ct_clamp_offset_mV = settings.getString("CTOFFSET", "-1.0").toFloat();
   ct_clamp_nominal_voltage_dV = settings.getUInt("CTVNOM", 40);
