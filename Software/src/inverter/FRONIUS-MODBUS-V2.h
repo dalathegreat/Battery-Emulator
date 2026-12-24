@@ -137,6 +137,11 @@ class FroniusGenericStorageInverter : public BydModbusInverter {
   // Selects the table the inverter takes its event texts from. Has to be one it knows, or the
   // event log shows nothing but the number. "BYD2" is the one of the BYD Battery-Box Premium HVS/HVM
   static constexpr const char* MSG_PREFIX = "BYD2";
+
+  // Manufacturer and model. Since firmware 1.43.7 the inverter only takes batteries on its allow list,
+  // and BYD HVM+ is on it
+  static constexpr const char* MANUFACTURER = "BYD";
+  static constexpr const char* MODEL = "HVM+";
 };
 
 #endif
