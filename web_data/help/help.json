@@ -126,7 +126,7 @@
     "bydiso": "The battery refuses a native charge session while it reports an insulation fault. Disabling the monitor does not repair an insulation fault. See [Insulation monitor and native charging](battery/byd_vehicle_atto_3_seal_tang_dolphin_song_and_more/#insulation-monitor-and-native-charging).",
     "hwports": "Every port type this firmware supports. Ports showing as not enabled are disabled in the config file, the ones showing as not configured are not present in the file. What each port does and how to set it up is in the [Port reference](setup/software/unified_firmware/#port-reference). For advanced scenarios, download the backup, edit it by hand and upload it back.",
     "hwupload": "You can download ready-made configuration files for a variety of boards and pin layouts from [Compatible boards](setup/software/unified_firmware/#compatible-boards).",
-    "DISPHEALTH": "When checked, the Health view (CAPACITY, SOH, CAC, CAC/SOC imbalance) shows for 5 s during each pack's temperature step instead of Status. Status (events, IP, Wi-Fi) always shows on the V/kWh and limits steps (3 s each, 6 s across the wrap).",
-    "DISPCELLBAR": "When checked, the Cell bars view shows for 5 s during each pack's cell voltage range step instead of Status. Status (events, IP, Wi-Fi) always shows on the V/kWh and limits steps (3 s each, 6 s across the wrap)."
+    "DISPHEALTH": "When checked, the Health view (CAPACITY, SOH, CAC, CAC/SOC imbalance) periodically shows for 5 seconds.",
+    "DISPCELLBAR": "When checked, the Cell bars view periodically shows for 5 seconds."
   }
 }
