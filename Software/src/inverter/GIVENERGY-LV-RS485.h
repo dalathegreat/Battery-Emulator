@@ -78,6 +78,7 @@ class GivEnergyLvRs485Inverter : public Rs485InverterProtocol {
   // first write of the request arrived; last_declined_ms is when the last declined one did.
   bool restart_is_pending = false;
   uint64_t restart_since_ms = 0;
+  uint8_t restart_device = 0;  // The slot the pending request was addressed to
   uint32_t restart_count = 0;
   bool restart_declined = false;
   uint64_t last_declined_ms = 0;

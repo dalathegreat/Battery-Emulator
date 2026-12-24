@@ -1,6 +1,7 @@
 #ifndef BATTERY_AGGREGATE_H
 #define BATTERY_AGGREGATE_H
 
+#include "../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "datalayer.h"
 
 /**
@@ -172,14 +173,22 @@ static inline uint16_t effective_charge_cap_dA() {
 }
 
 /**
- * @brief The discharge counterpart of effective_charge_cap_dA().
+ * @brief Whether an MQTT SET_LIMITS discharge limit is in force. While the inverter runs off grid
+ * it is set aside, see inverter_off_grid_takeover().
+ */
+static inline bool remote_discharge_cap_active() {
+  return datalayer.battery_settings.remote_settings_limit_discharge && !inverter_off_grid_takeover();
+}
+
+/**
+ * @brief The discharge counterpart of effective_charge_cap_dA(), with the remote limit set aside
+ * while the inverter runs off grid.
  *
  * @return The ceiling in deciAmpere
  */
 static inline uint16_t effective_discharge_cap_dA() {
-  return datalayer.battery_settings.remote_settings_limit_discharge
-             ? datalayer.battery_settings.max_remote_set_discharge_dA
-             : datalayer.battery_settings.max_user_set_discharge_dA;
+  return remote_discharge_cap_active() ? datalayer.battery_settings.max_remote_set_discharge_dA
+                                       : datalayer.battery_settings.max_user_set_discharge_dA;
 }
 
 /**

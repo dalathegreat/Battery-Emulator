@@ -6,6 +6,7 @@
 
 #include "../battery/BATTERIES.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/battery_aggregate.h"
 #include "../datalayer/datalayer.h"
@@ -139,7 +140,13 @@ void GivEnergyLvRs485Inverter::update_values() {
 
   if (restart_is_pending && millis64() - restart_since_ms >= RESTART_DELAY_MS) {
     restart_is_pending = false;
-    restart_emulator();
+    if (inverter_off_grid_takeover()) {
+      LOG_SET_NEXT_SEVERITY(5);  // notice
+      logging.println("GivEnergy: restart called off, inverter is off grid");
+      set_event(EVENT_INVERTER_REBOOT_DECLINED, restart_device);
+    } else {
+      restart_emulator();
+    }
   }
 
   if (incoming_message_counter > 0) {
@@ -217,7 +224,8 @@ void GivEnergyLvRs485Inverter::send_reply() {
 // A GivEnergy inverter writes HR4 = 1, about ten times over 2.4 s, when its own HR201 has been set
 // from outside. Repeated HR4 = 1 writes share the first deadline. HR4 = 0 cancels it. The delay
 // matches the real battery, which keeps answering polls with its usual values for about 20 s and
-// then does an ordinary reset. Without the user's consent the request is only reported.
+// then does an ordinary reset. Without the user's consent, or while the inverter is off grid, the
+// request is only reported.
 void GivEnergyLvRs485Inverter::handle_restart_write(uint8_t device, uint16_t value) {
   if (value == 0) {
     if (restart_is_pending) {
@@ -230,8 +238,13 @@ void GivEnergyLvRs485Inverter::handle_restart_write(uint8_t device, uint16_t val
     return;  // the rest of a burst, or a restart already under way
   }
   const uint64_t now_ms = millis64();
-  if (!user_selected_accept_inverter_reboot) {
+  const bool off_grid = inverter_off_grid_takeover();
+  if (!user_selected_accept_inverter_reboot || off_grid) {
     if (!restart_declined || now_ms - last_declined_ms >= RESTART_BURST_GAP_MS) {
+      if (off_grid) {
+        LOG_SET_NEXT_SEVERITY(5);  // notice
+        logging.println("GivEnergy: restart asked for by the inverter declined, inverter is off grid");
+      }
       // Raised as an event rather than only logged, as in BYD-MODBUS: the inverter believes it
       // asked for something that never happened.
       set_event(EVENT_INVERTER_REBOOT_DECLINED, device);
@@ -244,6 +257,7 @@ void GivEnergyLvRs485Inverter::handle_restart_write(uint8_t device, uint16_t val
                  static_cast<unsigned>(RESTART_DELAY_MS / 1000));
   restart_is_pending = true;
   restart_since_ms = now_ms;
+  restart_device = device;
 }
 
 void GivEnergyLvRs485Inverter::restart_emulator() {
