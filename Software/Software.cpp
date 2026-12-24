@@ -217,6 +217,7 @@ static InstallationLimits installation_limits(void) {
    setting - the user can enable none, either or both. */
 static void filter_charge_taper_soc(void) {
   static bool taper_engaged_logged = false;
+  datalayer.battery_settings.charge_taper_limit_charge = false;
   if (!charge_taper_soc || charge_taper_band_pptt == 0) {
     return;  // Datalayer values pass through untouched
   }
@@ -262,6 +263,9 @@ static void filter_charge_taper_soc(void) {
     }
 
     limits.charge_W = charge_W;
+    // Only when the taper itself lowered the limit: not at the band start, and not when the float
+    // charge power holds it at or above what came in
+    datalayer.battery_settings.charge_taper_limit_charge = charge_W < base_W;
 
     /* Pull the derived current limit down too, so current-based inverters are
        covered when the low pass filter is disabled. min() only - the
