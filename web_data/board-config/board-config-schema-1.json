@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/dalathegreat/Battery-Emulator/raw/refs/heads/main/board-config/board-config-schema-1.json",
+  "$id": "https://github.com/dalathegreat/Battery-Emulator/raw/refs/heads/main/web_data/board-config/board-config-schema-1.json",
   "title": "Battery-Emulator board configuration",
   "description": "Describes the IO wiring of one physical board, so that a single firmware image can run on any board of the same CPU architecture. Uploaded to the device through the web UI and stored on the filesystem partition as /board.json.",
   "type": "object",
