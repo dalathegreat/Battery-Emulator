@@ -171,7 +171,8 @@ struct BoardConfig {
 
   // Discrete I/O
   gpio_num_t equipment_stop = GPIO_NUM_NC;
-  uint8_t equipment_stop_pull = INPUT;  // pinMode(); the other boards fit an external pull-up
+  uint8_t equipment_stop_pull = INPUT;    // pinMode(); the other boards fit an external pull-down
+  bool equipment_stop_active_low = true;  // LOW means stop, as on the other boards
   gpio_num_t ap_button = GPIO_NUM_NC;
   uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
   bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
