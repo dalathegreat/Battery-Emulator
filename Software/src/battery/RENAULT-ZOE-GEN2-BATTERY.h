@@ -1,6 +1,7 @@
 #ifndef RENAULT_ZOE_GEN2_BATTERY_H
 #define RENAULT_ZOE_GEN2_BATTERY_H
 
+#include "RENAULT-ZOE-GEN2-CLOCK.h"
 #include "UdsCanBattery.h"
 
 class RenaultZoeGen2Battery : public UdsCanBattery {
@@ -207,7 +208,7 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t battery_max_power = 0;
   uint16_t battery_interlock = 0xFFFE;
   uint16_t battery_interlock_polled = 0;
-  uint16_t battery_kwh = 0;
+  uint32_t battery_kwh = 0;
   int32_t battery_current = 32640;
   uint16_t battery_current_offset = 0;
   uint16_t battery_max_generated = 0;
@@ -215,12 +216,12 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t battery_current_voltage = 0;
   uint16_t battery_charging_status = 0;
   uint16_t battery_remaining_charge = 0;
-  uint16_t battery_balance_capacity_total = 0;
-  uint16_t battery_balance_time_total = 0;
-  uint16_t battery_balance_capacity_sleep = 0;
-  uint16_t battery_balance_time_sleep = 0;
-  uint16_t battery_balance_capacity_wake = 0;
-  uint16_t battery_balance_time_wake = 0;
+  uint32_t battery_balance_capacity_total = 0;
+  uint32_t battery_balance_time_total = 0;
+  uint32_t battery_balance_capacity_sleep = 0;
+  uint32_t battery_balance_time_sleep = 0;
+  uint32_t battery_balance_capacity_wake = 0;
+  uint32_t battery_balance_time_wake = 0;
   uint16_t battery_bms_state = 0;
   uint16_t battery_balance_switches = 0;
   uint16_t battery_energy_complete = 0;
@@ -232,14 +233,16 @@ class RenaultZoeGen2Battery : public UdsCanBattery {
   uint16_t battery_fan_control = 0;
   uint16_t battery_fan_duty = 0;
   uint16_t battery_temporisation = 255;
-  uint16_t battery_time = 0;
-  uint16_t battery_pack_time = 0;
+  uint32_t battery_time = 0;
+  uint32_t battery_pack_time = 0;
   uint16_t battery_soc_min = 0;
   uint16_t battery_soc_max = 0;
   uint16_t temporary_variable = 0;
-  uint32_t ZOE_376_time_now_s = 1745452800;  // Initialized to make the battery think it is April 24, 2025
-  unsigned long kProductionTimestamp_s =
-      1614454107;  // Production timestamp in seconds since January 1, 1970. Production timestamp used: February 25, 2021 at 8:08:27 AM GMT
+  // The vehicle time sent in 0x376: held back until a time is known that cannot be behind (see RENAULT-ZOE-GEN2-CLOCK.h)
+  RenaultZoeGen2Clock vehicle_clock;
+  unsigned long previousMillisClockKept = 0;                     // When the emulator's clock was last set
+  static const unsigned long CLOCK_KEPT_INTERVAL_MS = 600000UL;  // Set it again this often
+  void keep_time_in_emulator_clock(unsigned long currentMillis);
 
   CAN_frame ZOE_0EE = {//Pedal position
                        .FD = false,
