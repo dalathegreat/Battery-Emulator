@@ -764,8 +764,9 @@ class TeslaBattery : public CanBattery {
   uint8_t BMS_state = 0;
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
-  bool BMS_chargeRequest = false;    //Change to bool
-  bool BMS_keepWarmRequest = false;  //Change to bool
+  bool isolation_from_0x32A = false;  // Newer firmware sends it there and has other data in 0x212
+  bool BMS_chargeRequest = false;     //Change to bool
+  bool BMS_keepWarmRequest = false;   //Change to bool
   uint8_t BMS_uiChargeStatus = 0;
   bool BMS_diLimpRequest = false;   //Change to bool
   bool BMS_okToShipByAir = false;   //Change to bool

@@ -1578,6 +1578,47 @@ TEST_F(TeslaBatteryTest, DetailPageShowsAGenuineZeroAsZero) {
   EXPECT_TRUE(DetailPageContains(*pack_, "<h4>Nominal Energy Remaining (0x352 mux 0): 0.00 kWh</h4>"));
 }
 
+// Real frames of an LFP pack from 2022 with newer firmware: 0x212 has other data at the old place of the isolation
+TEST_F(TeslaBatteryTest, IsolationComesFrom0x32AWhenThePackSendsIt) {
+  const auto& status = datalayer.battery.status;
+  pack_->handle_incoming_can_frame(FrameWith(0x212, {0x79, 0x44, 0x27, 0x00, 0x81, 0xFF, 0x77, 0x31}));
+  EXPECT_EQ(status.insulation_resistance_kOhm, 40);
+  CAN_frame isolation = FrameWith(0x32A, {0x04, 0xF9, 0xFF, 0x0F, 0xA7});
+  pack_->handle_incoming_can_frame(isolation);  // 8 bytes: another message, not from the battery
+  EXPECT_EQ(status.insulation_resistance_kOhm, 40);
+  isolation.DLC = 5;
+  pack_->handle_incoming_can_frame(isolation);
+  pack_->handle_incoming_can_frame(FrameWith(0x212, {0x79, 0x44, 0x27, 0x00, 0x81, 0xFF, 0x77, 0x31}));
+  EXPECT_EQ(status.insulation_resistance_kOhm, 9960);
+  EXPECT_NE(DetailPage(*pack_).find("Isolation Resistance: 9960 kOhm<"), std::string::npos);
+  isolation.data.u8[0] = 0xD2;  // 1023 = not available
+  isolation.data.u8[1] = 0xFF;
+  pack_->handle_incoming_can_frame(isolation);
+  EXPECT_FALSE(status.insulation_resistance_available);
+  EXPECT_NE(DetailPage(*pack_).find("Isolation Resistance: N/A<"), std::string::npos);
+}
+
+// Page 0 gives every cell 176.5 Ah, page 65 says that this is a model value
+TEST_F(TeslaBatteryTest, TellsWhenTheCacIsNotMeasured) {
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  EXPECT_TRUE(CalculatedContains(*pack_, "CAC Imbalance: 0.0 Ah (0%)"));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x41, 0x00, 0xE5, 0x06, 0x50, 0x6E, 0xE5, 0x26}));
+  EXPECT_TRUE(CalculatedContains(*pack_, " (model, the cells are not measured)</h4>"));
+  EXPECT_FALSE(CalculatedContains(*pack_, "CAC Imbalance"));
+}
+
+// The main values are open, the rest is behind "Show all values", the faults come after it
+TEST_F(TeslaBatteryTest, DetailPageShowsTheMainValuesFirst) {
+  const std::string page = DetailPage(*pack_);
+  size_t at = 0;
+  for (const char* text : {"Calculated values", "Isolation Resistance", "12 V Supply", "Positive Contactor",
+                           "<details>", "BMS State", "</details>", "Active Faults"}) {
+    const size_t next = page.find(text, at);
+    ASSERT_NE(next, std::string::npos) << text;
+    at = next;
+  }
+}
+
 // The remaining capacity is the pack's nominal energy remaining (49.34 kWh, 2467 counts of 0.02 kWh) when plausible,
 // not SOC x nominal full energy (80 % of 61.1 kWh = 48.88 kWh).
 TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedFormat) {

@@ -1489,11 +1489,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       //0 "STANDBY" 1 "DRIVE" 2 "SUPPORT" 3 "CHARGE" 4 "FEIM" 5 "CLEAR_FAULT" 6 "FAULT" 7 "WELD" 8 "TEST" 9 "SNA" 10 "BMS_DIAG";
       BMS_hvState = (rx_frame.data.u8[2] & (0x07U));
       //0 "DOWN" 1 "COMING_UP" 2 "GOING_DOWN" 3 "UP_FOR_DRIVE" 4 "UP_FOR_CHARGE" 5 "UP_FOR_DC_CHARGE" 6 "UP" ;
-      BMS_isolationResistance =
-          ((rx_frame.data.u8[3] & (0x1FU)) << 5) |
-          ((rx_frame.data.u8[2] >> 3) & (0x1FU));  //19|10@1+ (10,0) [0|0] "kOhm"/to datalayer_extended
-      datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
-      datalayer_battery->status.insulation_resistance_available = true;
+      if (!isolation_from_0x32A) {
+        BMS_isolationResistance =
+            ((rx_frame.data.u8[3] & (0x1FU)) << 5) |
+            ((rx_frame.data.u8[2] >> 3) & (0x1FU));  //19|10@1+ (10,0) [0|0] "kOhm"/to datalayer_extended
+        datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
+        datalayer_battery->status.insulation_resistance_available = true;
+      }
       //BMS_chargeRequest = ((rx_frame.data.u8[3] >> 5) & (0x01U));
       BMS_chargeRequest = static_cast<bool>(extract_signal_value(rx_frame.data.u8, 29, 1));
       BMS_keepWarmRequest = ((rx_frame.data.u8[3] >> 6) & (0x01U));
@@ -1586,6 +1588,15 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_total_charge = ((rx_frame.data.u8[7] << 24) | (rx_frame.data.u8[6] << 16) | (rx_frame.data.u8[5] << 8) |
                               rx_frame.data.u8[4]);
       //32|32@1+ (0.001,0) [0|4294970] "kWh"
+      break;
+    case 0x32A:                 //810 BMS_vehicleNotifications
+      if (rx_frame.DLC == 5) {  // 8 bytes: DAS_warningMatrix0 of the car
+        isolation_from_0x32A = true;
+        BMS_isolationResistance =
+            static_cast<uint16_t>(extract_signal_value(rx_frame.data.u8, 6, 10));  //6|10@1+ (10,0) "kOhm"
+        datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
+        datalayer_battery->status.insulation_resistance_available = BMS_isolationResistance < 1023;
+      }
       break;
     case 0x332:  //min/max hist values //BattBrickMinMax:  (tesla-m3-pack-findings fw 2019.20.4.2 names 0x332 = BMS_bmbMinMax)
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
@@ -1876,6 +1887,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       break;
     case 0x3B2:  // BMS_log2, multiplexed. Mux page 0 carries the pack CAC, a page is sent about every 30 s
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+      if ((rx_frame.data.u8[0] & 0x7F) == 65 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        datalayer_tesla->cac_source = tesla_le_bits(rx_frame.data.u8, 60, 2);
+      }
       // Mux 0 has the low 6 bits zero in both layouts (bit 6 is checked in the decoder)
       if ((rx_frame.data.u8[0] & 0x3F) == 0) {
         tesla_decode_cac_frame(rx_frame, datalayer_tesla);

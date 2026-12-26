@@ -90,9 +90,11 @@ static String capacityRows(const DATALAYER_INFO_TESLA& tesla, const DATALAYER_BA
 static String cellRows(const DATALAYER_INFO_TESLA& tesla) {
   String content;
   if (tesla.cac_valid) {
+    const bool model = tesla.cac_source == 2;  // The ageing model gives every cell the same value
     content += "<h4>CAC: " + String(tesla.cac_min_x10 * 0.1f, 1) + " Ah" + brick(tesla.cac_min_brick_id) + " - " +
-               String(tesla.cac_max_x10 * 0.1f, 1) + " Ah" + brick(tesla.cac_max_brick_id) + "</h4>";
-    if (tesla.cac_max_x10 >= tesla.cac_min_x10 && tesla.cac_avg_x10 > 0) {
+               String(tesla.cac_max_x10 * 0.1f, 1) + " Ah" + brick(tesla.cac_max_brick_id) +
+               (model ? " (model, the cells are not measured)" : "") + "</h4>";
+    if (!model && tesla.cac_max_x10 >= tesla.cac_min_x10 && tesla.cac_avg_x10 > 0) {
       // Percentage is relative to the average CAC, rounded to a whole percent
       uint16_t imbalance_x10 = tesla.cac_max_x10 - tesla.cac_min_x10;
       uint32_t percent = ((uint32_t)imbalance_x10 * 100 + tesla.cac_avg_x10 / 2) / tesla.cac_avg_x10;
@@ -176,7 +178,6 @@ String TeslaHtmlRenderer::get_status_html() {
   float BrickVoltageMin = static_cast<float>(tesla.battery_BrickVoltageMin) * 0.002f;
   //float BrickModelTMax = static_cast<float>(tesla.battery_BrickModelTMax) * 0.5 - 40;
   //float BrickModelTMin = static_cast<float>(tesla.battery_BrickModelTMin) * 0.5 - 40;
-  float isolationResistance = static_cast<float>(tesla.BMS_isolationResistance) * 10;
   float PCS_dcdcMaxOutputCurrentAllowed = static_cast<float>(tesla.PCS_dcdcMaxOutputCurrentAllowed) * 0.1f;
   float PCS_dcdcTemp = static_cast<float>(tesla.PCS_dcdcTemp) * 0.1f + 40.0f;
   float PCS_ambientTemp = static_cast<float>(tesla.PCS_ambientTemp) * 0.1f + 40.0f;
@@ -289,6 +290,12 @@ String TeslaHtmlRenderer::get_status_html() {
   static const char* falseTrue[] = {"False", "True"};
   static const char* noYes[] = {"No", "Yes"};
 
+  const auto& status = core_data->status;
+  content +=
+      "<h4>Isolation Resistance: " +
+      (status.insulation_resistance_available ? String(status.insulation_resistance_kOhm) + " kOhm" : String("N/A")) +
+      "</h4>";
+  content += "<h4>12 V Supply (PCS Lv Bus): " + String(dcdcLvBusVolt, 1) + " V</h4>";
   //Main battery info
   char readableBatterySerialNumber[15];  // One extra space for null terminator
   memcpy(readableBatterySerialNumber, tesla.battery_serialNumber, sizeof(tesla.battery_serialNumber));
@@ -320,6 +327,7 @@ String TeslaHtmlRenderer::get_status_html() {
   } else {
     content += "<h4>Closing blocked: " + String(txt(noYes, tesla.packCtrsClosingBlocked)) + "</h4>";
   }
+  content += "<details><summary>Show all values</summary>";
   content += "<h4>Pyrotest in progress: " + String(txt(noYes, tesla.pyroTestInProgress)) + "</h4>";
   content +=
       "<h4>Contactors Open Now Requested: " + String(txt(noYes, tesla.battery_packCtrsOpenNowRequested)) + "</h4>";
@@ -362,7 +370,6 @@ String TeslaHtmlRenderer::get_status_html() {
       rawEnergyRow("Total Capacity When New (0x392 mux 1)", tesla.bol_0x392_seen, tesla.bol_0x392_x10, 1023, 0.1f, 1);
   content += rawEnergyRow("Total Capacity When New (0x292)", tesla.bol_0x292_seen, tesla.bol_0x292_x10, 1023, 0.1f, 1);
   //0x212 530 BMS_status
-  content += "<h4>Isolation Resistance: " + String(isolationResistance) + " kOhms</h4>";
   content += "<h4>BMS State: " + String(txt(BMS_state, tesla.BMS_state)) + "</h4>";
   content += "<h4>BMS HV State: " + String(txt(BMS_hvState, tesla.BMS_hvState)) + "</h4>";
   content += "<h4>BMS UI Charge Status: " + String(txt(BMS_uiChargeStatus, tesla.BMS_uiChargeStatus)) + "</h4>";
@@ -378,7 +385,6 @@ String TeslaHtmlRenderer::get_status_html() {
   content += "<h4>Battery Temp Percent: " + String(battTempPct) + " </h4>";
   //0x2B4 PCS_dcdcRailStatus
   content += "<h4>PCS Lv Output: " + String(dcdcLvOutputCurrent) + " A</h4>";
-  content += "<h4>PCS Lv Bus: " + String(dcdcLvBusVolt) + " V</h4>";
   content += "<h4>PCS Hv Bus: " + String(dcdcHvBusVolt) + " V</h4>";
   //0x392 BMS_packConfig
   //content += "<h4>packConfigMultiplexer: " + String(tesla.battery_packConfigMultiplexer) + "</h4>"; // Not giving useable data
@@ -535,6 +541,8 @@ String TeslaHtmlRenderer::get_status_html() {
   //content += "<h4>HVP_shuntAuxCurrentStatus: " + String(HVP_status[tesla.HVP_shuntAuxCurrentStatus]) + "</h4>"; // Not giving useable data
   //content += "<h4>HVP_shuntBarTempStatus: " + String(HVP_status[tesla.HVP_shuntBarTempStatus]) + "</h4>"; // Not giving useable data
   //content += "<h4>HVP_shuntAsicTempStatus: " + String(HVP_status[tesla.HVP_shuntAsicTempStatus]) + "</h4>"; // Not giving useable data
+
+  content += "</details>";
 
   // ---- Active alert-matrix faults (0x320 BMS / 0x3A4 PCS / 0x31E CP) ----
   // Only ACTIVE faults are listed, to keep the page small. Nothing about the fault names/codes
