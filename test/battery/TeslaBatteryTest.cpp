@@ -987,7 +987,7 @@ static bool DetailPageContains(TeslaBattery& pack, const char* text) {
 TEST_F(TeslaBatteryTest, SohEstimateIsUnknownWhenNoPlausibleBeginningOfLife) {
   pack_->update_values();  // nothing received yet: the 99 % default, estimate not known
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
 
   FeedNominalFullPackEnergy(*pack_, 3034);
@@ -999,7 +999,7 @@ TEST_F(TeslaBatteryTest, SohEstimateIsUnknownWhenNoPlausibleBeginningOfLife) {
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 0);
   EXPECT_TRUE(CalculatedContains(*pack_, "Calculated SOH: unknown (99% passed to inverter)"));
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   // The calculated values have no capacity when new: N/A, not the GTW setting. The raw rows show what each frame sent,
   // even an implausible value
@@ -1318,8 +1318,36 @@ TEST_F(TeslaBatteryTest, SohEstimateAbove100PercentIsClampedUpTo101ThenUnknown) 
   FeedNominalFullPackEnergy(*pack_, 4500);  // 90 kWh against 82.1 kWh
   pack_->update_values();
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
+}
+
+// Real frame of an LFP pack from 2022: 0x492 [7] 95 03 ff 2f 28 00 00 = 91.7 %, with 61.0 kWh now and 60.5 kWh when new
+TEST_F(TeslaBatteryTest, SohOfTheBmsWinsOverTheEstimate) {
+  auto feed = [this](uint16_t soh_x10, uint8_t dlc) {
+    CAN_frame frame = FrameWith(0x492, {(uint8_t)soh_x10, (uint8_t)(soh_x10 >> 8), 0xFF, 0x2F, 0x28, 0x00, 0x00, 0x00});
+    frame.DLC = dlc;
+    pack_->handle_incoming_can_frame(frame);
+    pack_->update_values();
+  };
+  FeedNominalFullPackEnergy(*pack_, 3050, 1000);  // 61.0 kWh full, 20.0 kWh remaining
+  pack_->handle_incoming_can_frame(Frame292(605));
+  feed(917, 8);  // Not this frame
+  for (uint16_t not_available : {0, 299, 1011, 1023}) {
+    feed(not_available, 7);
+    EXPECT_EQ(datalayer.battery.status.soh_pptt, 10000) << not_available;  // The estimate, 100.8 %
+    EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61000u);
+  }
+
+  for (uint16_t raw : {917, 1023}) {  // The last value stays
+    feed(raw, 7);
+    EXPECT_EQ(datalayer.battery.status.soh_pptt, 9170) << raw;
+  }
+  // Remaining / total must stay the SOC of the BMS: 20.0 / 61.0 kWh
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 55478u);  // 60.5 kWh x 91.7 %
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 18189u);
+  EXPECT_TRUE(CalculatedContains(*pack_, "<h4>SOH: 91.7% (from the BMS)</h4>"));
+  EXPECT_TRUE(CalculatedContains(*pack_, "<h4>Current total capacity: 55.5 kWh (when new x SOH)</h4>"));
 }
 
 // A nominal full energy outside 38.0 to 150.0 kWh (a garbage frame) is not an energy: the SOH is unknown (99 % to the
@@ -1338,16 +1366,16 @@ TEST_F(TeslaBatteryTest, SohEstimateIsUnknownForAnImplausibleNominalFullEnergy) 
     FeedNominalFullPackEnergy(*pack_, step.counts_002kwh);
     pack_->update_values();
     EXPECT_EQ(datalayer_extended.tesla.soh_estimate_known, step.known) << step.counts_002kwh;
-    EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+    EXPECT_EQ(datalayer.battery.status.soh_available, step.known) << step.counts_002kwh;
     EXPECT_EQ(datalayer.battery.status.soh_pptt, step.soh_pptt) << step.counts_002kwh;
   }
 
   DATALAYER_BATTERY_STATUS_TYPE status = {};
   EXPECT_FALSE(TeslaBattery::apply_soh_estimate(status, 1501, 1500));  // 150.1 kWh, 100.07 % would be credible
-  EXPECT_TRUE(status.soh_available);
+  EXPECT_FALSE(status.soh_available);
   EXPECT_EQ(status.soh_pptt, 9900);
   EXPECT_FALSE(TeslaBattery::apply_soh_estimate(status, 65916, 8210));  // does not wrap to 38.0 kWh as a 16 bit value
-  EXPECT_TRUE(status.soh_available);
+  EXPECT_FALSE(status.soh_available);
   EXPECT_EQ(status.soh_pptt, 9900);
 }
 
@@ -1676,7 +1704,7 @@ TEST_F(TeslaBatteryTest, NominalFullEnergyIsHeldDuringABurstAndUnknownAfter30Sec
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 65680u);  // 80 % of 82.1 kWh
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);
+  EXPECT_FALSE(datalayer.battery.status.soh_available);
 
   FeedNominalFullPackEnergy(*pack_, 3053);  // back
   pack_->update_values();

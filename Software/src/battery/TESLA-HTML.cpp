@@ -48,9 +48,10 @@ static String rawEnergyRow(const char* label, bool seen, uint16_t raw, uint16_t 
 }
 
 // The SOH estimate (it is the SOH sent to the inverter)
-// TODO(tesla): the main card shows the 99 % sent to the inverter (soh_available stays true) when the SOH is unknown,
-// this row says unknown.
 static String sohEstimateRow(const DATALAYER_INFO_TESLA& tesla, const DATALAYER_BATTERY_STATUS_TYPE& status) {
+  if (tesla.bms_soh_x10 > 0) {
+    return "<h4>SOH: " + String(status.soh_pptt * 0.01f, 1) + "% (from the BMS)</h4>";
+  }
   if (!tesla.soh_estimate_known) {
     return "<h4>Calculated SOH: unknown (" + String((int)(status.soh_pptt / 100.0f + 0.5f)) +
            "% passed to inverter)</h4>";
@@ -74,14 +75,15 @@ static String rawCacRow(const String& label, bool seen, uint16_t raw_x10, uint16
 }
 
 // Capacity rows: the capacity when new (the value the pack reports, else N/A) and the current capacity (nominal full
-// pack energy, held)
+// pack energy, held, or capacity when new x SOH when the BMS tells its SOH)
 // TODO(tesla): S/X: the capacity when new is the configured capacity, read it from the pack if a frame with it is found
-static String capacityRows(const DATALAYER_INFO_TESLA& tesla) {
+static String capacityRows(const DATALAYER_INFO_TESLA& tesla, const DATALAYER_BATTERY_STATUS_TYPE& status) {
   const float when_new_kwh = static_cast<float>(tesla.battery_beginning_of_life) * 0.1f;
-  const float current_kwh = nominalFullPackKwh(tesla);
+  const bool by_soh = tesla.bms_soh_x10 > 0 && when_new_kwh > 0.0f;
+  const float current_kwh = by_soh ? when_new_kwh * status.soh_pptt * 0.0001f : nominalFullPackKwh(tesla);
   return "<h4>Total capacity when new: " + (when_new_kwh > 0.0f ? String(when_new_kwh, 1) + " kWh" : String("N/A")) +
          "</h4><h4>Current total capacity: " + (current_kwh > 0.0f ? String(current_kwh, 1) + " kWh" : String("N/A")) +
-         "</h4>";
+         (by_soh ? " (when new x SOH)" : "") + "</h4>";
 }
 
 // Brick CAC min/max and brick SOC rows. Legacy S/X has no brick IDs and no average SOC.
@@ -122,7 +124,7 @@ static String temperatureRow(const DATALAYER_INFO_TESLA& tesla, const DATALAYER_
 
 // The block at the top of the detail page (the end marker is the header of the raw rows)
 static String calculatedValuesBlock(const DATALAYER_INFO_TESLA& tesla, const DATALAYER_BATTERY_STATUS_TYPE& status) {
-  return "<h3>Calculated values</h3>" + sohEstimateRow(tesla, status) + capacityRows(tesla) + cellRows(tesla) +
+  return "<h3>Calculated values</h3>" + sohEstimateRow(tesla, status) + capacityRows(tesla, status) + cellRows(tesla) +
          temperatureRow(tesla, status) + "<h3>Raw values</h3>";
 }
 

@@ -411,9 +411,9 @@ bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uin
   const uint32_t estimate =
       nominal_plausible && beginning_of_life_x10 > 0 ? (nominal_full_x10 * 10000UL) / beginning_of_life_x10 : 0;
   const bool valid = estimate > 0 && estimate <= SohEstimateMax_pptt;
-  // Master's contract: a Tesla always has an soh_pptt to send, 9900 when it is not known, and soh_available stays true
-  // (never cleared) so the aggregate, MQTT and ESP-NOW treat the pack as on master. "Known" is only for the web page.
-  status.soh_available = true;
+  // There is always an soh_pptt to send to the inverter, 9900 when it is not known. The pages, MQTT and ESP-NOW then say
+  // unknown, because soh_available is false
+  status.soh_available = valid;
   status.soh_pptt = valid ? (uint16_t)std::min<uint32_t>(estimate, 10000) : 9900;
   return valid;
 }
@@ -539,6 +539,11 @@ void TeslaBattery::
               nominal_remaining_plausible(received_remaining_Wh, nominal_full_x10));
   datalayer_tesla->soh_estimate_known =
       apply_soh_estimate(datalayer_battery->status, nominal_full_x10, battery_beginning_of_life);
+  datalayer_tesla->bms_soh_x10 = bms_soh_x10;
+  if (bms_soh_x10 > 0) {
+    datalayer_battery->status.soh_pptt = std::min(bms_soh_x10 * 10, 10000);
+    datalayer_battery->status.soh_available = true;
+  }
 
   // Total capacity: the current full energy, as the remaining energy is. Else the capacity when new
   // (0x392 or 0x292), else the obsolete GTW setting. The capacity when new stays the SOH reference.
@@ -561,6 +566,15 @@ void TeslaBattery::
       soc_hold.expired ? 0
                        : remaining_Wh(datalayer_battery->status.real_soc, nominal_full_x10,
                                       nominal_remaining_hold.value, datalayer_battery->info.total_capacity_Wh);
+
+  // With the SOH of the BMS the present capacity is the capacity when new x SOH. The remaining energy gets the same scale,
+  // because inverters calculate the SOC from the two
+  if (bms_soh_x10 > 0 && energy_x10_plausible(battery_beginning_of_life)) {
+    const uint32_t present_Wh = battery_beginning_of_life * datalayer_battery->status.soh_pptt / 100UL;
+    datalayer_battery->status.remaining_capacity_Wh = (uint64_t)datalayer_battery->status.remaining_capacity_Wh *
+                                                      present_Wh / datalayer_battery->info.total_capacity_Wh;
+    datalayer_battery->info.total_capacity_Wh = present_Wh;
+  }
 
   // Define the allowed discharge power
   datalayer_battery->status.max_discharge_power_W = (battery_max_discharge_current * (battery_volts / 10));
@@ -1447,6 +1461,14 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_fcCtrsRequestStatus = (rx_frame.data.u8[3] & (0x03U));              //24|2@1+ (1,0) [0|2] ""  Receiver
       battery_fcCtrsResetRequestRequired = ((rx_frame.data.u8[3] >> 2) & (0x01U));  //26|1@1+ (1,0) [0|1] ""  Receiver
       battery_fcLinkAllowedToEnergize = ((rx_frame.data.u8[5] >> 4) & (0x03U));     //44|2@1+ (1,0) [0|2] ""  Receiver
+      break;
+    case 0x492:  //1170 BMS_stateOfHealth: 7 (layout: talas9/tesla-can-signal-db, firmware 2025.20.8 and 2026.26.6.5)
+      if (rx_frame.DLC == 7) {
+        const uint16_t soh_x10 = tesla_le_bits(rx_frame.data.u8, 0, 10);  //0|10@1+ (0.1,0) "%", 1023 = not available
+        if (soh_x10 >= 300 && soh_x10 <= 1010) {  // Below 30 % is not credible, and close to the 25 % of EVENT_SOH_LOW
+          bms_soh_x10 = soh_x10;
+        }
+      }
       break;
     case 0x212:  //530 BMS_status: 8
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;

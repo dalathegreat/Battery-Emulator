@@ -532,6 +532,7 @@ struct DATALAYER_INFO_TESLA {
   uint16_t bol_0x392_x10;
   bool temperature_seen;    // 0x332 mux 0 received; false = the calculated values show N/A
   bool soh_estimate_known;  // SOH estimate calculated; false = 99 % sent, pages say unknown
+  uint16_t bms_soh_x10;     // SOH of the BMS (0x492), 0.1 %, used instead of the estimate, 0 = none received
   uint8_t battery_battTempPct;
   uint8_t battery_BrickVoltageMaxNum;
   uint8_t battery_BrickVoltageMinNum;

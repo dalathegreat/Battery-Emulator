@@ -119,8 +119,8 @@ class TeslaBattery : public CanBattery {
   // An SOH estimate above 101.00 % (0.01 %) is not credible: unknown. 100.00-101.00 % is sent as 100.00 %.
   static constexpr uint32_t SohEstimateMax_pptt = 10100;
   // SOH sent to the inverter (soh_pptt, 0.01 %) = nominal_full_x10 * 10000 / beginning_of_life_x10, both in 0.1 kWh:
-  // 72.1 kWh over 85.0 kWh is 8482 = 84.82 %. When it cannot be calculated the inverter gets 99 % as on master
-  // (soh_available stays true, only the web card says unknown). Returns whether the estimate could be calculated.
+  // 72.1 kWh over 85.0 kWh is 8482 = 84.82 %. When it cannot be calculated the inverter gets 99 % as on master, and
+  // soh_available is false: the pages say unknown. Returns whether the estimate could be calculated.
   static bool apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uint32_t nominal_full_x10,
                                  uint32_t beginning_of_life_x10);
   // The nominal remaining energy (Wh, 0 = unknown) is plausible when above 0 and not above the nominal full energy (0.1
@@ -678,6 +678,7 @@ class TeslaBattery : public CanBattery {
   bool battery_temp_seen = false;                // 0x332 mux 0 (thermistor min/max) received
   uint16_t battery_beginning_of_life = 0;        // 0.1 kWh, from 0x392 mux 1 else 0x292 (0 = unavailable)
   uint8_t battery_beginning_of_life_source = 0;  // 0 = unavailable, SohReferenceLegacyFw or SohReferenceNewFw
+  uint16_t bms_soh_x10 = 0;  // 0x492, 0.1 %, the last plausible value (0 = none received). Used instead of the estimate
   uint16_t bol_0x292_x10 = 0;  // raw capacity when new of 0x292 and 0x392 mux 1, 0.1 kWh (detail page)
   uint16_t bol_0x392_x10 = 0;
   // Raw 0x292 SOC fields, 0.1 %, 1023 = not available / not received yet. The detail page shows them as received
