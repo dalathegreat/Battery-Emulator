@@ -418,6 +418,27 @@ bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uin
   return valid;
 }
 
+// Model 3/Y LFP has four modules in series: in a 108-cell pack the cell voltages step at 26|27, 54|55 and 82|83. The cells
+// run in a snake: module 1 from the rear end to the front, module 2 back, 3 and 4 the same. Under load the voltages follow the
+// temperature along that path. Each module has three sensors
+String TeslaBattery::cellmonitor_json() {
+  String json;
+  const uint8_t cells = datalayer_battery->info.number_of_cells;
+  if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP && (cells == 106 || cells == 108)) {
+    json += cells == 108 ? ",\"m\":[26,28,28,26]" : ",\"m\":[25,28,28,25]";
+    json += ",\"o\":\"Top: rear end of the pack (BMS), bottom: front end\"";
+  }
+  uint8_t sensors = PACK_TEMP_SENSORS;
+  while (sensors > 0 && BMS_packTemperatureStatus[sensors - 1] == 0) {
+    sensors--;
+  }
+  for (uint8_t i = 0; i < sensors; i++) {
+    json += i == 0 ? ",\"s\":[" : ",";
+    json += BMS_packTemperatureStatus[i] == 2 ? String((int)BMS_packTemperature[i]) : String("null");
+  }
+  return sensors > 0 ? json + "]" : json;
+}
+
 void TeslaBattery::hold_energy(EnergyHold& hold, uint32_t received, bool plausible) {
   if (plausible) {
     hold.value = received;
@@ -1644,6 +1665,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         battery_BrickModelTMax = (rx_frame.data.u8[4] & (0xFFU));  //to datalayer_extended
         //BattBrickModelTMin m0 : 40|8@1+ (0.5,-40) [0|0] "C" (_d[5] & (0xFFU));
         battery_BrickModelTMin = (rx_frame.data.u8[5] & (0xFFU));  //to datalayer_extended
+      }
+      break;
+    case 0x712:  //1810 BMS_packTemperatureMeasurements: 8, mux 0|8. Three sensors per page
+      for (uint8_t k = 0; k < 3 && rx_frame.data.u8[0] < PACK_TEMP_SENSORS / 3; k++) {
+        const uint8_t sensor = rx_frame.data.u8[0] * 3 + k;
+        BMS_packTemperatureStatus[sensor] = (rx_frame.data.u8[1] >> (2 * k)) & 0x03;     //8|2, 10|2, 12|2
+        BMS_packTemperature[sensor] = tesla_le_bits(rx_frame.data.u8, 16 + 16 * k, 16);  //16|16@1- (0.01,0) C
       }
       break;
     case 0x312:  // 786 BMS_thermalStatus

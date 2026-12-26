@@ -68,6 +68,7 @@ class TeslaBattery : public CanBattery {
   bool supports_manual_balancing() { return true; }
 
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
+  String cellmonitor_json() override;
 
   // Beginning of life energy (SOH estimate reference): 0x392 mux 1 (new fw) wins over 0x292 (legacy fw, reads 0 or 0.1
   // kWh on some firmware). The source is sticky: it depends only on the pack firmware, so once 0x392 mux 1 has given a
@@ -697,6 +698,9 @@ class TeslaBattery : public CanBattery {
   //0x332: 818 BattBrickMinMax:BMS_bmbMinMax
   int16_t battery_max_temp = 0;  // C*
   int16_t battery_min_temp = 0;  // C*
+  static const uint8_t PACK_TEMP_SENSORS = 30;
+  int16_t BMS_packTemperature[PACK_TEMP_SENSORS] = {};        // 0.01 °C
+  uint8_t BMS_packTemperatureStatus[PACK_TEMP_SENSORS] = {};  // 0 missing, 1 bad, 2 nominal, 3 bypassed
   uint16_t battery_BrickVoltageMax = 0;
   uint16_t battery_BrickVoltageMin = 0;
   uint8_t battery_BrickTempMaxNum = 0;

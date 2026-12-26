@@ -747,6 +747,35 @@ TEST_F(TeslaBatteryTest, BrickVoltagesLandInTheCellArray) {
   EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[14], 0);
 }
 
+// What the Cellmonitor gets. 0x712 has three sensors per page, frames from EV-CANlogs tesla-model3-battery-only.log
+TEST_F(TeslaBatteryTest, CellmonitorShowsSensorsAndModules) {
+  auto feed = [this](std::initializer_list<uint8_t> bytes) {
+    CAN_frame frame = Frame(0x712);
+    std::copy(bytes.begin(), bytes.end(), frame.data.u8);
+    pack_->handle_incoming_can_frame(frame);
+  };
+  auto json = [this] {
+    return std::string(pack_->cellmonitor_json().c_str());
+  };
+  EXPECT_EQ(json(), "");
+  feed({0x00, 0x2A, 0x48, 0x03, 0x02, 0x03, 0x66, 0x03});
+  feed({0x01, 0x2A, 0xA2, 0x03, 0x98, 0x03, 0x52, 0x03});
+  feed({0x02, 0x0A, 0x16, 0x03, 0x48, 0x03, 0x00, 0x00});  // The third one is not fitted
+  feed({0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+  EXPECT_EQ(json(), ",\"s\":[840,770,870,930,920,850,790,840]");
+  // Not from a log: -5.20 C, then a bad and a bypassed sensor
+  feed({0x00, 0x02 | (0x01 << 2) | (0x03 << 4), 0xF8, 0xFD, 0x10, 0x27, 0x10, 0x27});
+  EXPECT_EQ(json(), ",\"s\":[-520,null,null,930,920,850,790,840]");
+
+  // The modules of a Model 3/Y LFP pack
+  datalayer.battery.info.number_of_cells = 108;
+  EXPECT_EQ(json().find("\"m\""), std::string::npos) << "Not LFP";
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  EXPECT_EQ(json().find(",\"m\":[26,28,28,26],\"o\":\"Top: rear end"), 0u);
+  datalayer.battery.info.number_of_cells = 106;
+  EXPECT_EQ(json().find(",\"m\":[25,28,28,25]"), 0u);
+}
+
 // ---- Alerts, balancing and the CAC decode ----
 
 // BMS_a145 raises a latched SOC-recalibration event. BMS_a143 on the same

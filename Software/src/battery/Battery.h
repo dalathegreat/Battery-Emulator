@@ -106,6 +106,9 @@ class Battery {
   // Charge power that the highest cell allows, between min_W and full_W. Used with the SOC taper: the lower one counts
   virtual uint32_t cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) { return full_W; }
 
+  // More for the Cellmonitor as JSON members, each with a comma in front (see append_cell_json): modules and sensors
+  virtual String cellmonitor_json() { return ""; }
+
   virtual bool supports_clear_isolation() { return false; }
   virtual bool supports_reset_BMS() { return false; }
   virtual bool supports_reset_SOC() { return false; }
