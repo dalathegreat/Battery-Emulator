@@ -104,6 +104,8 @@ class CmfaEvBattery : public UdsCanBattery {
   static const int PID_POLL_END_OF_CHARGE_FLAG = 0x9019;
   static const int PID_POLL_INTERLOCK_FLAG = 0x901A;
   static const int PID_POLL_BATTERY_IDENTIFICATION = 0x901B;
+  static const int PID_POLL_SOC_MIN = 0x91B9;              //Same as on Zoe2
+  static const int PID_POLL_SOC_MAX = 0x91BA;              //Same as on Zoe2
   static const int PID_POLL_100MS_CURRENT = 0x925D;        //Same as on Zoe?
   static const int PID_POLL_TEMPORISATION = 0x9281;        //Same as on Zoe?
   static const int PID_POLL_PACK_TIME_LIFE = 0x91C1;       //Same as on Zoe?
@@ -332,6 +334,9 @@ class CmfaEvBattery : public UdsCanBattery {
   bool interlock_flag = false;
   uint16_t soc_z = 0;  // pptt
   uint16_t soc_u = 0;  // pptt
+  // SOC of the lowest and highest cell, INT16_MIN until read
+  int16_t cell_soc_min = INT16_MIN;  // pptt
+  int16_t cell_soc_max = INT16_MIN;  // pptt
   uint16_t pack_voltage_uds_dV = 0;
   uint16_t max_regen_power = 0;      // 10W
   uint16_t max_discharge_power = 0;  // 10W

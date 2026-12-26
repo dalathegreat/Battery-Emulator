@@ -116,6 +116,10 @@ int32_t CmfaEvBattery::decode_isolation_kOhm(uint16_t raw_431) {
   return (value == 0x3FFF) ? -1 : value / 5;
 }
 
+static String cell_soc_str(int16_t soc_pptt) {
+  return soc_pptt == INT16_MIN ? String("UNKNOWN") : String(soc_pptt / 100.0f) + "%";
+}
+
 String CmfaEvBattery::get_uds_info_html() {
   String content;
   content.reserve(3584);
@@ -146,12 +150,17 @@ String CmfaEvBattery::get_uds_info_html() {
   char isolation_raw[8];
   snprintf(isolation_raw, sizeof(isolation_raw), "0x%04X", isolation_431);
 
+  const bool cell_soc_known = cell_soc_min != INT16_MIN && cell_soc_max != INT16_MIN;
+
   // clang-format off
   content << "<h4>Fault severity: " << (severity == FAULT_SEVERITY_UNKNOWN ? String("UNKNOWN") : String(severity)) << " (0x127 byte 3: " << hex8(severity_127) << ", 0x3D7 byte 2: " << hex8(severity_3D7) << ")</h4>"
              "<h4>Safety mode root cause (0x9216): " << (safety_mode_root_cause < 0 ? String("UNKNOWN") : hex8(safety_mode_root_cause)) << "</h4>"
              "<h4>Isolation resistance: " << (isolation_kOhm < 0 ? String("UNKNOWN") : String(isolation_kOhm) + "k&Omega;") << " (0x431: " << isolation_raw << ")</h4>";
   content << "<h4>SOC U: " << (soc_u / 100.0f) << "%</h4>"
              "<h4>SOC Z: " << (soc_z / 100.0f) << "%</h4>"
+             "<h4>Cell SOC min: " << cell_soc_str(cell_soc_min) << "</h4>"
+             "<h4>Cell SOC max: " << cell_soc_str(cell_soc_max) << "</h4>"
+             "<h4>Cell SOC delta: " << (cell_soc_known ? String((cell_soc_max - cell_soc_min) / 100.0f) + "%" : String("UNKNOWN")) << "</h4>"
              "<h4>SOH Average: " << soh_average << "pptt</h4>"
              "<h4>Pack voltage: " << (pack_voltage_uds_dV / 10.0f) << "V</h4>"
              "<h4>Instant current: " << (((int32_t)instant_current_raw - 48000) * 25) << "mA</h4>"
@@ -271,6 +280,12 @@ uint16_t CmfaEvBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* 
       break;
     case PID_POLL_USOC:
       soc_u = (uint16_t)value;
+      break;
+    case PID_POLL_SOC_MIN:  // 0.01%, offset 300
+      cell_soc_min = (int16_t)((int32_t)value - 300);
+      break;
+    case PID_POLL_SOC_MAX:  // 0.01%, offset 300
+      cell_soc_max = (int16_t)((int32_t)value - 300);
       break;
     case PID_POLL_SOH_AVERAGE:
       soh_average = (uint16_t)value;
@@ -826,6 +841,8 @@ void CmfaEvBattery::setup(void) {  // Performs one time setup at startup
       PID_POLL_CUMULATIVE_ENERGY_IN_REGEN,
       PID_POLL_SOCZ,
       PID_POLL_USOC,
+      PID_POLL_SOC_MIN,
+      PID_POLL_SOC_MAX,
       PID_POLL_CURRENT_OFFSET,
       PID_POLL_100MS_CURRENT,
       PID_POLL_INSTANT_CURRENT,
