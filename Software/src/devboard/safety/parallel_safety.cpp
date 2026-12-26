@@ -3,6 +3,10 @@
 #include "../../datalayer/datalayer.h"
 #include "../utils/events.h"
 
+/* A pack must have been heard within the last 10 seconds to join, otherwise its voltage is stale.
+   This doesn't disengage a pack that has already joined. */
+static const uint8_t MIN_ALIVE_TO_JOIN = CAN_STILL_ALIVE - 10;
+
 void check_parallel_battery_safety(uint8_t batteryNumber) {
   /* Before the checks are started, we need to know the battery is alive via CAN, and that the voltages have ben read*/
   if ((batteryNumber == 2) && battery2_detected) {
@@ -19,7 +23,8 @@ void check_parallel_battery_safety(uint8_t batteryNumber) {
       if (datalayer.system.status.system_status == FAULT) {
         // If main battery is in fault state, disengage the second battery
         datalayer.system.status.battery2_allowed_contactor_closing = false;
-      } else {  // If main battery is OK, allow second battery to join
+      } else if (datalayer.battery2.status.CAN_battery_still_alive > MIN_ALIVE_TO_JOIN) {
+        // If main battery is OK, allow second battery to join
         datalayer.system.status.battery2_allowed_contactor_closing = true;
       }
     } else {  //Voltage between the two packs is too large
@@ -50,7 +55,8 @@ void check_parallel_battery_safety(uint8_t batteryNumber) {
       if (datalayer.system.status.system_status == FAULT) {
         // If main battery is in fault state, disengage the second battery
         datalayer.system.status.battery3_allowed_contactor_closing = false;
-      } else {  // If main battery is OK, allow second battery to join
+      } else if (datalayer.battery3.status.CAN_battery_still_alive > MIN_ALIVE_TO_JOIN) {
+        // If main battery is OK, allow second battery to join
         datalayer.system.status.battery3_allowed_contactor_closing = true;
       }
     } else {  //Voltage between the two packs is too large

@@ -313,13 +313,56 @@ void MCP2518FD_Lite::pause(bool paused) {
   enableStepping();
 }
 
-// Check for SERRIF (system error) and CERRIF (CAN bus error) flags
+// Sum the registers that are only written during configuration, so a change
+// means the chip was reset or had its configuration corrupted.
+uint32_t MCP2518FD_Lite::configSum() {
+  static const struct {
+    uint32_t address, mask;  // Masked to the bits that the chip and step() leave alone
+  } regs[] = {
+      {REG_CiCON, 0x001FF7FF},
+      {REG_CiNBTCFG, 0xFFFFFFFF},
+      {REG_CiDBTCFG, 0xFFFFFFFF},
+      {REG_CiINT, 0xFFFF0000},
+      {REG_CiFIFOCON(CONTROLLER_RX_FIFO_INDEX), 0xFFFF00FF},
+      {REG_CiFIFOCON(CONTROLLER_TX_FIFO_INDEX), 0xFFFF0000},
+      {REG_CiFLTCON(0), 0xFFFFFFFF},
+      {REG_CiFLTOBJ(0), 0xFFFFFFFF},
+      {REG_CiMASK(0), 0xFFFFFFFF},
+  };
+  uint32_t sum = 0;
+  bus->hold(true);  // Hold once, rather than wait for the bus on every read
+  for (const auto& reg : regs) {
+    sum = sum * 31 + (readReg32(reg.address) & reg.mask);
+  }
+  bus->hold(false);
+  return sum;
+}
+
+// Check for SERRIF (system error) and CERRIF (CAN bus error) flags, and that
+// the chip is still configured and running (electrical noise can upset it).
 void MCP2518FD_Lite::checkErrors() {
   const uint8_t err_flags = readReg8(REG_CiINT + 1) & ((1u << 4) | (1u << 5));
   if (err_flags) {
     _errors = true;
     writeReg8(REG_CiINT + 1, (uint8_t)~err_flags);
   }
+
+  // Look twice, in case it was only the read that was corrupted
+  for (int i = 0; i < 2; i++) {
+    // Both the current and requested modes (OPMOD and REQOP) should be _run_mode
+    if (((readReg32(REG_CiCON) >> 21) & 0x3F) == _run_mode * 9u && configSum() == _config_sum) {
+      return;
+    }
+  }
+  if (_paused || _stepping_disabled) {
+    return;
+  }
+  disableStepping();
+  if (configure(_speed, _clko_div, _run_mode == MODE_INTERNAL_LOOPBACK)) {
+    DEBUG_PRINTF("MCP2518FD (CS %d) lost its configuration, reinitialised\n", _cs);
+  }
+  enableStepping();
+  _errors = true;
 }
 
 int MCP2518FD_Lite::debugState(char* buf, size_t n) {
@@ -438,6 +481,8 @@ bool MCP2518FD_Lite::applySpeed(const MCP2518FD_Lite_Speed& speed) {
   // The three registers are contiguous, so they go out as one 12-byte
   // little-endian write.
   writeBytes(REG_CiNBTCFG, reinterpret_cast<const uint8_t*>(regs), sizeof(regs));
+  _speed = {speed.nominal_bitrate, speed.data_bitrate, f_osc};
+  _config_sum = configSum();
   return true;
 }
 

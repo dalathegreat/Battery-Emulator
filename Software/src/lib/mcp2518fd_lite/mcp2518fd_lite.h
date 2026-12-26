@@ -100,6 +100,8 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   uint32_t _f_osc = 0;
   uint8_t _run_mode = 0;  // Normal FD or internal loopback
   uint8_t _clko_div = 3;
+  MCP2518FD_Lite_Speed _speed = {};  // For reinitialising
+  uint32_t _config_sum = 0;          // configSum() as configured
 
   volatile bool _paused = false;
   volatile bool _stepping_disabled = false;  // A task is reconfiguring the chip
@@ -159,7 +161,7 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   uint32_t detectOscillator();
   bool applySpeed(const MCP2518FD_Lite_Speed& speed);
   void checkErrors();
-
+  uint32_t configSum();
 
   MCP2518FD_Lite(const MCP2518FD_Lite&) = delete;
   MCP2518FD_Lite& operator=(const MCP2518FD_Lite&) = delete;
