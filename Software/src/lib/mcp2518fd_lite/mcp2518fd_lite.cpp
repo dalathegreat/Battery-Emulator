@@ -255,14 +255,12 @@ bool MCP2518FD_Lite::sendFrame(const MCP2518FD_Lite_Frame& msg) {
 }
 
 bool MCP2518FD_Lite::receiveFrame(MCP2518FD_Lite_Frame& msg) {
-  if (_rx_overflow) {
-    DEBUG_PRINTF("MCP2518FD RX ring overflow!\n");
-    _rx_overflow = false;
-  }
+  _rx_overflow = false;  // DEBUG: reported by dbgReport() instead
   // Safety net for a missed INT edge, and error flag housekeeping
-  if (_started && millis() - _last_poll_ms >= MCP2518FD_LITE_POLL_TIMEOUT_MS) {
+  if (_started && (int32_t)(millis() - _last_poll_ms) >= MCP2518FD_LITE_POLL_TIMEOUT_MS) {
     _last_poll_ms = millis();
     checkErrors();
+    dbgReport();
     requestStep();
   }
 
@@ -275,6 +273,7 @@ bool MCP2518FD_Lite::receiveFrame(MCP2518FD_Lite_Frame& msg) {
   msg.ext = record.flags & RECORD_EXT;
   msg.fd = record.flags & RECORD_FD;
   memcpy(msg.data, record.payload, record.len);
+  _dbg_rx++;
   return true;
 }
 
@@ -332,10 +331,77 @@ uint32_t MCP2518FD_Lite::configSum() {
   uint32_t sum = 0;
   bus->hold(true);  // Hold once, rather than wait for the bus on every read
   for (const auto& reg : regs) {
-    sum = sum * 31 + (readReg32(reg.address) & reg.mask);
+    const uint32_t value = readReg32(reg.address) & reg.mask;
+    _dbg_now[&reg - regs] = value;
+    sum = sum * 31 + value;
   }
   bus->hold(false);
   return sum;
+}
+
+// DEBUG: a marker in the controller RAM beyond the FIFOs ((24 + 4) * 72 = 2016
+// bytes), which survives a reset command but not a loss of power.
+#define DBG_MARKER_ADDRESS (CAN_RAM_BASE + 2016)
+#define DBG_MARKER 0xA5C35A3CUL
+
+// DEBUG: say what is wrong with the chip, before it's reinitialised
+void MCP2518FD_Lite::dbgDiagnose(uint32_t cicon) {
+  static const char* const names[] = {"CiCON",    "NBTCFG",  "DBTCFG",  "CiINT", "FIFOCON1",
+                                      "FIFOCON2", "FLTCON0", "FLTOBJ0", "MASK0"};
+  const uint32_t marker = readReg32(DBG_MARKER_ADDRESS);
+  const uint32_t osc = readReg32(REG_OSC);
+  const char* cause = "CORRUPTED REGISTERS";
+  bool list = true;
+  if ((cicon == 0 && osc == 0) || (cicon == 0xFFFFFFFF && osc == 0xFFFFFFFF)) {
+    cause = "NO SPI RESPONSE";
+    list = false;
+  } else if (_dbg_reinit_failed) {
+    cause = "still down after our failed reinit";
+    list = false;
+  } else if (_dbg_now[1] == 0x003E0F0F && ((cicon >> 21) & 0x07) == MODE_CONFIGURATION) {
+    cause = marker == DBG_MARKER ? "CHIP RESET, RAM kept: reset command?" : "CHIP RESET, RAM lost: power dip?";
+    list = false;
+  } else if (((cicon >> 21) & 0x3F) != _run_mode * 9u) {
+    cause = "WRONG MODE";
+  }
+  DEBUG_PRINTF("2518 CS%d FAULT #%lu: %s (ok %lums ago)\n", _cs, (unsigned long)++_dbg_resets, cause,
+               (unsigned long)(millis() - _dbg_ok_ms));
+  DEBUG_PRINTF("2518 CS%d  CiCON %08lx OSC %08lx RAM %08lx INT pin %d bad reads %lu\n", _cs, (unsigned long)cicon,
+               (unsigned long)osc, (unsigned long)marker, _int_pin >= 0 ? (int)gpio_ll_get_level(&GPIO, _int_pin) : -1,
+               (unsigned long)_dbg_bad_count);
+  for (int i = 0; list && i < 9; i++) {
+    if (_dbg_now[i] != _dbg_cfg[i]) {
+      DEBUG_PRINTF("2518 CS%d  %s %08lx, should be %08lx\n", _cs, names[i], (unsigned long)_dbg_now[i],
+                   (unsigned long)_dbg_cfg[i]);
+    }
+  }
+}
+
+// DEBUG: report overflows and impossible status reads, and the overall state every 10s
+void MCP2518FD_Lite::dbgReport() {
+  if (_dbg_fifo_ovf) {
+    _dbg_fifo_ovf = false;
+    DEBUG_PRINTF("2518 CS%d chip FIFO overflow %luus ago: STA %08lx UA %08lx\n", _cs,
+                 (unsigned long)((uint32_t)esp_timer_get_time() - _dbg_ovf.us), (unsigned long)_dbg_ovf.sta, (unsigned long)_dbg_ovf.ua);
+  }
+  if (_dbg_ring_ovf) {
+    _dbg_ring_ovf = false;
+    DEBUG_PRINTF("2518 CS%d host ring overflow\n", _cs);
+  }
+  if (_dbg_bad_seen != _dbg_bad_count) {
+    DEBUG_PRINTF("2518 CS%d %lu bad SPI reads, last %luus ago: STA %08lx UA %08lx\n", _cs,
+                 (unsigned long)(_dbg_bad_count - _dbg_bad_seen), (unsigned long)((uint32_t)esp_timer_get_time() - _dbg_bad.us),
+                 (unsigned long)_dbg_bad.sta, (unsigned long)_dbg_bad.ua);
+    _dbg_bad_seen = _dbg_bad_count;
+  }
+  if (millis() - _dbg_status_ms >= 10000) {
+    _dbg_status_ms = millis();
+    DEBUG_PRINTF("2518 CS%d rx %lu tx %lu faults %lu bad %lu TREC %08lx BDIAG1 %08lx STA1 %08lx INT %d\n", _cs,
+                 (unsigned long)_dbg_rx, (unsigned long)_dbg_tx, (unsigned long)_dbg_resets,
+                 (unsigned long)_dbg_bad_count, (unsigned long)readReg32(0x034), (unsigned long)readReg32(0x03C),
+                 (unsigned long)readReg32(REG_CiFIFOSTA(CONTROLLER_RX_FIFO_INDEX)),
+                 _int_pin >= 0 ? (int)gpio_ll_get_level(&GPIO, _int_pin) : -1);
+  }
 }
 
 // Check for SERRIF (system error) and CERRIF (CAN bus error) flags, and that
@@ -348,18 +414,30 @@ void MCP2518FD_Lite::checkErrors() {
   }
 
   // Look twice, in case it was only the read that was corrupted
+  uint32_t cicon = 0;
   for (int i = 0; i < 2; i++) {
     // Both the current and requested modes (OPMOD and REQOP) should be _run_mode
-    if (((readReg32(REG_CiCON) >> 21) & 0x3F) == _run_mode * 9u && configSum() == _config_sum) {
+    cicon = readReg32(REG_CiCON);
+    const bool sum_ok = configSum() == _config_sum;
+    if (((cicon >> 21) & 0x3F) == _run_mode * 9u && sum_ok) {
+      if (i) {
+        DEBUG_PRINTF("2518 CS%d config misread once, but is fine\n", _cs);
+      }
+      _dbg_ok_ms = millis();
       return;
     }
   }
   if (_paused || _stepping_disabled) {
     return;
   }
+  dbgDiagnose(cicon);
   disableStepping();
   if (configure(_speed, _clko_div, _run_mode == MODE_INTERNAL_LOOPBACK)) {
     DEBUG_PRINTF("MCP2518FD (CS %d) lost its configuration, reinitialised\n", _cs);
+    _dbg_reinit_failed = false;
+  } else {
+    _dbg_reinit_failed = true;
+    _last_poll_ms += 900;  // DEBUG: don't stall the core loop by retrying a dead chip every 100ms
   }
   enableStepping();
   _errors = true;
@@ -483,6 +561,8 @@ bool MCP2518FD_Lite::applySpeed(const MCP2518FD_Lite_Speed& speed) {
   writeBytes(REG_CiNBTCFG, reinterpret_cast<const uint8_t*>(regs), sizeof(regs));
   _speed = {speed.nominal_bitrate, speed.data_bitrate, f_osc};
   _config_sum = configSum();
+  memcpy(_dbg_cfg, _dbg_now, sizeof(_dbg_cfg));
+  writeReg32(DBG_MARKER_ADDRESS, DBG_MARKER);
   return true;
 }
 
@@ -512,8 +592,17 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         cmd16(_fifo_regs, INSTRUCTION_READ, REG_CiFIFOSTA(CONTROLLER_RX_FIFO_INDEX));  // FIFOSTA, FIFOUA
         return spiTransfer(S_RX_STA, _fifo_regs, _fifo_regs, 10);
 
-      case S_RX_STA:
+      case S_RX_STA: {
+        const DbgStatus dbg = {(uint32_t)esp_timer_get_time(), readLE32(_fifo_regs + 2), readLE32(_fifo_regs + 6)};
+        // The unimplemented and TX-only bits are always 0 for an RX FIFO, and objects are at multiples of 72
+        // (or 24, the default size, if the chip has been reset)
+        if ((dbg.sta & 0xFFFFE0F0) || dbg.ua >= CONTROLLER_RX_FIFO_SIZE * 72 || dbg.ua % 24) {
+          _dbg_bad = dbg;
+          _dbg_bad_count = _dbg_bad_count + 1;
+        }
         if (_fifo_regs[2] & FIFOSTA_RXOVIF) {
+          _dbg_ovf = dbg;
+          _dbg_fifo_ovf = true;
           // RX FIFO overflow detected
           _rx_overflow = true;
           // Clear the RX FIFO overflow flag in the controller
@@ -523,6 +612,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         }
         state = S_RX_CHECK;
         break;
+      }
 
       case S_RX_CHECK:
         if (!(_fifo_regs[2] & FIFOSTA_TFNRFNIF)) {
@@ -562,6 +652,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         }
         // Push the received record into the RX ring buffer
         if (!_rx.write(record)) {
+          _dbg_ring_ovf = true;
           _rx_overflow = true;
         }
         // Release the FIFO slot by writing to UINC
@@ -603,6 +694,7 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2518FD_Lite::step() {
         }
         RingRecord record;
         _tx.read(record);
+        _dbg_tx++;
         const bool ext = record.flags & RECORD_EXT;
         const uint32_t dlc = lengthCodeForLength(record.len);
         const uint8_t words = (kDlcToBytes[dlc] + 3) / 4;  // Whole words, including the padding
