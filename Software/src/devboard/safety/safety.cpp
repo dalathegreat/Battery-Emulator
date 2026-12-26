@@ -138,7 +138,9 @@ static void check_pack_voltage(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   // Battery voltage is under designed min voltage! 0 means not decoded yet: nothing to
   // discharge against, but nothing to report either
   if (pack.status.voltage_dV < pack.info.min_design_voltage_dV) {
-    if (pack.status.voltage_dV > 0) {
+    if (pack.status.voltage_is_output_side) {
+      clear_event(EVENT_BATTERY_UNDERVOLTAGE, number);  // The contactors are open. The cell voltages are still checked
+    } else if (pack.status.voltage_dV > 0) {
       set_event(EVENT_BATTERY_UNDERVOLTAGE, pack.status.voltage_dV, number);
     }
     pack.status.max_discharge_power_W = 0;

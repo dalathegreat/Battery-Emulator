@@ -152,6 +152,9 @@
   XX(EVENT_CONTACTOR_OPEN)                   \
   XX(EVENT_CONTACTOR_OPEN_BAT2)              \
   XX(EVENT_CONTACTOR_OPEN_BAT3)              \
+  XX(EVENT_CONTACTORS_NOT_CLOSED)            \
+  XX(EVENT_CONTACTORS_NOT_CLOSED_BAT2)       \
+  XX(EVENT_CONTACTORS_NOT_CLOSED_BAT3)       \
   XX(EVENT_CONTACTOR_WATCHDOG_ACTIVE)        \
   XX(EVENT_CONTACTOR_WATCHDOG_ACTIVE_BAT2)   \
   XX(EVENT_CONTACTOR_WATCHDOG_ACTIVE_BAT3)   \
@@ -329,6 +332,7 @@ const char* get_event_level_string(EVENTS_LEVEL_TYPE event_level);
 EVENTS_LEVEL_TYPE get_event_level(void);
 EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event);
 EMULATOR_STATUS get_emulator_status();
+pack_contactors_enum get_pack_contactors();  // Of the worst pack
 const char* get_emulator_status_string(EMULATOR_STATUS status);
 
 void init_events(void);

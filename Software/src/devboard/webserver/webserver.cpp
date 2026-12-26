@@ -2100,9 +2100,13 @@ static bool render_live(CheckedHtml& content) {
 
     content += "<h4>System status: ";
     switch (datalayer.system.status.system_status) {
-      case ACTIVE:
-        content += String("OK");
+      case ACTIVE: {
+        static const char* const texts[] = {
+            "OK", "OK", "CONTACTORS OPEN", "CONTACTORS CLOSING",
+            "CONTACTORS NOT CLOSED <button onclick='Events()'>Inspect reason</button>"};  // pack_contactors_enum
+        content += texts[get_pack_contactors()];
         break;
+      }
       case UPDATING:
         content += String("UPDATING");
         break;
@@ -2308,6 +2312,7 @@ button:hover{background-color:#3A4A52}
 h2{font-size:1.2em;margin:.3em 0 .5em}
 h4{margin:.6em 0;line-height:1.2}
 #live{cursor:pointer;transition:opacity .2s;-webkit-tap-highlight-color:transparent}
+#live div[style*='#F5CC00'] h4:not([style*=red]){color:#111!important}
 </style>
 <h2><a href='https://dalathegreat.github.io/Battery-Emulator-Wiki/' target='_blank' rel='noopener' style='color:inherit'>Battery Emulator</a></h2>
 <div id='bxUpd' style='text-align:center'></div><h4 id='note' hidden style='color:#F5CC00'></h4><div id='live'>)html";

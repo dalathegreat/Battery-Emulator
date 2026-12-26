@@ -479,6 +479,31 @@ void TeslaBattery::SocHold::update(bool pack_on_bus, uint8_t battery_index) {
   expired = seconds_held >= SocHoldLimit_s;
 }
 
+// Tells whether the contactors in the pack are really closed. Runs once per second. A normal closing takes 55 s, because
+// the BMS checks the isolation first with one contactor at a time
+void TeslaBattery::update_pack_contactors(bool close_requested) {
+  static const int CLOSING_LIMIT_S = 120;
+  static const int FAULT_LIMIT_S = 10;  // The BMS can still be in FAULT from before when the closing starts
+  // 0x212 BMS_contactorState 4 = CLOSED. 0x20A 4 = PULLED_IN, 6 = ECONOMIZED, both 0 = not received
+  const uint8_t positive = battery_packContPositiveState;
+  const uint8_t negative = battery_packContNegativeState;
+  const bool both_closed = (positive == 4 || positive == 6) && (negative == 4 || negative == 6);
+  const bool closed = BMS_contactorState == 4 && (both_closed || (positive == 0 && negative == 0));
+  contactorsWaitSeconds = closed || !close_requested ? 0 : std::min(contactorsWaitSeconds + 1, CLOSING_LIMIT_S);
+  const bool failed =
+      contactorsWaitSeconds >= CLOSING_LIMIT_S || (contactorsWaitSeconds >= FAULT_LIMIT_S && BMS_state == 6);
+
+  pack_contactors_enum& state = datalayer_battery->status.pack_contactors;
+  if (!failed) {
+    clear_event(EVENT_CONTACTORS_NOT_CLOSED, battery_index);
+    state = closed ? PACK_CONTACTORS_CLOSED : close_requested ? PACK_CONTACTORS_CLOSING : PACK_CONTACTORS_OPEN;
+  } else if (state != PACK_CONTACTORS_NOT_CLOSED) {  // Once, so that the event keeps the time when it happened
+    // BMS_a151 comes just before the FAULT, when the isolation check has failed
+    set_event(EVENT_CONTACTORS_NOT_CLOSED, BMS_a151_SW_external_isolation ? 151 : BMS_state, battery_index);
+    state = PACK_CONTACTORS_NOT_CLOSED;
+  }
+}
+
 void TeslaBattery::
     update_values() {  //This function maps all the values fetched via CAN to the correct parameters used for modbus
   //After values are mapped, we perform some safety checks, and do some serial printouts
@@ -586,6 +611,12 @@ void TeslaBattery::
   } else if (BMS_contactorState != 5) {
     clear_event(EVENT_CONTACTOR_WELDED, battery_index);
   }
+
+  // 0x132 is measured after the contactors: about 10 V while they are OPEN (1), OPENING (2), CLOSING (3) or BLOCKED (6).
+  // 0x20A tells it first: one of them OPEN (1)
+  datalayer_battery->status.voltage_is_output_side =
+      battery_contactor == 1 || battery_contactor == 2 || battery_contactor == 3 || battery_contactor == 6 ||
+      battery_packContPositiveState == 1 || battery_packContNegativeState == 1;
 
   // Pack-internal contactors: DC bus is live only when the BMS confirms CLOSED (4).
   // Guarded so the GPIO contactor state machine stays authoritative when enabled.
@@ -1205,8 +1236,13 @@ void TeslaBattery::
   datalayer_tesla->CP_alertMatrixActive[95] = CP_a096_pilotWake;
 
   //Safety checks for CAN message sending
-  if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
-      (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
+  const bool close_requested = datalayer.system.status.inverter_allows_contactor_closing &&
+                               datalayer.system.status.system_status != FAULT &&
+                               !datalayer.system.info.equipment_stop_active;
+  if (!contactor_control_enabled) {
+    update_pack_contactors(close_requested);
+  }
+  if (close_requested) {
     // Carry on: 0x221 DRIVE state & reset power down timer
     vehicleState = CAR_DRIVE;
     powerDownSeconds = 9;

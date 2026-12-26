@@ -458,6 +458,105 @@ TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
   EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
 }
 
+// 0x212 with the contactor state (1 open, 3 closing, 4 closed) and the BMS state (1 drive, 4 isolation check, 6 fault), and
+// 0x20A with the two contactors (1 open, 2 precharge, 4 pulled in, 6 economized)
+TEST_F(TeslaBatteryTest, MainPageIsGreenOnlyWithClosedContactors) {
+  emulator_pause_request_ON = false;  // Of other tests, as the events
+  reset_all_events();
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  auto feed = [this](int seconds, uint8_t contactors, uint8_t bms, uint8_t positive, uint8_t negative) {
+    for (int i = 0; i < seconds; i++) {
+      CAN_frame status = BmsStatus(contactors);
+      status.data.u8[4] = bms;
+      pack_->handle_incoming_can_frame(status);
+      CAN_frame both = Frame(0x20A);
+      both.data.u8[0] = (uint8_t)(positive << 3 | negative);
+      pack_->handle_incoming_can_frame(both);
+      pack_->handle_incoming_can_frame(SocFields(300, 303, 306, 303));  // Else there is an event for the missing SOC
+      pack_->update_values();
+    }
+  };
+  const EMULATOR_STATUS green = EMULATOR_STATUS::STATUS_OK, yellow = EMULATOR_STATUS::STATUS_WARNING,
+                        red = EMULATOR_STATUS::STATUS_ERROR;
+  const struct {
+    int seconds;
+    uint8_t contactors, bms, positive, negative;
+    pack_contactors_enum state;
+    EMULATOR_STATUS colour;
+    int events;
+  } steps[] = {
+      // A normal closing: one contactor at a time for the isolation check, then precharge
+      {21, 1, 4, 1, 6, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {10, 1, 4, 1, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {21, 1, 4, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {2, 3, 0, 2, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 4, 1, 6, 6, PACK_CONTACTORS_CLOSED, green, 0},
+      {1, 4, 1, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},  // One closed contactor is not enough
+      {1, 4, 1, 1, 4, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 4, 1, 0, 0, PACK_CONTACTORS_CLOSED, green, 0},  // Without 0x20A the BMS decides alone
+      // Stuck in the isolation check, then the BMS gives up, and later it closes after all
+      {119, 1, 4, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 1, 4, 6, 1, PACK_CONTACTORS_NOT_CLOSED, red, 1},
+      {300, 1, 6, 1, 1, PACK_CONTACTORS_NOT_CLOSED, red, 1},
+      {1, 4, 1, 6, 6, PACK_CONTACTORS_CLOSED, green, 1},
+      // The BMS may still be in FAULT from before when the closing starts
+      {9, 1, 6, 1, 1, PACK_CONTACTORS_CLOSING, yellow, 1},
+      {1, 1, 6, 1, 1, PACK_CONTACTORS_NOT_CLOSED, red, 2},
+  };
+  for (const auto& step : steps) {
+    feed(step.seconds, step.contactors, step.bms, step.positive, step.negative);
+    const int row = &step - steps;
+    EXPECT_EQ(datalayer.battery.status.pack_contactors, step.state) << row;
+    EXPECT_EQ(get_emulator_status(), step.colour) << row;
+    EXPECT_EQ(get_event_pointer(EVENT_CONTACTORS_NOT_CLOSED)->occurences, step.events) << row;
+    EXPECT_EQ(EventState(EVENT_CONTACTORS_NOT_CLOSED) == EVENT_STATE_ACTIVE, step.colour == red) << row;
+  }
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE)
+      << "Only shown. In FAULT the emulator would open the contactors";
+
+  // BMS_a151 comes just before the FAULT, when the isolation check has failed
+  auto event_has = [](const char* text) {
+    return std::string(get_event_message_string(EVENT_CONTACTORS_NOT_CLOSED).c_str()).find(text) != std::string::npos;
+  };
+  EXPECT_FALSE(event_has("BMS_a151"));
+  CAN_frame alerts = Frame(0x320);
+  alerts.data.u8[0] = 2;
+  alerts.data.u8[4] = 0x04;
+  pack_->handle_incoming_can_frame(alerts);
+  feed(1, 4, 1, 6, 6);
+  feed(10, 1, 6, 1, 1);
+  EXPECT_TRUE(event_has("its isolation check failed (BMS_a151)"));
+  set_event(EVENT_CONTACTORS_NOT_CLOSED, 6, 2);
+  EXPECT_EQ(std::string(get_event_message_string(EVENT_CONTACTORS_NOT_CLOSED_BAT2).c_str()).find("a151"),
+            std::string::npos);  // The second pack has its own reason
+  clear_event(EVENT_CONTACTORS_NOT_CLOSED, 2);
+
+  // Opened on purpose, or the inverter does not allow closing: no time limit
+  datalayer.system.info.equipment_stop_active = true;
+  feed(300, 1, 0, 1, 1);
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_OPEN);
+  EXPECT_EQ(get_emulator_status(), yellow);
+  EXPECT_NE(EventState(EVENT_CONTACTORS_NOT_CLOSED), EVENT_STATE_ACTIVE);
+  datalayer.system.info.equipment_stop_active = false;
+  feed(119, 1, 4, 1, 6);
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_CLOSING) << "A new closing gets its full time";
+
+  // The worst pack decides
+  feed(1, 4, 1, 6, 6);
+  EXPECT_EQ(get_emulator_status(), green);
+  datalayer.battery2.status.pack_contactors = PACK_CONTACTORS_NOT_CLOSED;
+  EXPECT_EQ(get_emulator_status(), red);
+  datalayer.battery2.status.pack_contactors = PACK_CONTACTORS_NOT_MONITORED;
+}
+
+// Contactors switched by the emulator itself: only the events decide, as before
+TEST_F(TeslaBatteryTest, PackContactorsAreNotMonitoredWithContactorControl) {
+  contactor_control_enabled = true;
+  pack_->handle_incoming_can_frame(BmsStatus(1));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_NOT_MONITORED);
+}
+
 // Still-alive, an opened HVIL, the pyro window, and the 12 V rail. 0x001 is
 // not a frame this driver counts, so the timer stays at zero until a pack
 // frame arrives. HVIL status 3 means a high-voltage cable was opened while

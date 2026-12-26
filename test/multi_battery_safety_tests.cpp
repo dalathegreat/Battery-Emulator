@@ -251,6 +251,21 @@ TEST_F(MultiBatterySafetyTest, Pack3UnderItsDesignVoltageStopsDischarging) {
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
 }
 
+// Tesla: with open contactors the voltage is about 10 V. No warning, but still no discharge
+TEST_F(MultiBatterySafetyTest, VoltageBehindOpenContactorsIsNotAnUndervoltage) {
+  auto& pack = datalayer.battery;
+  pack.status.voltage_dV = 106;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_BATTERY_UNDERVOLTAGE), EVENT_STATE_ACTIVE);
+  pack.status.voltage_is_output_side = true;  // A warning from before the opening goes away
+  run_cycle();
+  EXPECT_EQ(state(EVENT_BATTERY_UNDERVOLTAGE), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(pack.status.max_discharge_power_W, 0u);
+  pack.status.cell_min_voltage_mV = pack.info.min_cell_voltage_mV - 1;
+  run_cycle();
+  EXPECT_EQ(state(EVENT_CELL_UNDER_VOLTAGE), EVENT_STATE_ACTIVE);  // A really low battery still shows
+}
+
 // While the cell deviation event was shared, battery 2 and 3 being fine cleared the warning
 // battery 1 had raised, in the same pass
 TEST_F(MultiBatterySafetyTest, HealthyPackDoesNotClearAnotherPacksCellDeviation) {

@@ -179,6 +179,10 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * insulation_resistance_kOhm sample. Not available for all battery types.
    */
   bool insulation_resistance_available = false;
+  /** The pack's own contactors are open and voltage_dV is measured behind them: a low value says nothing about the pack */
+  bool voltage_is_output_side = false;
+  /** The pack's own contactors, when the integration knows them. They decide the colour of the main page too */
+  pack_contactors_enum pack_contactors = PACK_CONTACTORS_NOT_MONITORED;
 
   /** False while the integration has not yet decoded a real state of health, so the
    * webserver, MQTT and ESP-NOW can report it as unknown instead of showing the soh_pptt default

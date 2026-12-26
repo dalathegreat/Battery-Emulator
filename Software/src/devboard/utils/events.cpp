@@ -1,6 +1,7 @@
 #include "events.h"
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
+#include <algorithm>
 #include <atomic>
 #include "../../battery/Battery.h"
 #include "../../datalayer/datalayer.h"
@@ -187,6 +188,8 @@ void init_events(void) {
   events.entries[EVENT_CAN_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CONTACTOR_WELDED, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_CONTACTOR_OPEN, EVENT_LEVEL_WARNING);
+  // Not an error: an error makes the emulator open the contactors, and the pack may still close them by itself
+  set_battery_event_level(EVENT_CONTACTORS_NOT_CLOSED, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_WATER_INGRESS, EVENT_LEVEL_ERROR);
   set_battery_event_level(EVENT_CHARGE_LIMIT_EXCEEDED, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_DISCHARGE_LIMIT_EXCEEDED, EVENT_LEVEL_INFO);
@@ -496,6 +499,11 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Contactors sticking/welded. Inspect battery with caution!";
     case EVENT_CONTACTOR_OPEN:
       return "Battery decided to open contactors. Inspect battery!";
+    case EVENT_CONTACTORS_NOT_CLOSED:
+      return String("The battery did not close its contactors") +
+             (data == 151 ? ": its isolation check failed (BMS_a151)" : "") +
+             ". Open them, switch forced charging in the inverter off, press Clear isolation fault and close them "
+             "again. If that does not help, use BMS Reset before closing";
     case EVENT_CHARGE_LIMIT_EXCEEDED:
       return "Inverter is charging faster than battery is allowing.";
     case EVENT_DISCHARGE_LIMIT_EXCEEDED:
@@ -794,7 +802,17 @@ EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event) {
   return effective_level(event);
 }
 
+pack_contactors_enum get_pack_contactors() {
+  return std::max({datalayer.battery.status.pack_contactors, datalayer.battery2.status.pack_contactors,
+                   datalayer.battery3.status.pack_contactors});
+}
+
 EMULATOR_STATUS get_emulator_status() {
+  // The events alone would say OK while the contactors in the pack are open
+  const pack_contactors_enum contactors = get_pack_contactors();
+  if (contactors > PACK_CONTACTORS_CLOSED && events.level <= EVENT_LEVEL_WARNING) {
+    return contactors == PACK_CONTACTORS_NOT_CLOSED ? EMULATOR_STATUS::STATUS_ERROR : EMULATOR_STATUS::STATUS_WARNING;
+  }
   switch (events.level) {
     case EVENT_LEVEL_DEBUG:
     case EVENT_LEVEL_INFO:

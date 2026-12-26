@@ -206,7 +206,9 @@ class TeslaBattery : public CanBattery {
   static const uint8_t CAR_DRIVE = 1;
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
-  uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
+  uint8_t powerDownSeconds = 9;   // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
+  int contactorsWaitSeconds = 0;  // How long the contactors have not been closed while they should be
+  void update_pack_contactors(bool close_requested);
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
   //0x334 UI
