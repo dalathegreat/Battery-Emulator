@@ -31,6 +31,21 @@ class CmfaEvBattery : public UdsCanBattery {
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "cmfa_dacia_spring_renault_kze_dtc.json"; }
 
+  // DTCs are read from / cleared on both the LBC and LBC2 (the second
+  // controller, which measures the isolation). The LBC's codes go to the
+  // datalayer `dtc`, LBC2's to `dtc_lbc2`.
+  void read_DTC() override;
+  void reset_DTC() override;
+  String get_uds_dtc_html() override;
+
+  static constexpr uint8_t FAULT_SEVERITY_UNKNOWN = 0xFF;
+  // Fault severity (0-3) from 0x127 byte 3 and 0x3D7 byte 2, or
+  // FAULT_SEVERITY_UNKNOWN. Bit positions are those of the Zoe Gen1 LBC
+  // firmware (its 0x155 and 0x425), which only balances at severity 0.
+  static uint8_t decode_fault_severity(uint8_t b3_127, uint8_t b2_3D7);
+  // Isolation resistance in kOhm from 0x431 bytes 0-1, or -1 if unavailable.
+  static int32_t decode_isolation_kOhm(uint16_t raw_431);
+
   // NVROL reset: 10 03 / 31 01 B0 09 / 10 03 / 2E 92 81 01, then let the BMS
   // sleep for 30 s (the same sequence as the Zoe Gen2).
   bool supports_reset_NVROL() override { return true; }
@@ -187,6 +202,7 @@ class CmfaEvBattery : public UdsCanBattery {
   static const int PID_POLL_BALANCE_TIME_WAKE = 0x9263;
   static const int PID_POLL_BMS_STATE = 0x9259;
   static const int PID_POLL_BALANCE_SWITCHES = 0x912B;
+  static const int PID_POLL_SAFETY_MODE_ROOT_CAUSE = 0x9216;
 
   // UDS sequence states (see reset_NVROL()).
   enum CmfaSequenceState : uint16_t {
@@ -195,7 +211,29 @@ class CmfaEvBattery : public UdsCanBattery {
     CMFA_STATE_NVROL_ROUTINE,
     CMFA_STATE_NVROL_SESSION_2,
     CMFA_STATE_NVROL_WRITE_TEMPORISATION,
+    // DTC read/clear on both controllers. Each step goes to the controller
+    // named in the state. The UDS target always goes back to the LBC when the
+    // sequence ends, so PID scanning never runs against LBC2.
+    CMFA_STATE_DTC_READ_START,
+    CMFA_STATE_DTC_READ_LBC,
+    CMFA_STATE_DTC_READ_LBC2,
+    CMFA_STATE_DTC_CLEAR_START,
+    CMFA_STATE_DTC_CLEAR_LBC_SESSION,
+    CMFA_STATE_DTC_CLEAR_LBC,
+    CMFA_STATE_DTC_CLEAR_LBC2_SESSION,
+    CMFA_STATE_DTC_CLEAR_LBC2,
   };
+  static constexpr uint32_t LBC_UDS_REQUEST_ID = 0x79B;
+  static constexpr uint32_t LBC_UDS_RESPONSE_ID = 0x7BB;
+  static constexpr uint32_t LBC2_UDS_REQUEST_ID = 0x796;
+  static constexpr uint32_t LBC2_UDS_RESPONSE_ID = 0x7B6;
+  void set_uds_target(bool lbc2);
+  // The step after `state`, or 0 at the end. `answered` false (the controller
+  // stayed silent) skips the rest of that controller's steps.
+  static uint16_t next_dtc_step(uint16_t state, bool answered);
+  void send_dtc_step(uint16_t state);
+  void advance_dtc_sequence(uint16_t state, bool answered);
+  DATALAYER_BATTERY_DTC_TYPE dtc_lbc2 = {};
   String last_sequence_status = "None";
 
   // BMS sleep sequence (reset_BMS() and the end of the NVROL reset)
@@ -228,14 +266,17 @@ class CmfaEvBattery : public UdsCanBattery {
   // 0x3D4 vehicle clock (bytes 3-5, minutes). Without it the BMS clock is
   // frozen. It continues from the time the BMS last saved (DID 0x9261).
   bool vehicle_time_valid = false;
-  uint32_t vehicle_time_base_min = 0;
-  unsigned long vehicle_time_base_ms = 0;
+  uint32_t vehicle_time_last_minute_ms = 0;  // 32 bits, wraps with millis()
   uint32_t vehicle_time_sent = 0;
   void update_vehicle_time();
 
   // Values broadcast by the battery
   uint8_t mode_3D7 = 0;
   uint8_t flags_43C = 0;
+  uint8_t severity_127 = 0;             // 0x127 byte 3, 0 until received
+  uint8_t severity_3D7 = 0;             // 0x3D7 byte 2, 0 until received
+  uint16_t isolation_431 = 0xFFFC;      // 0x431 bytes 0-1, 0xFFFC = unavailable
+  int16_t safety_mode_root_cause = -1;  // -1 until the DID has been read
   uint16_t charge_request_127_w = 0;
 
   // Frames sent in place of the car. Values match a real Spring log

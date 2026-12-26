@@ -91,9 +91,34 @@ static String hex8(uint8_t v) {
   return String(buf);
 }
 
+uint8_t CmfaEvBattery::decode_fault_severity(uint8_t b3_127, uint8_t b2_3D7) {
+  // Two-bit flags: 0 = not used, 1 = no fault, 2 = fault, 3 = unavailable.
+  const uint8_t severity1 = (b3_127 >> 2) & 0x03;
+  const uint8_t severity2 = (b3_127 >> 4) & 0x03;
+  const uint8_t severity3 = (b2_3D7 >> 2) & 0x03;
+  if (severity3 == 2) {
+    return 3;
+  }
+  if (severity2 == 2) {
+    return 2;
+  }
+  if (severity1 == 2) {
+    return 1;
+  }
+  // 0x127 reads 0xFC in the first frames after waking
+  return (severity1 == 1 && severity2 == 1) ? 0 : FAULT_SEVERITY_UNKNOWN;
+}
+
+int32_t CmfaEvBattery::decode_isolation_kOhm(uint16_t raw_431) {
+  // The low two bits are a flag. The 200 Ohm/bit scaling is that of LBC2's
+  // isolation DID (0x9015), assumed to be the same here.
+  const uint16_t value = raw_431 >> 2;
+  return (value == 0x3FFF) ? -1 : value / 5;
+}
+
 String CmfaEvBattery::get_uds_info_html() {
   String content;
-  content.reserve(2048);
+  content.reserve(3584);
 
   const unsigned long now = millis();
   String sleep_str;
@@ -116,7 +141,15 @@ String CmfaEvBattery::get_uds_info_html() {
       break;
   }
 
+  const uint8_t severity = decode_fault_severity(severity_127, severity_3D7);
+  const int32_t isolation_kOhm = decode_isolation_kOhm(isolation_431);
+  char isolation_raw[8];
+  snprintf(isolation_raw, sizeof(isolation_raw), "0x%04X", isolation_431);
+
   // clang-format off
+  content << "<h4>Fault severity: " << (severity == FAULT_SEVERITY_UNKNOWN ? String("UNKNOWN") : String(severity)) << " (0x127 byte 3: " << hex8(severity_127) << ", 0x3D7 byte 2: " << hex8(severity_3D7) << ")</h4>"
+             "<h4>Safety mode root cause (0x9216): " << (safety_mode_root_cause < 0 ? String("UNKNOWN") : hex8(safety_mode_root_cause)) << "</h4>"
+             "<h4>Isolation resistance: " << (isolation_kOhm < 0 ? String("UNKNOWN") : String(isolation_kOhm) + "k&Omega;") << " (0x431: " << isolation_raw << ")</h4>";
   content << "<h4>SOC U: " << (soc_u / 100.0f) << "%</h4>"
              "<h4>SOC Z: " << (soc_z / 100.0f) << "%</h4>"
              "<h4>SOH Average: " << soh_average << "pptt</h4>"
@@ -174,6 +207,7 @@ void CmfaEvBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x127:           //10ms , Same structure as old Zoe 0x155 message!
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       current_raw = ((rx_frame.data.u8[1] & 0x0F) << 8) | rx_frame.data.u8[2];
+      severity_127 = rx_frame.data.u8[3];
       SOC_raw = ((rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5]);
       pack_voltage = (((rx_frame.data.u8[6] & 0x03) << 8) | rx_frame.data.u8[7]);
       break;
@@ -189,6 +223,7 @@ void CmfaEvBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x3D7:  //100ms
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       mode_3D7 = rx_frame.data.u8[0];
+      severity_3D7 = rx_frame.data.u8[2];
       break;
     case 0x3D8:  //100ms
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
@@ -202,8 +237,7 @@ void CmfaEvBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       break;
     case 0x431:  //100ms
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
-      //byte0 9C always
-      //byte1 40 always
+      isolation_431 = (rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1];
       break;
     case 0x5A9:
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
@@ -343,6 +377,9 @@ uint16_t CmfaEvBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* 
     case PID_POLL_BMS_STATE:
       bms_state = (uint8_t)value;
       break;
+    case PID_POLL_SAFETY_MODE_ROOT_CAUSE:
+      safety_mode_root_cause = data[0];
+      break;
     case PID_POLL_TEMPORISATION:
       temporisation = value;
       break;
@@ -445,11 +482,15 @@ void CmfaEvBattery::update_vehicle_time() {
     if (initial_absolute_time_saved == UINT32_MAX || initial_pack_time_life == UINT32_MAX) {
       return;  // Not read yet
     }
-    vehicle_time_base_min = initial_absolute_time_saved ? initial_absolute_time_saved : initial_pack_time_life;
-    vehicle_time_base_ms = millis();
+    vehicle_time_sent = initial_absolute_time_saved ? initial_absolute_time_saved : initial_pack_time_life;
+    vehicle_time_last_minute_ms = millis();
     vehicle_time_valid = true;
   }
-  vehicle_time_sent = vehicle_time_base_min + (millis() - vehicle_time_base_ms) / 60000UL;
+  // Count minute by minute, so that the time doesn't jump back when millis() wraps
+  while (millis() - vehicle_time_last_minute_ms >= 60000UL) {
+    vehicle_time_last_minute_ms += 60000UL;
+    vehicle_time_sent++;
+  }
   CMFA_3D4.data.u8[3] = (vehicle_time_sent >> 16) & 0xFF;
   CMFA_3D4.data.u8[4] = (vehicle_time_sent >> 8) & 0xFF;
   CMFA_3D4.data.u8[5] = vehicle_time_sent & 0xFF;
@@ -528,6 +569,103 @@ void CmfaEvBattery::reset_NVROL() {
   }
 }
 
+// --- DTC read/clear on both controllers (as on the Zoe Gen2) ---
+
+// Response timeouts in 100ms ticks (match the UdsCanBattery defaults)
+static constexpr uint16_t DTC_TIMEOUT_SESSION = 10;
+static constexpr uint16_t DTC_TIMEOUT_READ = 20;
+static constexpr uint16_t DTC_TIMEOUT_CLEAR = 25;
+
+void CmfaEvBattery::read_DTC() {
+  start_sequence(CMFA_STATE_DTC_READ_START);
+}
+
+void CmfaEvBattery::reset_DTC() {
+  start_sequence(CMFA_STATE_DTC_CLEAR_START);
+}
+
+void CmfaEvBattery::set_uds_target(bool lbc2) {
+  uds_address = lbc2 ? LBC2_UDS_REQUEST_ID : LBC_UDS_REQUEST_ID;
+  uds_response_address = lbc2 ? LBC2_UDS_RESPONSE_ID : LBC_UDS_RESPONSE_ID;
+  uds_current_response_address = 0;
+}
+
+uint16_t CmfaEvBattery::next_dtc_step(uint16_t state, bool answered) {
+  switch (state) {
+    case CMFA_STATE_DTC_READ_START:
+      return CMFA_STATE_DTC_READ_LBC;
+    case CMFA_STATE_DTC_READ_LBC:
+      return CMFA_STATE_DTC_READ_LBC2;
+    case CMFA_STATE_DTC_CLEAR_START:
+      return CMFA_STATE_DTC_CLEAR_LBC_SESSION;
+    case CMFA_STATE_DTC_CLEAR_LBC_SESSION:
+      return answered ? CMFA_STATE_DTC_CLEAR_LBC : CMFA_STATE_DTC_CLEAR_LBC2_SESSION;
+    case CMFA_STATE_DTC_CLEAR_LBC:
+      return CMFA_STATE_DTC_CLEAR_LBC2_SESSION;
+    case CMFA_STATE_DTC_CLEAR_LBC2_SESSION:
+      return answered ? CMFA_STATE_DTC_CLEAR_LBC2 : 0;
+    default:
+      return 0;
+  }
+}
+
+void CmfaEvBattery::send_dtc_step(uint16_t state) {
+  static const uint8_t read_active_or_confirmed[] = {0x02, 0x09};
+  static const uint8_t extended_session[] = {0x03};
+  static const uint8_t all_dtcs[] = {0xFF, 0xFF, 0xFF};
+
+  bool sent = false;
+  switch (state) {
+    case CMFA_STATE_DTC_READ_LBC:
+    case CMFA_STATE_DTC_READ_LBC2:
+      set_uds_target(state == CMFA_STATE_DTC_READ_LBC2);
+      sent = send_sequence_message(state, SID::ReadDTCInformation, read_active_or_confirmed,
+                                   sizeof(read_active_or_confirmed), DTC_TIMEOUT_READ);
+      break;
+    case CMFA_STATE_DTC_CLEAR_LBC_SESSION:
+    case CMFA_STATE_DTC_CLEAR_LBC2_SESSION:
+      set_uds_target(state == CMFA_STATE_DTC_CLEAR_LBC2_SESSION);
+      sent = send_sequence_message(state, SID::DiagnosticSessionControl, extended_session, sizeof(extended_session),
+                                   DTC_TIMEOUT_SESSION);
+      break;
+    case CMFA_STATE_DTC_CLEAR_LBC:
+    case CMFA_STATE_DTC_CLEAR_LBC2:
+      // Same controller as the session step before it
+      sent =
+          send_sequence_message(state, SID::ClearDiagnosticInformation, all_dtcs, sizeof(all_dtcs), DTC_TIMEOUT_CLEAR);
+      break;
+    default:
+      break;
+  }
+  if (!sent) {
+    // Sequence over (or the send was refused), the PID scan talks to the LBC
+    set_uds_target(false);
+  }
+}
+
+void CmfaEvBattery::advance_dtc_sequence(uint16_t state, bool answered) {
+  const uint16_t next = next_dtc_step(state, answered);
+  send_dtc_step(next);
+  if (next == 0 && state >= CMFA_STATE_DTC_CLEAR_START) {
+    // Read back after a clear, so the page shows what's left
+    start_sequence(CMFA_STATE_DTC_READ_START);
+  }
+}
+
+String CmfaEvBattery::get_uds_dtc_html() {
+  if (dtc == nullptr) {
+    return String();
+  }
+  // The JSON loader goes with the first section that draws a table
+  const bool lbc_has_table = BatteryHtmlRenderer::dtc_section_has_table(*dtc);
+  String content = BatteryHtmlRenderer::render_dtc_section_html(
+      *dtc, get_dtc_json_filename(), get_dtc_standard_code_string(), "LBC Diagnostic Trouble Codes", true);
+  content +=
+      BatteryHtmlRenderer::render_dtc_section_html(dtc_lbc2, get_dtc_json_filename(), get_dtc_standard_code_string(),
+                                                   "LBC2 Diagnostic Trouble Codes", !lbc_has_table);
+  return content;
+}
+
 void CmfaEvBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8_t* data, uint16_t len) {
   static const uint8_t extended_session[] = {0x03};
   static const uint8_t routine_B009[] = {0x01, 0xB0, 0x09};
@@ -535,6 +673,25 @@ void CmfaEvBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint
   static const uint8_t write_9281[] = {0x92, 0x81, 0x01};
 
   const bool negative = (sid == kNegativeResponseSid);
+
+  if (state >= CMFA_STATE_DTC_READ_START) {
+    if (state == CMFA_STATE_DTC_READ_LBC || state == CMFA_STATE_DTC_READ_LBC2) {
+      DATALAYER_BATTERY_DTC_TYPE* target = (state == CMFA_STATE_DTC_READ_LBC) ? dtc : &dtc_lbc2;
+      if (negative) {
+        target->dtc_read_failed = true;
+        target->dtc_last_read_millis = millis();
+      } else {
+        handle_dtc_response(data, len, target);
+      }
+    } else if (negative) {
+      logging.printf("CMFA: DTC clear step %u rejected (NRC 0x%02X)\n", state, len >= 3 ? data[2] : 0);
+    }
+    // Any reply shows the controller is there, so its clear is still attempted
+    // even if it refused the session.
+    advance_dtc_sequence(state, true);
+    return;
+  }
+
   if (state != CMFA_STATE_NVROL_START && state != CMFA_STATE_NVROL_WRITE_TEMPORISATION && negative) {
     last_sequence_status = "NVROL: rejected at step " + String(state) + " (NRC " + hex8(len >= 3 ? data[2] : 0) + ")";
     logging.printf("CMFA: %s\n", last_sequence_status.c_str());
@@ -574,6 +731,16 @@ void CmfaEvBattery::on_uds_sequence_step(uint16_t state, uint8_t sid, const uint
 }
 
 void CmfaEvBattery::on_uds_sequence_timeout(uint16_t state) {
+  if (state >= CMFA_STATE_DTC_READ_START) {
+    if (state == CMFA_STATE_DTC_READ_LBC || state == CMFA_STATE_DTC_READ_LBC2) {
+      DATALAYER_BATTERY_DTC_TYPE* target = (state == CMFA_STATE_DTC_READ_LBC) ? dtc : &dtc_lbc2;
+      target->dtc_read_failed = true;
+      target->dtc_last_read_millis = millis();
+    }
+    // A silent controller doesn't stop the other one from being handled
+    advance_dtc_sequence(state, false);
+    return;
+  }
   if (state >= CMFA_STATE_NVROL_SESSION_1 && state <= CMFA_STATE_NVROL_WRITE_TEMPORISATION) {
     last_sequence_status = "NVROL: timed out at step " + String(state);
     logging.printf("CMFA: %s\n", last_sequence_status.c_str());
@@ -640,7 +807,7 @@ void CmfaEvBattery::transmit_can(unsigned long currentMillis) {
 
 void CmfaEvBattery::setup(void) {  // Performs one time setup at startup
   // UDS: send requests to 0x79B, accept replies from the BMS on 0x7BB.
-  setup_uds(0x79B, 0x7BB);
+  setup_uds(LBC_UDS_REQUEST_ID, LBC_UDS_RESPONSE_ID);
 
   static const uint16_t pid_scan_list[] = {
       // Read the pack times first, 0x3D4 (vehicle clock) is sent once these are known
@@ -677,6 +844,7 @@ void CmfaEvBattery::setup(void) {  // Performs one time setup at startup
       PID_POLL_BALANCE_CAPACITY_WAKE,
       PID_POLL_BALANCE_TIME_WAKE,
       PID_POLL_BMS_STATE,
+      PID_POLL_SAFETY_MODE_ROOT_CAUSE,
       PID_POLL_TEMPORISATION,
       PID_POLL_SOH_AVAILABLE_POWER_CALCULATION,
       PID_POLL_SOH_GENERATED_POWER_CALCULATION,
