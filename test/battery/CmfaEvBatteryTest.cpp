@@ -69,6 +69,9 @@ class CmfaEvBatteryTest : public ::testing::Test {
         if (did == 0x91C1 || did == 0x9261) {  // Pack times, minutes
           return {0x62, req[2], req[3], 0x1B, 0xB6, 0xFF};
         }
+        if (did == 0x9001) {  // Average SOC, from UDS_dump_1.txt
+          return {0x62, req[2], req[3], 0x84};
+        }
         if (did == 0x91B9) {  // Min/max cell SOC, from UDS_dump_1.txt
           return {0x62, req[2], req[3], 0x19, 0xB7};
         }
@@ -184,11 +187,12 @@ TEST_F(CmfaEvBatteryTest, ReadsSafetyModeRootCause) {
   EXPECT_TRUE(info_contains("Safety mode root cause (0x9216): 0x0B"));
 }
 
-TEST_F(CmfaEvBatteryTest, InfoPageShowsCellSoc) {
+TEST_F(CmfaEvBatteryTest, InfoPageShowsSoc) {
   EXPECT_TRUE(info_contains("Cell SOC min: UNKNOWN"));
   EXPECT_TRUE(info_contains("Cell SOC max: UNKNOWN"));
   EXPECT_TRUE(info_contains("Cell SOC delta: UNKNOWN"));
   run(30000);
+  EXPECT_TRUE(info_contains("SOC Z: 63"));
   EXPECT_TRUE(info_contains("Cell SOC min: 62.83"));
   EXPECT_TRUE(info_contains("Cell SOC max: 67.15"));
   EXPECT_TRUE(info_contains("Cell SOC delta: 4.32"));

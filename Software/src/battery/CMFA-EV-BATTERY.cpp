@@ -275,8 +275,8 @@ uint16_t CmfaEvBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* 
   // the big-endian PID value (up to 4 bytes), `data` points at the raw value
   // bytes (without the SID/DID header). Return 0 to continue the scan list.
   switch (pid) {
-    case PID_POLL_SOCZ:  // 1 byte, 0.5%
-      soc_z = data[0] * 50;
+    case PID_POLL_SOCZ:  // 1 byte, 0.5%, offset 6
+      soc_z = data[0] > 6 ? (data[0] - 6) * 50 : 0;
       break;
     case PID_POLL_USOC:
       soc_u = (uint16_t)value;
