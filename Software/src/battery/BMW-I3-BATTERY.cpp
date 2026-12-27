@@ -1408,7 +1408,19 @@ void BmwI3Battery::monitor_contactor_engagement(unsigned long currentMillis) {
   }
 }
 
+// Vehicle clock sent in 0x328. Follows real time also while CAN is stopped, since the SME keeps its own time during
+// balancing sleep and sets DTC 21F28A if it cannot match the two after wake-up.
+void BmwI3Battery::update_vehicle_clock(unsigned long currentMillis) {
+  uint32_t elapsed_s = (currentMillis - previousMillisClock) / 1000;
+  previousMillisClock += elapsed_s * 1000;  // keep the remainder, so the clock does not drift
+  BMW_328_seconds += elapsed_s;
+  BMS_328_seconds_to_day += elapsed_s;
+  BMW_328_days += BMS_328_seconds_to_day / 86400;
+  BMS_328_seconds_to_day %= 86400;
+}
+
 void BmwI3Battery::transmit_can(unsigned long currentMillis) {
+  update_vehicle_clock(currentMillis);
 
   // Handle balancing mode request - simulates real car shutdown sequence from discharge log
   // (timed from balancing start = 0x3E9 byte2 -> 0x41, the charge-finished signal):
@@ -1791,7 +1803,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
       previousMillis1000 = currentMillis;
       //BMW_328 byte0-3 = Second Counter (T_SEC_COU_REL) time_second_counter_relative
       // This signal shows the time in seconds since the system time was started (typically in the factory)
-      BMW_328_seconds++;  // Used to increment seconds
       BMW_328.data.u8[0] = (uint8_t)(BMW_328_seconds & 0xFF);
       BMW_328.data.u8[1] = (uint8_t)((BMW_328_seconds >> 8) & 0xFF);
       BMW_328.data.u8[2] = (uint8_t)((BMW_328_seconds >> 16) & 0xFF);
@@ -1799,11 +1810,6 @@ void BmwI3Battery::transmit_can(unsigned long currentMillis) {
       //BMW_328 byte 4-5 = Day Counter (T_DAY_COU_ABSL) time_day_counter_absolute
       //This value goes from 1 ... 65543
       // Day 1 = 1.1.2000 ... Day 65543 = year 2179
-      BMS_328_seconds_to_day++;
-      if (BMS_328_seconds_to_day > 86400) {
-        BMW_328_days++;
-        BMS_328_seconds_to_day = 0;
-      }
       BMW_328.data.u8[4] = (uint8_t)(BMW_328_days & 0xFF);
       BMW_328.data.u8[5] = (uint8_t)((BMW_328_days >> 8) & 0xFF);
 
