@@ -114,6 +114,13 @@ separate from the NC contactor setting in the web UI, which describes the contac
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.
 
+`bms_power` is only driven while a BMS power reset is enabled in the web UI; without one,
+the wiring decides whether the BMS has power. `always_on` switches the power on at boot
+even then, for wiring that leaves the BMS without it; an enabled reset still cuts it.
+Its `active_low` goes by the BMS supply: `true` when driving the pin high removes power
+from the BMS. So an active-low relay module needs `true` when it feeds the BMS through
+its NO contact, and `false` through its NC contact.
+
 `sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
 carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
 stay hidden.
