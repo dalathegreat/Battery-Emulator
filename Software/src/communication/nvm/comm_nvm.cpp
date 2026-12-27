@@ -206,6 +206,7 @@ void init_stored_settings() {
   user_selected_tesla_GTW_mapRegion = settings.getUInt("GTWMAPREG", user_selected_tesla_GTW_mapRegion);
   user_selected_tesla_GTW_chassisType = settings.getUInt("GTWCHASSIS", user_selected_tesla_GTW_chassisType);
   user_selected_tesla_GTW_packEnergy = settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy);
+  user_selected_tesla_lfp_version = settings.getUInt("TESLALFPVER", 0);
   user_selected_primo_gen24 = settings.getBool("PRIMOGEN24", false);
   user_selected_accept_inverter_reboot = settings.getBool("INVACCREB", false);
 #ifndef SMALL_FLASH_DEVICE

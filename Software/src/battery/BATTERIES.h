@@ -63,6 +63,8 @@ extern bool user_selected_tesla_GTW_rightHandDrive;
 extern uint16_t user_selected_tesla_GTW_mapRegion;
 extern uint16_t user_selected_tesla_GTW_chassisType;
 extern uint16_t user_selected_tesla_GTW_packEnergy;
+extern uint16_t user_selected_tesla_lfp_version;
+uint8_t tesla_lfp_cells();  // In series, of the chosen Model 3/Y LFP version. 0 = other or not known
 extern uint16_t user_selected_pylon_baudrate;
 
 /* User-selected DALY BMS settings */

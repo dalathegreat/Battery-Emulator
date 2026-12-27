@@ -169,6 +169,11 @@ static const std::map<int, String> tesla_chassis = {{0, "Model S"}, {1, "Model X
 
 static const std::map<int, String> tesla_pack = {{0, "50 kWh"}, {2, "62 kWh"}, {1, "74 kWh"}, {3, "100 kWh"}};
 
+static const std::map<int, String> tesla_lfp_versions = {{0, "Other / not known"},
+                                                         {1, "60 kWh CATL (108 cells)"},
+                                                         {2, "55 kWh CATL (106 cells)"},
+                                                         {3, "BYD Blade (105 cells)"}};
+
 static const std::map<int, String> sungrow_models = {
     {0, "SBR064 (6.4 kWh, 2 modules)"},  {1, "SBR096 (9.6 kWh, 3 modules)"},  {2, "SBR128 (12.8 kWh, 4 modules)"},
     {3, "SBR160 (16.0 kWh, 5 modules)"}, {4, "SBR192 (19.2 kWh, 6 modules)"}, {5, "SBR224 (22.4 kWh, 7 modules)"},
@@ -551,6 +556,10 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
 
   if (var == "GTWPACK") {
     return options_from_map(settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy), tesla_pack);
+  }
+
+  if (var == "TESLALFPVER") {
+    return options_from_map(settings.getUInt("TESLALFPVER", 0), tesla_lfp_versions);
   }
 
   // One per pack. Unsaved, the 2nd and 3rd show what their pack is running with, i.e. pack 1's.
@@ -1988,6 +1997,13 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: contents;
     }
 
+    /* Tesla Model 3/Y (32) with LFP chemistry (3), or with another one */
+    form .if-tesla3y-lfp, form .if-tesla3y-nolfp { display: none; }
+    form[data-battery="32"][data-battchem="3"] .if-tesla3y-lfp,
+    form[data-battery="32"]:not([data-battchem="3"]) .if-tesla3y-nolfp {
+      display: contents;
+    }
+
     form .if-bmw-i3 { display: none; }
     form[data-battery="2"] .if-bmw-i3 {
       display: contents;
@@ -2481,6 +2497,14 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <label>Battery chemistry: </label><select name='BATTCHEM'>
         %BATTCHEM%
         </select>
+        <div class="if-tesla3y-nolfp">
+        <small style='grid-column: 2; text-align: left'>LFP battery? Choose LFP, then its version.</small>
+        </div>
+        <div class="if-tesla3y-lfp">
+        <label for='TESLALFPVER'>LFP battery version: </label><select name='TESLALFPVER' id='TESLALFPVER'>
+        %TESLALFPVER%
+        </select>
+        </div>
         </div>
         </div>
 

@@ -253,6 +253,7 @@ class TeslaBatteryTest : public ::testing::Test {
     user_selected_battery_chemistry = saved_chemistry_;
     user_selected_tesla_GTW_chassisType = saved_chassis_;
     user_selected_tesla_GTW_packEnergy = saved_pack_energy_;
+    user_selected_tesla_lfp_version = 0;
     datalayer.battery_settings.user_requests_balancing = saved_balancing_;
     contactor_control_enabled = saved_contactor_control_;
   }
@@ -369,6 +370,29 @@ TEST_F(TeslaBatteryTest, CellCountAndChassisSelectTheVoltageWindow) {
 
     EXPECT_EQ(datalayer.battery.info.number_of_cells, 96);
     EXPECT_EQ(datalayer.battery.info.chemistry, battery_chemistry_enum::LFP);
+    ExpectLfpLimits();
+  }
+}
+
+// The LFP version the user has chosen decides, not the number of cells that has been counted
+TEST_F(TeslaBatteryTest, LfpVersionsWithFewerCellsHaveALowerPackVoltageLimit) {
+  const struct {
+    uint8_t cells;
+    uint16_t max_dV;
+  } versions[] = {{0, 3880}, {108, 3880}, {106, 3808}, {105, 3772}, {0, 3880}};  // The last one does not exist
+  for (uint16_t version = 0; version < 5; version++) {
+    user_selected_tesla_lfp_version = version;
+    user_selected_battery_chemistry = datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+    LocalPack pack;
+    EXPECT_EQ(tesla_lfp_cells(), versions[version].cells);
+    EXPECT_EQ(datalayer.battery.info.max_design_voltage_dV, versions[version].max_dV) << "At the start, " << version;
+    ScanFullFrames(pack.get(), 34);
+    pack->update_values();
+    EXPECT_EQ(datalayer.battery.info.max_design_voltage_dV, versions[version].max_dV) << version;
+
+    user_selected_battery_chemistry = battery_chemistry_enum::NCA;  // LFP only found by the number of cells
+    EXPECT_EQ(tesla_lfp_cells(), 0);
+    pack->update_values();
     ExpectLfpLimits();
   }
 }

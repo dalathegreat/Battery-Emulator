@@ -389,6 +389,20 @@ void dayOfYearToDate(int year, int dayOfYear, char* out, size_t out_len) {
   snprintf(out, out_len, "%04d-%02d-%02d", safeYear, safeMonth, safeDay);
 }
 
+// By the setting, not by the number of cells counted: known from the start. Nothing of it is sent to the battery
+uint8_t tesla_lfp_cells() {
+  static const uint8_t CELLS[] = {0, 108, 106, 105};  // Other or not known, 60 kWh CATL, 55 kWh CATL, BYD Blade
+  const bool lfp = user_selected_battery_type == BatteryType::TeslaModel3Y &&
+                   user_selected_battery_chemistry == battery_chemistry_enum::LFP;
+  return lfp && user_selected_tesla_lfp_version < sizeof(CELLS) ? CELLS[user_selected_tesla_lfp_version] : 0;
+}
+
+// 3593 mV per cell with 108 cells. The versions with fewer cells get the same per cell, 380.8 and 377.2 V: at 388.0 V their
+// cells would be above 3650 mV
+int TeslaBattery::max_pack_voltage_3y_lfp() {
+  return MAX_PACK_VOLTAGE_3Y_LFP * (tesla_lfp_cells() != 0 ? tesla_lfp_cells() : 108) / 108;
+}
+
 bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uint32_t nominal_full_x10,
                                       uint32_t beginning_of_life_x10) {
   // Unknown without a plausible energy or reference, and above 101 % (not credible); 100-101 % is sent as 100
@@ -588,7 +602,7 @@ void TeslaBattery::
 
     //Once cell chemistry is determined, set maximum and minimum total pack voltage safety limits
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {
-      datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_3Y_LFP;
+      datalayer_battery->info.max_design_voltage_dV = max_pack_voltage_3y_lfp();
       datalayer_battery->info.min_design_voltage_dV = MIN_PACK_VOLTAGE_3Y_LFP;
       datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP;
       datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_LFP;
@@ -3116,7 +3130,7 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
   if (user_selected_battery_type == BatteryType::TeslaModel3Y) {
     strncpy(datalayer.system.info.battery_protocol, Name3Y, 63);
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {
-      datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_3Y_LFP;
+      datalayer_battery->info.max_design_voltage_dV = max_pack_voltage_3y_lfp();
       datalayer_battery->info.min_design_voltage_dV = MIN_PACK_VOLTAGE_3Y_LFP;
       datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP;
       datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_LFP;

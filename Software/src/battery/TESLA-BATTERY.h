@@ -164,6 +164,7 @@ class TeslaBattery : public CanBattery {
       2950;                                      //Battery is put into emergency stop if one cell goes below this value
   static const int MAX_CELL_VOLTAGE_LFP = 3650;  //Battery is put into emergency stop if one cell goes over this value
   static const int MIN_CELL_VOLTAGE_LFP = 2800;  //Battery is put into emergency stop if one cell goes below this value
+  static int max_pack_voltage_3y_lfp();
 
   DATALAYER_BATTERY_TYPE* datalayer_battery;
 
