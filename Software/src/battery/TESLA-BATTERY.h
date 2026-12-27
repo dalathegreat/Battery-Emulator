@@ -31,6 +31,8 @@ extern uint16_t user_selected_tesla_GTW_packEnergy;
 class TeslaBattery : public CanBattery {
  public:
   bool mandatory_charge_taper() { return true; }
+  uint8_t max_charge_taper_start_percent() override;
+  uint32_t cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) override;
   // Use the default constructor to create the first or single battery.
   TeslaBattery() : renderer(&datalayer_extended.tesla, &datalayer.battery) {
     datalayer_battery = &datalayer.battery;

@@ -401,6 +401,30 @@ TEST_F(TeslaBatteryTest, LfpVersionsWithFewerCellsHaveALowerPackVoltageLimit) {
   }
 }
 
+// Known LFP versions: full power until 3450 mV, then linear to the float charge power at 3600 mV, whatever the SOC
+TEST_F(TeslaBatteryTest, ChargePowerFollowsTheHighestLfpCell) {
+  const struct {
+    uint16_t cell_mV;
+    uint32_t full_W, float_W, expected_W;
+  } steps[] = {{3380, 8000, 500, 8000},  {3450, 8000, 500, 8000}, {3500, 8000, 500, 5500}, {3550, 8000, 500, 3000},
+               {3600, 8000, 500, 500},   {3700, 8000, 500, 500},  {3640, 8000, 0, 400},  // Never 0 W
+               {3640, 300, 500, 300},    {3640, 0, 500, 0},                              // Never more than before
+               {3525, 200000, 0, 100200}};                                               // Several packs
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  for (const auto& step : steps) {
+    datalayer.battery.status.cell_max_voltage_mV = step.cell_mV;
+    user_selected_tesla_lfp_version = 3;
+    EXPECT_EQ(pack_->max_charge_taper_start_percent(), 95);
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.expected_W) << step.cell_mV;
+    datalayer.battery_settings.user_requests_balancing = true;  // It has its own charge power
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.full_W);
+    datalayer.battery_settings.user_requests_balancing = false;
+    user_selected_tesla_lfp_version = 0;
+    EXPECT_EQ(pack_->max_charge_taper_start_percent(), 85);
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.full_W);
+  }
+}
+
 // State 4 is CLOSED, state 1 is OPEN, state 5 is WELDED. With contactor
 // control off, the bus is live only while the BMS says closed. State 5
 // latches the welded-contactor event, and the following OPEN leaves that

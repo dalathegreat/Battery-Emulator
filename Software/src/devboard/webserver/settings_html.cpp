@@ -829,20 +829,11 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "CHGTAPERMAX") {
-    return (battery && battery->mandatory_charge_taper()) ? "85" : "99";
+    return String((battery && battery->mandatory_charge_taper()) ? battery->max_charge_taper_start_percent() : 99);
   }
 
   if (var == "CHGTAPERSTART") {
-    uint32_t start = settings.getUInt("CHGTAPERSTART", 95);
-    if (battery && battery->mandatory_charge_taper()) {
-      if (start > 85) {
-        start = 85;
-      }
-      if (start < 50) {
-        start = 50;
-      }
-    }
-    return String(start);
+    return String(settings.getUInt("CHGTAPERSTART", 95));  // The script of the page limits it
   }
 
   if (var == "CHGTAPERFLOOR") {
@@ -1920,6 +1911,21 @@ String qnhck_zero_text(uint16_t zero_mV) {
             sel.addEventListener('change', syncShunt);
           });
           syncShunt();
+
+          // Tesla 3/Y (32): the LFP version chosen above decides how late the charge taper may start
+          (function() {
+            var s = document.querySelector('[name=CHGTAPERSTART]'), other = s.max, start = s.value;
+            function limit() {
+              var d = s.form.dataset;
+              s.max = d.battery != 32 ? other : d.battchem == 3 && d.teslalfpver != 0 ? 95 : 85;
+              if (start !== '') { s.value = Math.max(s.min, Math.min(start, s.max)); }
+            }
+            s.addEventListener('input', function() { start = s.value; });
+            document.querySelectorAll('[name=battery],[name=BATTCHEM],[name=TESLALFPVER]').forEach(function(sel) {
+              sel.addEventListener('change', limit);
+            });
+            limit();
+          })();
           %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT R"rawliteral(
     </script>
 )rawliteral"

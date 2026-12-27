@@ -102,6 +102,9 @@ class Battery {
      mandatory: the taper cannot be disabled and the start SOC is restricted
      to 50-85%. Enforced at boot and reflected in the settings UI. */
   virtual bool mandatory_charge_taper() { return false; }
+  virtual uint8_t max_charge_taper_start_percent() { return 85; }  // Of a mandatory taper
+  // Charge power that the highest cell allows, between min_W and full_W. Used with the SOC taper: the lower one counts
+  virtual uint32_t cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) { return full_W; }
 
   virtual bool supports_clear_isolation() { return false; }
   virtual bool supports_reset_BMS() { return false; }

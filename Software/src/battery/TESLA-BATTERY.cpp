@@ -442,6 +442,22 @@ uint32_t TeslaBattery::remaining_Wh(uint16_t real_soc, uint32_t nominal_full_x10
   return static_cast<uint32_t>((static_cast<double>(real_soc) / 10000) * base_Wh);
 }
 
+// The taper by SOC can start later when the power also follows the highest cell
+uint8_t TeslaBattery::max_charge_taper_start_percent() {
+  return tesla_lfp_cells() != 0 ? 95 : Battery::max_charge_taper_start_percent();
+}
+
+// Known LFP versions: from 3450 mV on the highest cell the power drops linearly, to min_W at 3600 mV. In an imbalanced pack
+// that is far below 100 % SOC. Never to 0 W, which would end the charge before it is full
+uint32_t TeslaBattery::cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) {
+  const uint32_t cell_mV = std::clamp<uint32_t>(datalayer_battery->status.cell_max_voltage_mV, 3450, 3600);
+  min_W = std::min(full_W, min_W > 0 ? min_W : 400);
+  // "Manual LFP balancing" has its own charge power
+  return tesla_lfp_cells() == 0 || datalayer.battery_settings.user_requests_balancing
+             ? full_W
+             : min_W + (uint64_t)(full_W - min_W) * (3600 - cell_mV) / 150;
+}
+
 void TeslaBattery::SocHold::on_frame(uint16_t soc_ui_x10, uint16_t soc_min_x10) {
   if (soc_ui_x10 <= 1000) {
     soc_ui = soc_ui_x10;
