@@ -25,6 +25,20 @@ extern uint8_t user_selected_tesla_lfp_balancing_hours;     // TESLABALHOURS: cl
 // No other run until the SOC in % has been below this, 0 = ready. Kept in flash (TESLABALREARM)
 extern uint8_t tesla_lfp_balancing_rearm;
 
+// Stored as a number: keep the order
+enum class TeslaLfpCheckResult : uint32_t { None, Needed, NotNeeded, Balanced, NotFinished, NotStarted };
+
+// The last check at full charge and the last run, kept in flash, because a restart empties the events page. Times are Unix
+// seconds, 0 = not known
+struct TeslaLfpBalancingHistory {
+  uint32_t check_utc_s;
+  TeslaLfpCheckResult result;
+  uint32_t run_end_utc_s;
+  uint16_t run_start_mV;  // Cell delta
+  uint16_t run_end_mV;
+};
+extern TeslaLfpBalancingHistory tesla_lfp_balancing_history;
+
 enum class TeslaLfpSoc100State : uint8_t {
   WaitingForRearm,  // After a run: for a lower SOC
   Armed,            // For full charge
@@ -45,6 +59,8 @@ void tesla_lfp_soc100_note_pause_request();  // A pause or stop by anyone else c
 TeslaLfpSoc100State get_tesla_lfp_soc100_state();
 std::string get_tesla_lfp_soc100_status_text();  // For the main page
 bool tesla_lfp_soc100_warning();                 // Shown in yellow: it did not start, or a fault
+std::string get_tesla_lfp_last_balanced_text();  // For More Battery Info
+std::string get_tesla_lfp_last_check_text();
 
 void reset_tesla_lfp_soc100();  // For unit tests
 

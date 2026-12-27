@@ -150,5 +150,6 @@ class BatteryEmulatorSettingsStore {
 // Settings of "Balancing at full charge" (Tesla LFP), in use without a reboot
 void load_tesla_lfp_balancing_settings(BatteryEmulatorSettingsStore& settings);
 void store_settings_tesla_lfp_balancing_rearm();
+void store_settings_tesla_lfp_balancing_history();
 
 #endif

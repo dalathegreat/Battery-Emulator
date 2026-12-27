@@ -1,5 +1,6 @@
 #include "TESLA-HTML.h"
 #include <cstring>
+#include "../devboard/safety/tesla_lfp_soc100.h"
 
 static void appendFault(String& string, const char* name, bool faultActive) {
   if (!faultActive) {
@@ -291,6 +292,16 @@ String TeslaHtmlRenderer::get_status_html() {
   static const char* noYes[] = {"No", "Yes"};
 
   const auto& status = core_data->status;
+  if (status.balancing_time_s >= 0) {
+    const uint32_t minutes = status.balancing_time_s / 60;
+    const bool bleeding = status.balancing_status == BALANCING_STATUS_ACTIVE;
+    content += "<h4>Bleeding cells now: " + String(bleeding ? "Yes" : "No") + "</h4>";
+    content += "<h4>Bleed time needed: " + String(minutes / 60) + " h " + String(minutes % 60) + " min</h4>";
+  }
+  if (tesla_lfp_soc100_active()) {
+    content += "<h4>Last balanced: " + String(get_tesla_lfp_last_balanced_text().c_str()) + "</h4>";
+    content += "<h4>Last balance check: " + String(get_tesla_lfp_last_check_text().c_str()) + "</h4>";
+  }
   content +=
       "<h4>Isolation Resistance: " +
       (status.insulation_resistance_available ? String(status.insulation_resistance_kOhm) + " kOhm" : String("N/A")) +

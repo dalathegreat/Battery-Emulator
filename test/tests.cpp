@@ -57,3 +57,4 @@ int main(int argc, char** argv) {
 
 void store_settings_equipment_stop(void) {}
 void store_settings_tesla_lfp_balancing_rearm(void) {}
+void store_settings_tesla_lfp_balancing_history(void) {}

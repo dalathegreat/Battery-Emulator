@@ -7,15 +7,20 @@
 #include "../../datalayer/datalayer_extended.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
+#include "../utils/millis64.h"
+#include "../utils/system_clock.h"
 #include "safety.h"
 
 using State = TeslaLfpSoc100State;
+using Result = TeslaLfpCheckResult;
 
 bool user_selected_tesla_lfp_balancing_soc100 = false;
 bool user_selected_tesla_lfp_balancing_resume = false;
 uint8_t user_selected_tesla_lfp_balancing_delta_mV = 10;
 uint8_t user_selected_tesla_lfp_balancing_hours = 0;
 uint8_t tesla_lfp_balancing_rearm = 0;
+TeslaLfpBalancingHistory tesla_lfp_balancing_history = {};
+static TeslaLfpBalancingHistory& history = tesla_lfp_balancing_history;
 
 static const uint32_t MINUTE = 60000;
 static const uint32_t HOUR = 60 * MINUTE;
@@ -59,8 +64,12 @@ static uint32_t needed_ms = 0;       // Last time the BMS needed more time, or d
 static uint32_t bleeding_ms = 0;     // Last time it was bleeding, or did not tell
 static uint32_t state_ms = 0;        // Last time it told if it is bleeding
 static bool bleeding_seen = false;
+static uint16_t bleeding_start_mV = 0;
 static bool last_not_started = false;  // The last run ended without any bleeding
 static const char* charge_stop = "";   // What has started the check
+static uint32_t check_uptime_s = 0;    // Of the last check, and the end of the last run. 0 = before the last restart
+static uint32_t run_uptime_s = 0;
+static bool unsaved = false;  // The last check or run waits for the clock
 
 bool tesla_lfp_soc100_active() {
   return user_selected_tesla_lfp_balancing_soc100 && tesla_lfp_cells() != 0;
@@ -145,6 +154,46 @@ static void pause_and(EquipmentStop stop) {
   may_close = keep;
 }
 
+static uint32_t uptime_s() {
+  return millis64() / 1000;
+}
+
+static void remember_check(Result result) {
+  history.result = result;
+  check_uptime_s = uptime_s();
+  unsaved = true;
+}
+
+// Only once for a check: the first call decides
+static void remember_run(bool finished, Result without_bleeding = Result::NotStarted) {
+  if (history.result != Result::Needed) {
+    return;
+  }
+  finished |= packs.balanced;
+  if (bleeding_seen) {
+    history.result = finished ? Result::Balanced : Result::NotFinished;
+    history.run_start_mV = bleeding_start_mV;
+    history.run_end_mV = packs.delta_mV;
+    run_uptime_s = uptime_s();
+  } else {
+    // When the BMS has not told since the opening if it is bleeding, only the cell delta is known
+    history.result = !finished ? without_bleeding : state_ms == started_ms ? Result::Balanced : Result::NotNeeded;
+  }
+  unsaved = true;
+}
+
+// Without a clock the time is not known after a restart, so there is nothing to store
+static void save_when_clock_valid() {
+  if (!unsaved || !clock_valid) {
+    return;
+  }
+  const uint32_t start_utc_s = clock_utc_s() - uptime_s();
+  history.check_utc_s = check_uptime_s ? start_utc_s + check_uptime_s : history.check_utc_s;
+  history.run_end_utc_s = run_uptime_s ? start_utc_s + run_uptime_s : history.run_end_utc_s;
+  unsaved = false;
+  store_settings_tesla_lfp_balancing_history();
+}
+
 static void set_rearm(uint8_t percent) {
   if (tesla_lfp_balancing_rearm != percent) {
     tesla_lfp_balancing_rearm = percent;
@@ -166,6 +215,7 @@ static void note_run() {
 
 static void end_run() {
   note_run();
+  remember_run(false);
   may_close = false;
   state = State::WaitingForRearm;
 }
@@ -196,6 +246,7 @@ static void start_opening(uint32_t now, int32_t needed_s) {
   deciding_s = needed_s;
   may_close = true;
   bleeding_seen = false;
+  remember_check(Result::Needed);
   state = State::WaitingForPause;
 }
 
@@ -208,6 +259,7 @@ static void start_balancing(uint32_t now) {
 
 static void not_needed() {
   note_run();
+  remember_check(Result::NotNeeded);
   state = State::NotNeeded;
 }
 
@@ -298,6 +350,10 @@ static void update_balancing(uint32_t now) {
   if (packs.bleeding) {
     if (!bleeding_seen) {
       log_pack_event(EVENT_BALANCING_START);
+      bleeding_start_mV = packs.delta_mV;
+      if (history.result != Result::Needed && packs.soc_pptt >= FULL_CHARGE_PPTT) {
+        remember_check(Result::Needed);  // Opened by the user at full charge
+      }
     }
     bleeding_seen = true;
     bleeding_ms = now;
@@ -321,14 +377,18 @@ static void update_balancing(uint32_t now) {
   } else if (state != State::Balancing) {
     return;
   } else if (closing_in_ms(now) == 0) {  // Goes on at the next full charge
-    if (close_contactors(now) && bleeding_seen) {
-      log_pack_event(EVENT_BALANCING_END);
+    if (close_contactors(now)) {
+      if (bleeding_seen) {
+        log_pack_event(EVENT_BALANCING_END);
+      }
+      remember_run(false, Result::NotFinished);
     }
   } else if (now - unbalanced_ms >= 5 * MINUTE || (nothing_needed && quiet_ms >= (bleeding_seen ? 6 : 10) * MINUTE) ||
              (bleeding_seen && (now - needed_ms > HOUR || (!packs.bms_tells && quiet_ms >= HOUR)))) {
     if (bleeding_seen) {
       log_pack_event(EVENT_BALANCING_END);
     }
+    remember_run(true);
     state = State::Finished;
     close_contactors(now);
   } else if (!bleeding_seen && quiet_ms >= 10 * MINUTE) {
@@ -350,10 +410,12 @@ void update_tesla_lfp_soc100(uint32_t now) {
       (packs.soc_pptt >= 0 && packs.soc_pptt < tesla_lfp_balancing_rearm * 100)) {
     set_rearm(0);
   }
+  save_when_clock_valid();
   if (!tesla_lfp_soc100_active()) {
     if (state == State::WaitingForOpen || state == State::Closing) {
       end_pause();  // Switched off in between
     }
+    remember_run(false);
     state = State::WaitingForRearm;
     return;
   }
@@ -532,8 +594,39 @@ std::string get_tesla_lfp_soc100_status_text() {
   return "";
 }
 
+// "3 d 18 h ago, 32 to 10 mV". By the uptime, or by the clock when it was before the last restart
+static std::string ago(uint32_t then_uptime_s, uint32_t then_utc_s, const char* never, const std::string& result) {
+  if (!tesla_lfp_soc100_active() || (then_uptime_s == 0 && then_utc_s == 0 && !clock_valid)) {
+    return "";  // Without a clock a restart may have lost it
+  } else if (then_uptime_s == 0 && (then_utc_s == 0 || !clock_valid)) {
+    return then_utc_s == 0 ? never : "waiting for the time from the inverter";
+  }
+  const uint32_t then_s = then_uptime_s != 0 ? then_uptime_s : then_utc_s;
+  const uint32_t now_s = then_uptime_s != 0 ? uptime_s() : clock_utc_s();
+  const uint32_t minutes = now_s > then_s ? (now_s - then_s) / 60 : 0;
+  const uint32_t hours = minutes / 60;
+  return (hours < 24 ? std::to_string(hours) + " h " + std::to_string(minutes % 60) + " min ago, "
+                     : std::to_string(hours / 24) + " d " + std::to_string(hours % 24) + " h ago, ") +
+         result;
+}
+
+std::string get_tesla_lfp_last_balanced_text() {
+  if (state == State::Balancing && bleeding_seen && history.result == Result::Needed) {
+    return "running now, from " + std::to_string(bleeding_start_mV) + "&nbsp;mV";
+  }
+  return ago(run_uptime_s, history.run_end_utc_s, "no run yet",
+             std::to_string(history.run_start_mV) + "&nbsp;to&nbsp;" + std::to_string(history.run_end_mV) + "&nbsp;mV");
+}
+
+std::string get_tesla_lfp_last_check_text() {
+  static const char* const RESULTS[] = {
+      "", "needed", "not&nbsp;needed", "balanced", "not&nbsp;finished", "did&nbsp;not&nbsp;start"};
+  return ago(check_uptime_s, history.check_utc_s, "no check yet", RESULTS[(uint32_t)history.result % 6]);
+}
+
 void reset_tesla_lfp_soc100() {
   state = State::WaitingForRearm;
-  own_run = may_close = bleeding_seen = last_not_started = needed_is_new = low_was_steady = false;
-  deciding_s = last_needed_s = 0;
+  own_run = may_close = bleeding_seen = last_not_started = needed_is_new = low_was_steady = unsaved = false;
+  deciding_s = check_uptime_s = run_uptime_s = 0;
+  last_needed_s = 0;
 }

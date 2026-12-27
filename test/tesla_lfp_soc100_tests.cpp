@@ -11,6 +11,7 @@
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/safety/tesla_lfp_soc100.h"
 #include "../Software/src/devboard/utils/events.h"
+#include "../Software/src/devboard/utils/system_clock.h"
 
 using State = TeslaLfpSoc100State;
 
@@ -564,6 +565,80 @@ TEST_F(TeslaLfpSoc100Test, NothingToDoOnceTheContactorsAreOpen) {
   run(1);
   EXPECT_EQ(text(), "Balancing: closing contactors");
   EXPECT_EQ(count(EVENT_BALANCING_NOT_STARTED), 0);
+}
+
+// "Last balanced" and "Last balance check" on the page More Battery Info
+TEST_F(TeslaLfpSoc100Test, RemembersTheLastRunAndTheLastCheck) {
+  tesla_lfp_balancing_history = {};
+  auto expect = [](const char* last_balanced, const char* last_check) {
+    EXPECT_EQ(get_tesla_lfp_last_balanced_text(), last_balanced);
+    EXPECT_EQ(get_tesla_lfp_last_check_text(), last_check);
+  };
+  clock_valid = false;
+  expect("", "");  // Nothing known
+  ASSERT_TRUE(clock_set_utc(1798270000));
+  expect("no run yet", "no check yet");
+  balance();
+  expect("running now, from 50&nbsp;mV", "0 h 1 min ago, needed");
+  cells(3520, 3512);
+  run(6 * MIN);
+  expect("0 h 1 min ago, 50&nbsp;to&nbsp;8&nbsp;mV", "0 h 7 min ago, balanced");
+  set_millis64(now += (3 * 24 + 18) * H * 1000);
+  expect("3 d 18 h ago, 50&nbsp;to&nbsp;8&nbsp;mV", "3 d 18 h ago, balanced");
+  prepare();  // Also a restart: the history is read from flash
+  full_charge();
+  bms(false, 600);
+  run(30 * MIN);
+  EXPECT_EQ(state(), State::NotNeeded);
+  expect("3 d 18 h ago, 50&nbsp;to&nbsp;8&nbsp;mV", "0 h 0 min ago, not&nbsp;needed");
+  clock_valid = false;  // After a power cut, until the inverter or the network has told the time
+  expect("waiting for the time from the inverter", "0 h 0 min ago, not&nbsp;needed");
+
+  prepare();
+  full_charge();
+  bms(false, 9000);
+  run(MIN);
+  expect("waiting for the time from the inverter", "0 h 0 min ago, needed");
+  bms(false, 0);  // Nothing to do after all
+  run(11 * MIN);
+  expect("waiting for the time from the inverter", "0 h 11 min ago, not&nbsp;needed");
+  EXPECT_TRUE(clock_set_utc(1798270000 + 9 * 24 * H));
+  run(1);
+  EXPECT_EQ(tesla_lfp_balancing_history.check_utc_s, 1798270000 + 9 * 24 * H - 11 * MIN - 15);  // Now it is stored
+
+  prepare();
+  full_charge();
+  bms(false, 9000);
+  run(12 * MIN);
+  EXPECT_EQ(state(), State::NotStarted);
+  bms(true, 9000);
+  run(1);
+  setBatteryPause(false, false, EquipmentStop::RESUME);  // The user has enough
+  run(1);
+  expect("0 h 0 min ago, 50&nbsp;to&nbsp;50&nbsp;mV", "0 h 11 min ago, not&nbsp;finished");
+
+  user_selected_tesla_lfp_balancing_resume = true;
+  for (const bool balanced : {true, false}) {  // The BMS says nothing once the contactors are open
+    prepare();
+    full_charge();
+    bms(false, 9000);
+    run(65);
+    pack->status.balancing_status = BALANCING_STATUS_UNKNOWN;
+    cells(3500, balanced ? 3490 : 3489);
+    run(12 * H + 10);
+    EXPECT_FALSE(open());
+    EXPECT_EQ(get_tesla_lfp_last_check_text(),
+              std::string("12 h 0 min ago, ") + (balanced ? "balanced" : "not&nbsp;finished"));
+  }
+
+  tesla_lfp_balancing_history = {};
+  prepare();
+  pack->status.real_soc = 9900;
+  setBatteryPause(true, false, EquipmentStop::STOP);  // By the user, at full charge
+  bms(true, 9000);
+  run(3);
+  expect("running now, from 30&nbsp;mV", "0 h 0 min ago, needed");
+  setBatteryPause(false, false, EquipmentStop::RESUME);
 }
 
 TEST_F(TeslaLfpSoc100Test, OneRunPerFullCharge) {

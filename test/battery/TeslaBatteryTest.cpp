@@ -1609,14 +1609,21 @@ TEST_F(TeslaBatteryTest, TellsWhenTheCacIsNotMeasured) {
 
 // The main values are open, the rest is behind "Show all values", the faults come after it
 TEST_F(TeslaBatteryTest, DetailPageShowsTheMainValuesFirst) {
+  datalayer.battery.status.balancing_time_s = 17319;
+  user_selected_battery_type = BatteryType::TeslaModel3Y;
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  user_selected_tesla_lfp_version = 1;
+  user_selected_tesla_lfp_balancing_soc100 = true;
   const std::string page = DetailPage(*pack_);
   size_t at = 0;
-  for (const char* text : {"Calculated values", "Isolation Resistance", "12 V Supply", "Positive Contactor",
-                           "<details>", "BMS State", "</details>", "Active Faults"}) {
+  for (const char* text : {"Calculated values", "Bleed time needed: 4 h 48 min",
+                           "Last balanced: ", "Last balance check: ", "Isolation Resistance", "12 V Supply",
+                           "Positive Contactor", "<details>", "BMS State", "</details>", "Active Faults"}) {
     const size_t next = page.find(text, at);
-    ASSERT_NE(next, std::string::npos) << text;
+    EXPECT_NE(next, std::string::npos) << text;
     at = next;
   }
+  user_selected_tesla_lfp_balancing_soc100 = false;
 }
 
 // The remaining capacity is the pack's nominal energy remaining (49.34 kWh, 2467 counts of 0.02 kWh) when plausible,
