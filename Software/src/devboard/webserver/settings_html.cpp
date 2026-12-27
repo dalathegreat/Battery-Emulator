@@ -13,6 +13,7 @@
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
 #include "../network/ntp.h"       // ntp_dhcp_server()
+#include "../safety/tesla_lfp_soc100.h"
 #include "html_escape.h"
 #include "hw_settings_filter.h"
 #include "index_html.h"
@@ -1361,6 +1362,18 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("DIGITALHVIL") ? "checked" : "";
   }
 
+  if (var == "TESLABAL100" || var == "TESLABALRES") {
+    return settings.getBool(var.c_str()) ? "checked" : "";
+  }
+
+  if (var == "TESLABALMV") {
+    return String(user_selected_tesla_lfp_balancing_delta_mV);
+  }
+
+  if (var == "TESLABALHOURS") {
+    return String(user_selected_tesla_lfp_balancing_hours);
+  }
+
   if (var == "GTWRHD") {
     // Boots true when unset, so it must also render checked when unset.
     return settings.getBool("GTWRHD", user_selected_tesla_GTW_rightHandDrive) ? "checked" : "";
@@ -1891,6 +1904,13 @@ String qnhck_zero_text(uint16_t zero_mV) {
             ch();
           });
 
+          // Closing needs the balancing. Numbers in hidden rows are not sent, so a wrong one cannot block saving
+          document.addEventListener('change', function() {
+            var resume = document.getElementById('TESLABALRES');
+            if (resume.checked && !document.getElementById('TESLABAL100').checked) { resume.click(); }
+            document.querySelectorAll('.if-teslabal100 [type=number]').forEach(function(n) { n.disabled = !n.offsetParent; });
+          });
+
           // A shunt type hidden for the selected battery/inverter must not stay selected
           function syncShunt() {
             var s = document.querySelector('select[name=shunttype]'), o = s && s.options[s.selectedIndex];
@@ -1999,8 +2019,12 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     /* Tesla Model 3/Y (32) with LFP chemistry (3), or with another one */
     form .if-tesla3y-lfp, form .if-tesla3y-nolfp { display: none; }
+    form .if-teslalfpver, form .if-teslabal100, form .if-teslabalres { display: none; }
     form[data-battery="32"][data-battchem="3"] .if-tesla3y-lfp,
-    form[data-battery="32"]:not([data-battchem="3"]) .if-tesla3y-nolfp {
+    form[data-battery="32"]:not([data-battchem="3"]) .if-tesla3y-nolfp,
+    form:not([data-teslalfpver="0"]) .if-teslalfpver,
+    form[data-teslabal100="true"] .if-teslabal100,
+    form[data-teslabalres="true"] .if-teslabalres {
       display: contents;
     }
 
@@ -2498,12 +2522,27 @@ String qnhck_zero_text(uint16_t zero_mV) {
         %BATTCHEM%
         </select>
         <div class="if-tesla3y-nolfp">
-        <small style='grid-column: 2; text-align: left'>LFP battery? Choose LFP, then its version.</small>
+        <small style='grid-column: 2; text-align: left'>LFP battery? Choose LFP, then its version, and the balancing
+        settings appear.</small>
         </div>
         <div class="if-tesla3y-lfp">
         <label for='TESLALFPVER'>LFP battery version: </label><select name='TESLALFPVER' id='TESLALFPVER'>
         %TESLALFPVER%
         </select>
+        <div class="if-teslalfpver">
+          <label for='TESLABAL100'>Balancing at full charge: </label>
+          <input type='checkbox' name='TESLABAL100' id='TESLABAL100' value='on' %TESLABAL100% />
+          <div class="if-teslabal100">
+          <label for='TESLABALRES'>Close contactors after balancing: </label>
+          <input type='checkbox' name='TESLABALRES' id='TESLABALRES' value='on' %TESLABALRES% />
+          <label for='TESLABALMV'>Stop balancing at cell delta (mV): </label>
+          <input type='number' name='TESLABALMV' id='TESLABALMV' value="%TESLABALMV%" min="5" max="50" step="1" required />
+          <div class="if-teslabalres">
+          <label for='TESLABALHOURS'>Stop balancing after (hours, 0 = no limit): </label>
+          <input type='number' name='TESLABALHOURS' id='TESLABALHOURS' value="%TESLABALHOURS%" min="0" max="72" step="1" required />
+          </div>
+          </div>
+        </div>
         </div>
         </div>
         </div>

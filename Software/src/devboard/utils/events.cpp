@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
 #include <atomic>
+#include "../../battery/Battery.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
@@ -290,6 +291,10 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_CANCELLED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_NOT_STARTED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_STOPPED_EARLY].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_NOT_CLOSED].level = EVENT_LEVEL_WARNING;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -441,9 +446,16 @@ void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
   events.entries[event].MQTTpublished = true;
 }
 
+// "Balancing at full charge" of a Tesla LFP pack passes the cell delta as data. Other batteries pass 0 or a cell number
+static String with_cell_delta(const char* text, int16_t data) {
+  const bool is_delta = user_selected_battery_type == BatteryType::TeslaModel3Y && data > 0;
+  return is_delta ? String(text) + ". Cell delta " + String(data) + " mV" : String(text);
+}
+
 static String get_event_base_message(EVENTS_ENUM_TYPE event) {
   // One label per event: the 2/3 variants share their base's text, the pack number is
   // appended by get_event_message_string().
+  const int16_t data = events.entries[event].data;
   event = battery_event_base(event);
   switch (event) {
     case EVENT_CANMCP2518FD_INIT_FAILURE:
@@ -501,9 +513,20 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_KWH_PLAUSIBILITY_ERROR:
       return "kWh remaining reported by battery not plausible. Battery needs cycling.";
     case EVENT_BALANCING_START:
-      return "Balancing has started";
+      return with_cell_delta("Balancing has started", data);
     case EVENT_BALANCING_END:
-      return "Balancing has ended";
+      return with_cell_delta("Balancing has ended", data);
+    case EVENT_BALANCING_CANCELLED:
+      return with_cell_delta(
+          "Balancing was cancelled. The current did not go below 1 A, so the contactors were not opened", data);
+    case EVENT_BALANCING_NOT_STARTED:
+      return with_cell_delta("Balancing did not start. See the main page for what to do", data);
+    case EVENT_BALANCING_STOPPED_EARLY:
+      return with_cell_delta("The battery stopped balancing before it was finished", data);
+    case EVENT_BALANCING_NOT_CLOSED:
+      return with_cell_delta(
+          "The contactors were not closed automatically after balancing. Check the other events before you close them",
+          data);
     case EVENT_BATTERY_EMPTY:
       return "Battery is completely discharged";
     case EVENT_BATTERY_FULL:

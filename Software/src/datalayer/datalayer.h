@@ -172,6 +172,8 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   led_mode_enum led_mode = CLASSIC;
   /** Balancing status */
   balancing_status_enum balancing_status = BALANCING_STATUS_UNKNOWN;
+  /** Bleed time the BMS still needs per cell in s, -1 = not known. Not available for all battery types. */
+  int32_t balancing_time_s = -1;
 
   /** True once the battery integration has decoded a valid
    * insulation_resistance_kOhm sample. Not available for all battery types.

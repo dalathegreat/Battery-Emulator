@@ -32,6 +32,7 @@
 #include "../network/hostname.h"
 #include "../network/local_peer.h"
 #include "../network/network_status.h"
+#include "../safety/tesla_lfp_soc100.h"
 #include "../sdcard/sdcard.h"
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
@@ -979,6 +980,20 @@ void init_webserver() {
         }
 
         settingsUpdated = settings.were_settings_updated();
+
+        // In use as soon as they are saved, so they do not ask for a reboot: it would cancel the closing after balancing
+        for (const char* name : {"TESLABAL100", "TESLABALRES"}) {
+          const bool value = request->hasParam("TESLABAL100", true) && request->hasParam(name, true);
+          if (settings.getBool(name) != value) {
+            settings.saveBool(name, value);
+          }
+        }
+        for (const char* name : {"TESLABALMV", "TESLABALHOURS"}) {
+          if (request->hasParam(name, true)) {
+            settings.saveUInt(name, request->getParam(name, true)->value().toInt());
+          }
+        }
+        load_tesla_lfp_balancing_settings(settings);
         request->redirect("/settings");
       });
 
@@ -2111,6 +2126,14 @@ static bool render_live(CheckedHtml& content) {
       content += "<h4>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
     } else {
       content += "<h4 style='color: red;'>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
+    }
+
+    if (tesla_lfp_soc100_active()) {
+      content +=
+          "<h4 style='background:rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;margin:.6em auto;"
+          "max-width:25em";
+      content += tesla_lfp_soc100_warning() ? ";color:#F5CC00'>" : "'>";
+      content += String(get_tesla_lfp_soc100_status_text().c_str()) + "</h4>";
     }
 
     content += "<h4>Emulator allows contactor closing: ";

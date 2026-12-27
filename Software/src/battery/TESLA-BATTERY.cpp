@@ -5,6 +5,7 @@
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"  //For Advanced Battery Insights webpage
+#include "../devboard/safety/tesla_lfp_soc100.h"
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 
@@ -662,8 +663,21 @@ void TeslaBattery::
   }
 
   //Update 0x333 UI_chargeTerminationPct (bit 16, width 10) value to SOC max value - expose via UI?
-  //One firmware version this was seen at bit 17 width 11
-  write_signal_value(&TESLA_333, 16, 10, static_cast<int64_t>(datalayer.battery_settings.max_percentage / 10), false);
+  //One firmware version this was seen at bit 17 width 11. "Balancing at full charge" needs the full charge
+  write_signal_value(&TESLA_333, 16, 10,
+                     tesla_lfp_soc100_active() ? 1000 : datalayer.battery_settings.max_percentage / 10, false);
+
+  // Older pages do not count. State 0 is idle, also in the rests of 5 min while balancing. When the state is missing or not
+  // a known one, page 36 of 0x3B2 tells the same every 30 s
+  const bool state_known = balance_state_age_s < 10 && (BMS_balanceState <= 1 || BMS_balanceState == 12);
+  datalayer_battery->status.balancing_status = !state_known && bleed_active_age_s >= 120 ? BALANCING_STATUS_UNKNOWN
+                                               : (state_known ? BMS_balanceState == 1 : BMS_bleedActive)
+                                                   ? BALANCING_STATUS_ACTIVE
+                                                   : BALANCING_STATUS_READY;
+  datalayer_battery->status.balancing_time_s = bleed_needed_age_s < 120 ? BMS_bleedNeeded_s : -1;
+  balance_state_age_s += balance_state_age_s < 255;
+  bleed_active_age_s += bleed_active_age_s < 255;
+  bleed_needed_age_s += bleed_needed_age_s < 255;
 
   // Update webserver datalayer
   //datalayer_tesla->BMS_hvilFault = BMS_a036_SW_HvpHvilFault;
@@ -1288,6 +1302,15 @@ static void tesla_decode_cac_frame(const CAN_frame& rx_frame, DATALAYER_INFO_TES
   }
 }
 
+// In its self test of the voltage sensing (0x372 state 12, for 2 s, for example 25 s after the contactors opened) the BMS
+// sends false cell voltages, in one pack up to 116 mV too high. They end up to 0.5 s after it. The last good ones are kept
+// meanwhile, but never for more than 10 s
+bool TeslaBattery::cell_voltages_valid() {
+  const uint32_t now = millis();
+  self_test = self_test && now - self_test_last_ms <= 2500;
+  return !self_test || now - self_test_first_ms > 10000;
+}
+
 void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
   // mux, temp, mux0_read, mux1_read are instance member variables (TESLA-BATTERY.h)
 
@@ -1494,7 +1517,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       mux = (rx_frame.data.u8[0] & 0x03);  //BattBrickMultiplexer M : 0|2@1+ (1,0) [0|0] ""
 
-      if (mux == 1)  //Cell voltages
+      if (mux == 1 && cell_voltages_valid())  //Cell voltages
       {
         temp = ((rx_frame.data.u8[1] << 6) | (rx_frame.data.u8[0] >> 2));
         temp = (temp & 0xFFF);
@@ -1657,6 +1680,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       if (mux >= 64) {
         break;  // never index past the cell array, will crash. mux is normally 0-31
       }
+      if (!cell_voltages_valid()) {
+        break;
+      }
       if (rx_frame.data.u8[1] == 0x2A)  // full frame, 3 cell voltages
       {
         brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
@@ -1763,11 +1789,29 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
              (0x1F));  //8|5@1+ (1,0) [0|31] ""//0 "BMS_CONFIG_0" 1 "BMS_CONFIG_1" 10 "BMS_CONFIG_10" 11 "BMS_CONFIG_11" 12 "BMS_CONFIG_12" 13 "BMS_CONFIG_13" 14 "BMS_CONFIG_14" 15 "BMS_CONFIG_15" 16 "BMS_CONFIG_16" 17 "BMS_CONFIG_17" 18 "BMS_CONFIG_18" 19 "BMS_CONFIG_19" 2 "BMS_CONFIG_2" 20 "BMS_CONFIG_20" 21 "BMS_CONFIG_21" 22 "BMS_CONFIG_22" 23 "BMS_CONFIG_23" 24 "BMS_CONFIG_24" 25 "BMS_CONFIG_25" 26 "BMS_CONFIG_26" 27 "BMS_CONFIG_27" 28 "BMS_CONFIG_28" 29 "BMS_CONFIG_29" 3 "BMS_CONFIG_3" 30 "BMS_CONFIG_30" 31 "BMS_CONFIG_31" 4 "BMS_CONFIG_4" 5 "BMS_CONFIG_5" 6 "BMS_CONFIG_6" 7 "BMS_CONFIG_7" 8 "BMS_CONFIG_8" 9 "BMS_CONFIG_9" ;
       }
       break;
+    case 0x372:  // BMS_log1, multiplexed. Page 3 has the balancing state, sent every second
+      if (rx_frame.DLC == 8 && rx_frame.data.u8[0] == 3) {
+        BMS_balanceState = rx_frame.data.u8[1] & 0x0F;  //8|4@1+ (1,0) 0 idle, 1 bleeding cells, 12 self test
+        balance_state_age_s = 0;
+        if (BMS_balanceState == 12) {
+          self_test_last_ms = millis();
+          self_test_first_ms = self_test ? self_test_first_ms : self_test_last_ms;
+          self_test = true;
+        }
+      }
+      break;
     case 0x3B2:  // BMS_log2, multiplexed. Mux page 0 carries the pack CAC, a page is sent about every 30 s
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       // Mux 0 has the low 6 bits zero in both layouts (bit 6 is checked in the decoder)
       if ((rx_frame.data.u8[0] & 0x3F) == 0) {
         tesla_decode_cac_frame(rx_frame, datalayer_tesla);
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 36 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        // Pages 36 and 37 are not in any DBC, worked out from the logs of a 2022 LFP pack
+        BMS_bleedActive = extract_signal_value(rx_frame.data.u8, 8, 48) != 0;  //8|48@1+ only while cells are bled
+        bleed_active_age_s = 0;
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 37 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        BMS_bleedNeeded_s = tesla_le_bits(rx_frame.data.u8, 24, 16);  //24|16@1+ (1,0) s, frozen while a current flows
+        bleed_needed_age_s = 0;
       }
       break;
     case 0x7AA:  //1962 HVP_debugMessage:

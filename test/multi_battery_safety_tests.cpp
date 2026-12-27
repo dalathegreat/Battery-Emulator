@@ -8,6 +8,7 @@
 #include "../Software/src/datalayer/battery_aggregate.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/devboard/safety/safety.h"
+#include "../Software/src/devboard/safety/tesla_lfp_soc100.h"
 #include "../Software/src/devboard/utils/events.h"
 
 /* Packs 2 and 3 are held to the same safety layer as pack 1. Every joined pack takes its share of
@@ -488,6 +489,38 @@ TEST_F(MultiBatterySafetyTest, CellOvervoltageClearsWithTheChargeBlock) {
   EXPECT_EQ(state(EVENT_CELL_OVER_VOLTAGE), EVENT_STATE_INACTIVE);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 5000u);
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 5000u);
+}
+
+// "Balancing at full charge" (Tesla LFP) charges again 60 mV per cell below the limits, 388.0 -> 381.6 V and 3650 -> 3590 mV
+TEST_F(MultiBatterySafetyTest, BalancingAtFullChargeWaitsLongerBeforeChargingAgain) {
+  const auto saved_type = user_selected_battery_type;
+  const auto saved_chemistry = user_selected_battery_chemistry;
+  user_selected_battery_type = BatteryType::TeslaModel3Y;
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  user_selected_tesla_lfp_version = 1;
+  auto& pack = datalayer.battery;
+  pack.info.number_of_cells = 108;
+  pack.info.max_design_voltage_dV = 3880;
+  pack.info.max_cell_voltage_mV = 3650;
+  auto charge_W = [&](uint16_t voltage_dV, uint16_t cell_mV) {
+    pack.status.voltage_dV = voltage_dV;
+    pack.status.cell_max_voltage_mV = cell_mV;
+    run_cycle();
+    return pack.status.max_charge_power_W;
+  };
+  for (const bool on : {true, false}) {
+    user_selected_tesla_lfp_balancing_soc100 = on;
+    EXPECT_EQ(charge_W(3881, 3600), 0u);
+    EXPECT_EQ(charge_W(3817, 3600), on ? 0u : 5000u);
+    EXPECT_EQ(state(EVENT_BATTERY_OVERVOLTAGE), on ? EVENT_STATE_ACTIVE : EVENT_STATE_INACTIVE);
+    EXPECT_EQ(charge_W(3816, 3600), 5000u);
+    EXPECT_EQ(charge_W(3800, 3650), 0u);
+    EXPECT_EQ(charge_W(3800, 3590), on ? 0u : 5000u);
+    EXPECT_EQ(charge_W(3800, 3589), 5000u);
+  }
+  user_selected_battery_type = saved_type;
+  user_selected_battery_chemistry = saved_chemistry;
+  user_selected_tesla_lfp_version = 0;
 }
 
 TEST_F(MultiBatterySafetyTest, CellUndervoltageClearsWithTheDischargeBlock) {

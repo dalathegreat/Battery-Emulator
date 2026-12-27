@@ -597,6 +597,17 @@ class TeslaBattery : public CanBattery {
   uint8_t index_1CF = 0;
   uint8_t index_118 = 0;
   uint8_t contactor_counter = 0;
+  uint8_t BMS_balanceState = 0;
+  uint16_t BMS_bleedNeeded_s = 0;
+  bool BMS_bleedActive = false;
+  uint8_t balance_state_age_s = 255;
+  uint8_t bleed_active_age_s = 255;
+  uint8_t bleed_needed_age_s = 255;
+  bool self_test = false;
+  uint32_t self_test_first_ms = 0;
+  uint32_t self_test_last_ms = 0;
+  bool cell_voltages_valid();
+
   uint8_t stateMachineClearIsolationFault = 0xFF;
   uint8_t stateMachineBMSReset = 0xFF;
   uint8_t stateMachineSOCReset = 0xFF;

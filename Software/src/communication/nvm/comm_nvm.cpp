@@ -15,6 +15,7 @@
 #include "../../devboard/network/hostname.h"
 #include "../../devboard/network/ntp.h"
 #include "../../devboard/safety/safety.h"
+#include "../../devboard/safety/tesla_lfp_soc100.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
@@ -185,6 +186,8 @@ void init_stored_settings() {
   user_selected_use_estimated_SOC = settings.getBool("SOCESTIMATED", false);
   user_selected_use_estimated_charge_limits = settings.getBool("CHGESTIMATED", false);
   user_selected_tesla_digital_HVIL = settings.getBool("DIGITALHVIL", false);
+  load_tesla_lfp_balancing_settings(settings);
+  tesla_lfp_balancing_rearm = settings.getUInt("TESLABALREARM", 0);
 #ifndef SMALL_FLASH_DEVICE
   user_selected_bmw_i3_soc_havrla = settings.getUInt("BMWI3SOCHAVR", user_selected_bmw_i3_soc_havrla);
   if (user_selected_bmw_i3_soc_havrla > 2) {
@@ -436,6 +439,18 @@ void clear_wifi_sta_settings() {
   for (auto key : STATIC_IP_KEYS) {
     settings.saveString(key, "");
   }
+}
+
+void load_tesla_lfp_balancing_settings(BatteryEmulatorSettingsStore& settings) {
+  user_selected_tesla_lfp_balancing_soc100 = settings.getBool("TESLABAL100", false);
+  user_selected_tesla_lfp_balancing_resume = settings.getBool("TESLABALRES", false);
+  user_selected_tesla_lfp_balancing_delta_mV = constrain((int32_t)settings.getUInt("TESLABALMV", 10), 5, 50);
+  user_selected_tesla_lfp_balancing_hours = constrain((int32_t)settings.getUInt("TESLABALHOURS", 0), 0, 72);
+}
+
+void store_settings_tesla_lfp_balancing_rearm() {
+  BatteryEmulatorSettingsStore settings(false);
+  settings.saveUInt("TESLABALREARM", tesla_lfp_balancing_rearm);
 }
 
 void store_settings_equipment_stop() {
