@@ -632,8 +632,6 @@ class BmwI3Battery : public CanBattery {
   uint16_t BMW_328_days =
       9244;  //Time since 1.1.2000. Hacky implementation to make it think current date is 23rd April 2025
   uint32_t BMS_328_seconds_to_day = 0;  //Counter to keep track of days uptime
-  unsigned long previousMillisClock = 0;
-  void update_vehicle_clock(unsigned long currentMillis);
 
   bool battery_awake = false;
   bool battery_info_available = false;
