@@ -222,6 +222,31 @@ TEST_F(TeslaLfpSoc100Test, TheBleedTimeDecides) {
   }
 }
 
+// The main page never speaks about a bleed time that older battery software does not tell
+TEST_F(TeslaLfpSoc100Test, NoBleedTimeInTheTextsOfOlderSoftware) {
+  bms(false, -1);
+  full_charge();
+  run(29 * MIN);
+  EXPECT_EQ(text(), "Balancing: cell limit reached, pulsing allowed for up to 30 min");
+  run(2 * MIN);
+  EXPECT_EQ(text(), "Balancing: checking if it is needed");
+  run(2 * MIN);
+  EXPECT_EQ(text(), "Balancing: opening contactors");
+  run(MIN);
+  EXPECT_EQ(text(), "Balancing: waiting for the battery to start");
+  bms(true, -1);
+  run(MIN);
+  EXPECT_EQ(text(), "Balancing: active");
+
+  prepare();  // Newer software, the time still moves
+  full_charge();
+  for (int minute = 1; minute <= 31; minute++) {
+    bms(false, 1000 + minute % 2);
+    run(MIN);
+  }
+  EXPECT_EQ(text(), "Balancing: waiting for the bleed time estimate of the battery");
+}
+
 // As on 25 Dec on the pack: low after 30 minutes, high enough after 35
 TEST_F(TeslaLfpSoc100Test, AMovingBleedTimeGets15MinutesMore) {
   full_charge();

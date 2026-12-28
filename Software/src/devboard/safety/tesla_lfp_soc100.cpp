@@ -559,8 +559,9 @@ std::string get_tesla_lfp_soc100_status_text() {
               : last_not_started        ? " at full charge"
                                         : "");
     case State::Pulsing:
-      return std::string("Balancing: ") +
-             (now - started_ms < 30 * MINUTE ? charge_stop : "waiting for the bleed time estimate of the battery");
+      return std::string("Balancing: ") + (now - started_ms < 30 * MINUTE ? charge_stop
+                                           : packs.bms_tells ? "waiting for the bleed time estimate of the battery"
+                                                             : "checking if it is needed");
     case State::NotNeeded:
       return "Balancing: not needed";
     case State::WaitingForPause:

@@ -1636,6 +1636,37 @@ TEST_F(TeslaBatteryTest, TellsWhenTheCacIsNotMeasured) {
   EXPECT_FALSE(CalculatedContains(*pack_, "CAC Imbalance"));
 }
 
+// Frames of a pack with software of about 2022, bleeding with closed contactors (openinverter forum, 4 May 2023). Its page
+// 37 is empty although it bleeds, so there is no bleed time to show
+TEST_F(TeslaBatteryTest, DetailPageTellsTheBleedingOfOlderSoftwareWithoutATime) {
+  datalayer_extended.tesla.cac_layout = 0;  // Can be left over from another test
+  auto rows = [&] {
+    pack_->update_values();
+    const std::string page = DetailPage(*pack_);
+    const size_t start = page.find("<h4>Bleed");
+    return start == std::string::npos ? "" : page.substr(start, page.find("<h4>Isolation Resistance") - start);
+  };
+  EXPECT_EQ(rows(), "");  // Not heard from yet
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0xC0, 0xFE, 0xB9, 0x3F, 0x5D, 0xFF, 0x07, 0x52}));
+  EXPECT_EQ(datalayer_extended.tesla.cac_layout, 1);
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x24, 0x82, 0x03, 0x21, 0x03, 0x2F, 0x1B, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x01, 0x07, 0x00, 0x00, 0x04, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: Yes</h4>");
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: No</h4>");
+  for (int second = 0; second < 10; second++) {
+    pack_->update_values();
+  }
+  EXPECT_EQ(rows(), "");  // No news any more
+
+  // Newer software tells both
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: Yes</h4><h4>Bleed time needed: 0 h 34 min</h4>");
+}
+
 // The main values are open, the rest is behind "Show all values", the faults come after it
 TEST_F(TeslaBatteryTest, DetailPageShowsTheMainValuesFirst) {
   datalayer.battery.status.balancing_time_s = 17319;

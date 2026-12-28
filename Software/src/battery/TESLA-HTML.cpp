@@ -292,10 +292,12 @@ String TeslaHtmlRenderer::get_status_html() {
   static const char* noYes[] = {"No", "Yes"};
 
   const auto& status = core_data->status;
-  if (status.balancing_time_s >= 0) {
-    const uint32_t minutes = status.balancing_time_s / 60;
+  if (status.balancing_status != BALANCING_STATUS_UNKNOWN) {
     const bool bleeding = status.balancing_status == BALANCING_STATUS_ACTIVE;
     content += "<h4>Bleeding cells now: " + String(bleeding ? "Yes" : "No") + "</h4>";
+  }
+  if (status.balancing_time_s >= 0) {  // Older battery software does not tell it
+    const uint32_t minutes = status.balancing_time_s / 60;
     content += "<h4>Bleed time needed: " + String(minutes / 60) + " h " + String(minutes % 60) + " min</h4>";
   }
   if (tesla_lfp_soc100_active()) {
