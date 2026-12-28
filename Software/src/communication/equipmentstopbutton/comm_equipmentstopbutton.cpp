@@ -27,10 +27,10 @@ bool init_equipment_stop_button() {
     return false;
   }
 
-  //using external pullup resistors NC
+  // External resistors (2k to 3.3V via the switch, 10k pull-down): NC idles HIGH, NO idles LOW
   pinMode(pin, INPUT);
-  // Initialize the debounced button with NC switch type and equipment_button_debounce_duration debounce time
-  initDebouncedButton(equipment_stop_button, pin, NC, equipment_button_debounce_duration);
+  const SwitchType switch_type = (equipment_stop_behavior == STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH_NO) ? NO : NC;
+  initDebouncedButton(equipment_stop_button, pin, switch_type, equipment_button_debounce_duration);
 #ifdef HW_UNIFIED_S3
   // A board without that external pull-up may ask for the chip's own instead.
   pinMode(pin, board_config.equipment_stop_pull);
@@ -57,7 +57,9 @@ void monitor_equipment_stop_button() {
       // Changed to OFF – ending equipment stop.
       setBatteryPause(false, false, EquipmentStop::RESUME);
     }
-  } else if (equipment_stop_behavior == STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH) {
+  } else if (equipment_stop_behavior == STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH ||
+             equipment_stop_behavior == STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH_NO) {
+    // NC and NO only differ in the idle level, handled by the debouncer's SwitchType
     if (changed_state == RELEASED) {  // button is released
 
       if (timeSincePress < equipment_button_long_press_duration) {

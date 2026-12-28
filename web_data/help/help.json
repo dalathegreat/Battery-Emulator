@@ -66,7 +66,7 @@
     "QNHTC": "The sensor's zero point drift, followed between automatic calibrations. 0 is off. See [Temperature compensation](setup/hardware/shunt_qnhck2_16/#temperature-compensation).",
     "qnhzero": "Zero point used while Automatic calibration is off. Stop all current through the sensor, wait a few seconds and press Start. See [Manual calibration](setup/hardware/shunt_qnhck2_16/#manual-calibration).",
 
-    "EQSTOP": "Type of the optional equipment stop button. Latching: a normally closed latching switch, the stop is active while it is pressed. Momentary: a normally closed push switch, a short press stops, holding it for 15 seconds resumes. See [Equipment stop](setup/software/equipment_stop/).",
+    "EQSTOP": "Type of the optional equipment stop button. Latching: a normally closed latching switch, the stop is active while it is pressed. Momentary: a normally closed push switch, a short press stops, holding it for 15 seconds resumes. Momentary (NO): the same with a normally open push button on the same wiring (no wire-break detection). See [Equipment stop](setup/software/equipment_stop/).",
     "CNTCTRL": "Let the emulator drive the contactors and the precharge through GPIO pins. See [Contactor control via GPIO](setup/software/contactor_control_via_gpio_pins/).",
     "PRECHGMS": "Time in milliseconds the precharge should be active. Set it to account for the resistance and capacitance of your inverter. See [Contactor control via GPIO](setup/software/contactor_control_via_gpio_pins/#software-setup).",
     "NCCONTACTOR": "Extremely rare option. If configured, GPIO control logic will be inverted for operation with normally closed contactors.",

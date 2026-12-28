@@ -186,6 +186,8 @@ const char* name_for_button_type(STOP_BUTTON_BEHAVIOR behavior) {
       return "Latching";
     case STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH:
       return "Momentary";
+    case STOP_BUTTON_BEHAVIOR::MOMENTARY_SWITCH_NO:
+      return "Momentary (NO)";
     case STOP_BUTTON_BEHAVIOR::NOT_CONNECTED:
       return "Not connected";
     default:
