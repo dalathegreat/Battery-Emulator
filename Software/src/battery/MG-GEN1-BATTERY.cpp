@@ -591,9 +591,7 @@ void MgGen1Battery::got_battery_type(uint32_t type) {
     datalayer_battery->info.number_of_cells = number_of_cells;
     maxChargePowerW = max_power;
     maxDischargePowerW = max_power;
-    if (datalayer_battery->info.total_capacity_Wh == 0) {
-      datalayer_battery->info.total_capacity_Wh = total_capacity_Wh;
-    }
+    datalayer_battery->info.total_capacity_Wh = total_capacity_Wh;
   };
 
   auto force_lfp = [&]() {
