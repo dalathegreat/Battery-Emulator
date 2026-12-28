@@ -42,10 +42,13 @@ static constexpr int32_t DISCHARGE_HYSTERESIS_MV = 25;
 static constexpr int32_t MIN_TEMP_NMC_DC = -100;
 static constexpr int32_t MIN_TEMP_LFP_DC = 0;
 static constexpr int32_t MAX_TEMP_DC = 500;
-// Taper down to 0W at min temp with a linear gradient (affects charge only)
-static constexpr int32_t MIN_WATTS_PER_DC = 280;  // gradient is 14kW per 5dC
+// Taper down to 0W at min temp with a linear gradient (affects charge only).
+// The BMS limits aren't enough for LFP: at 50% SoC the ZS LFP map still allows
+// 26kW at 0°C and 14kW at -10°C, and they depend on its SoC, which can drift.
+static constexpr int32_t MIN_WATTS_PER_DC_NMC = 280;  // gradient is 14kW per 5°C
+static constexpr int32_t MIN_WATTS_PER_DC_LFP = 200;  // gradient is 20kW per 10°C
 // Taper down to 0W at max temp with a linear gradient (both charge and discharge)
-static constexpr int32_t MAX_WATTS_PER_DC = 140;  // gradient is 14kW per 10dC
+static constexpr int32_t MAX_WATTS_PER_DC = 140;  // gradient is 14kW per 10°C
 
 // UDS sequence timeouts (in 100ms ticks)
 static constexpr uint16_t MG_UDS_TIMEOUT_SESSION_CONTROL = 10;
@@ -231,6 +234,8 @@ void MgGen1Battery::update_values() {
   // Temperature-based power derating:
 
   const int32_t MIN_TEMP_DC = datalayer_battery->info.chemistry == LFP ? MIN_TEMP_LFP_DC : MIN_TEMP_NMC_DC;
+  const int32_t MIN_WATTS_PER_DC =
+      datalayer_battery->info.chemistry == LFP ? MIN_WATTS_PER_DC_LFP : MIN_WATTS_PER_DC_NMC;
 
   const int32_t temp_high_max_power_W =
       battery_power_by_high_temp(datalayer_battery->status.temperature_max_dC, MAX_TEMP_DC, MAX_WATTS_PER_DC);
