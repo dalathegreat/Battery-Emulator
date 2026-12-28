@@ -8,21 +8,15 @@
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 
-// If true, SoC doesn't affect the charge/discharge power, and gets pinned at
-// 1%/98% if the cells aren't empty/full yet (and forced to 0%/100 if they are).
-// This means that cellvoltages alone become the determiner for charge/discharge
-// power and termination.
+// If true, the reported SoC gets pinned at 1%/98% if the cells aren't empty/full
+// yet (and forced to 0%/100% if they are), so that a drifted SoC doesn't stop
+// charge/discharge early. The BMS limits (0x172) still depend on the BMS's own
+// SoC and apply either way.
 #ifdef MGGEN1_DISABLE_SOC_TAPERING
 static constexpr bool DISABLE_SOC_TAPERING = true;
 #else
 static constexpr bool DISABLE_SOC_TAPERING = false;
 #endif
-
-// SoC-based power derating
-
-static constexpr uint16_t DERATE_CHARGE_ABOVE_SOC = 9500;    // in 0.01% units
-static constexpr uint16_t DERATE_DISCHARGE_BELOW_SOC = 500;  // in 0.01% units
-static constexpr uint16_t DISCHARGE_MIN_SOC = 0;
 
 // Cell-voltage-based power derating
 
@@ -73,35 +67,6 @@ static int32_t battery_linear_taper(int32_t input, int32_t input_min, int32_t in
   } else {
     // Linear interpolation
     return output_min + ((output_max - output_min) * (input - input_min)) / (input_max - input_min);
-  }
-}
-
-/* SoC based charge derating: full max_charge_power up to derate_above_soc (in
-   0.01% units), then a linear taper down to trickle_charge_power at 100%. */
-static uint32_t battery_charge_power_by_soc(uint32_t soc, uint32_t max_charge_power, uint32_t trickle_charge_power,
-                                            uint16_t derate_above_soc) {
-  if (soc <= derate_above_soc) {
-    return max_charge_power;
-  } else if (soc >= 10000) {
-    return trickle_charge_power;
-  } else {
-    // Linear derate
-    return max_charge_power -
-           ((max_charge_power - trickle_charge_power) * (soc - derate_above_soc)) / (10000 - derate_above_soc);
-  }
-}
-
-/* SoC based discharge derating: full max_discharge_power down to
-   derate_below_soc (in 0.01% units), then a linear taper down to 0 at min_soc. */
-static uint32_t battery_discharge_power_by_soc(uint32_t soc, uint32_t max_discharge_power, uint16_t min_soc,
-                                               uint16_t derate_below_soc) {
-  if (soc >= derate_below_soc) {
-    return max_discharge_power;
-  } else if (soc <= min_soc) {
-    return 0;
-  } else {
-    // Linear derate
-    return max_discharge_power - ((max_discharge_power * (derate_below_soc - soc)) / (derate_below_soc - min_soc));
   }
 }
 
@@ -214,19 +179,23 @@ String MgGen1Battery::get_uds_info_html() {
 void MgGen1Battery::update_values() {
 
   // Calculate the remaining capacity.
-  uint32_t remaining =
-      (datalayer_battery->info.total_capacity_Wh * (datalayer_battery->status.real_soc - DISCHARGE_MIN_SOC)) /
-      (10000 - DISCHARGE_MIN_SOC);
+  uint32_t remaining = (datalayer_battery->info.total_capacity_Wh * datalayer_battery->status.real_soc) / 10000;
   if (remaining > 0) {
     datalayer_battery->status.remaining_capacity_Wh = remaining;
   } else {
     datalayer_battery->status.remaining_capacity_Wh = 0;
   }
 
-  // Initial limits are the maximum
+  int32_t max_charge_power_W = 0;
+  int32_t max_discharge_power_W = 0;
 
-  int32_t max_charge_power_W = maxChargePowerW;
-  int32_t max_discharge_power_W = maxDischargePowerW;
+  // BMS-reported power limits (0x172).
+  if (bmsLimitValidTime > 0) {
+    max_charge_power_W = bmsChargeLimitW;
+    max_discharge_power_W = bmsDischargeLimitW;
+    // Decay by one per second
+    bmsLimitValidTime--;
+  }
 
   // Cellvoltage-based power derating
 
@@ -273,19 +242,10 @@ void MgGen1Battery::update_values() {
     max_charge_power_W = temp_low_max_power_W;
   }
 
-  // SoC-based power derating
-
-  const int32_t soc_max_charge_power_W =
-      battery_charge_power_by_soc(datalayer_battery->status.real_soc, maxChargePowerW, 0, DERATE_CHARGE_ABOVE_SOC);
-
-  const int32_t soc_max_discharge_power_W = battery_discharge_power_by_soc(
-      datalayer_battery->status.real_soc, maxDischargePowerW, DISCHARGE_MIN_SOC, DERATE_DISCHARGE_BELOW_SOC);
-
   // SoC updating with optional pinning
 
   if (DISABLE_SOC_TAPERING) {
     // Pin SoC at 1%/98% if cells aren't empty/full yet.
-    // We ignore the SoC based limiting.
     if (voltageAtCellMin) {
       max_discharge_power_W = 0;  // Extra check for safety
       datalayer_battery->status.real_soc = 0;
@@ -302,14 +262,6 @@ void MgGen1Battery::update_values() {
       datalayer_battery->status.real_soc = soc;
     }
   } else {
-    // Apply SoC limiting
-    if (soc_max_charge_power_W < max_charge_power_W) {
-      max_charge_power_W = soc_max_charge_power_W;
-    }
-    if (soc_max_discharge_power_W < max_discharge_power_W) {
-      max_discharge_power_W = soc_max_discharge_power_W;
-    }
-
     // Note: the cell-voltage helpers above latch the power to zero while
     // tripped, so no extra voltage checks are needed here.
     datalayer_battery->status.real_soc = soc;
@@ -319,10 +271,12 @@ void MgGen1Battery::update_values() {
   datalayer_battery->status.max_discharge_power_W = max_discharge_power_W > 0 ? max_discharge_power_W : 0;
 
   if (++limit_message_counter > 600) {
-    logging.printf("[MG] CHARGE: SoC: %d, Cell: %d, TempH: %d, TempL: %d, Final: %d\n", soc_max_charge_power_W,
-                   cell_max_charge_power_W, temp_high_max_power_W, temp_low_max_power_W, max_charge_power_W);
-    logging.printf("[MG] DISCHARGE: SoC: %d, Cell: %d, TempH: %d, TempL: %d, Final: %d\n", soc_max_discharge_power_W,
-                   cell_max_discharge_power_W, temp_high_max_power_W, temp_low_max_power_W, max_discharge_power_W);
+    logging.printf("[MG] CHARGE: Cell: %d, TempH: %d, TempL: %d, Final: %d\n", cell_max_charge_power_W,
+                   temp_high_max_power_W, temp_low_max_power_W, max_charge_power_W);
+    logging.printf("[MG] DISCHARGE: Cell: %d, TempH: %d, TempL: %d, Final: %d\n", cell_max_discharge_power_W,
+                   temp_high_max_power_W, temp_low_max_power_W, max_discharge_power_W);
+    logging.printf("[MG] BMS limits: charge %d, discharge %d, fresh: %d\n", bmsChargeLimitW, bmsDischargeLimitW,
+                   bmsLimitValidTime);
     limit_message_counter = 0;
   }
 
@@ -353,6 +307,27 @@ void MgGen1Battery::announce_contactor_state(bool state) {
   if (allowed_contactor_closing == nullptr) {
     datalayer.system.status.battery_allows_contactor_closing = state;
   }
+}
+
+/* BMS power limits (0x172). Four big-endian 11-bit fields in 0.2kW units, each
+   pair separated by two flag bits (0 in normal running, 1 in the all-ones
+   startup frames):
+     bits  0-10 discharge, continuous   11-12 flags   13-23 charge, continuous
+     bits 24-34 discharge, peak         35-36 flags   37-47 charge, peak
+   A raw value of 0x7FF is invalid. We use the continuous (lower or equal) pair.
+   In AC charge mode (0x297 = 01/06) continuous discharge drops to 3.0kW.
+   0x171 bits 32-41 carry the peak discharge limit as a current (1A units,
+   = peak discharge W / pack V). */
+bool MgGen1Battery::decode_bms_limits(const uint8_t* d, int32_t* discharge_W, int32_t* charge_W) {
+  const uint16_t discharge = (d[0] << 3) | (d[1] >> 5);
+  const uint8_t flags = (d[1] >> 3) & 0x03;
+  const uint16_t charge = ((d[1] & 0x07) << 8) | d[2];
+  if (discharge == 0x7FF || charge == 0x7FF || flags != 0) {
+    return false;
+  }
+  *discharge_W = discharge * 200;
+  *charge_W = charge * 200;
+  return true;
 }
 
 void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
@@ -391,6 +366,15 @@ void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       break;
+    case 0x172: {
+      int32_t discharge_W, charge_W;
+      if (decode_bms_limits(rx_frame.data.u8, &discharge_W, &charge_W)) {
+        bmsDischargeLimitW = discharge_W;
+        bmsChargeLimitW = charge_W;
+        bmsLimitValidTime = BMS_LIMIT_TIMEOUT;
+      }
+      break;
+    }
     case 0x297:
       // Contains battery status in rx_frame.data.u8[1]
       // Presumed mapping:
