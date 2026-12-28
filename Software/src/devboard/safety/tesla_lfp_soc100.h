@@ -15,6 +15,8 @@
 // Older battery software only tells if it is bleeding, not how much time it needs. Then a cell delta of 50 mV at full charge
 // opens the contactors, and balancing ends by the cell delta or after an hour without bleeding. When the BMS does not even
 // tell if it is bleeding, the contactors are closed 12 hours after its last word.
+//
+// With "Inverter run entirely offgrid" the house has no other source, so only the user opens the contactors.
 
 // Settings with their NVM keys, in use as soon as they are saved
 extern bool user_selected_tesla_lfp_balancing_soc100;       // TESLABAL100

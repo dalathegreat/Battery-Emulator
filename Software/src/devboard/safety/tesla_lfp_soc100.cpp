@@ -437,7 +437,7 @@ void update_tesla_lfp_soc100(uint32_t now) {
         if (packs.soc_pptt >= FULL_CHARGE_PPTT) {
           end_run();  // No check straight after the user has closed them
         }
-      } else if (!manual &&
+      } else if (!manual && !user_selected_inverter_offgrid &&
                  (packs.soc_pptt >= 10000 || (packs.soc_pptt >= 5000 && (packs.cell_limit || packs.pack_limit)))) {
         start_check(now);
       }
@@ -548,6 +548,9 @@ std::string get_tesla_lfp_soc100_status_text() {
   switch (state) {
     case State::WaitingForRearm:
     case State::Armed:
+      if (user_selected_inverter_offgrid) {
+        return "Balancing: only by hand, inverter is offgrid";
+      }
       return std::string(last_not_started            ? "Balancing: did not start last time. Next try"
                          : tesla_lfp_balancing_rearm ? "Balancing: next check"
                                                      : "Balancing: waiting for full charge") +

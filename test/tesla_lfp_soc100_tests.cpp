@@ -38,6 +38,7 @@ class TeslaLfpSoc100Test : public ::testing::Test {
     user_selected_battery_type = BatteryType::None;
     user_selected_battery_chemistry = battery_chemistry_enum::NMC;
     user_selected_tesla_lfp_version = 0;
+    user_selected_inverter_offgrid = false;
     emulator_pause_request_ON = false;
     emulator_pause_status = NORMAL;
     set_millis64(0);
@@ -130,6 +131,7 @@ TEST_F(TeslaLfpSoc100Test, FullChargeStartsTheCheck) {
       {"pack not heard from", false, [&] { pack->status.CAN_battery_still_alive = 0, cells(3650, 3600); }},
       {"manual balancing", false,
        [&] { datalayer.battery_settings.user_requests_balancing = true, cells(3650, 3600); }},
+      {"offgrid", false, [&] { user_selected_inverter_offgrid = true, cells(3650, 3600); }},
       {"setting off", false, [&] { user_selected_tesla_lfp_balancing_soc100 = false, cells(3650, 3600); }},
       {"BYD Blade", true, [&] { user_selected_tesla_lfp_version = 3, cells(3650, 3600); }},
       {"other LFP version", false, [&] { user_selected_tesla_lfp_version = 0, cells(3650, 3600); }},
@@ -137,6 +139,7 @@ TEST_F(TeslaLfpSoc100Test, FullChargeStartsTheCheck) {
       {"other battery", false, [&] { user_selected_battery_type = BatteryType::TeslaModelSX, cells(3650, 3600); }},
   };
   for (const Case& one : all) {
+    user_selected_inverter_offgrid = false;
     SetUp();
     one.change();
     for (int second = 1; second <= 2; second++) {
@@ -690,6 +693,33 @@ TEST_F(TeslaLfpSoc100Test, OpenedByTheUserOrARebootOnlyShowsTheProgress) {
   setBatteryPause(false, false, EquipmentStop::RESUME);
   run(H);
   EXPECT_EQ(text(), "Balancing: next check after the SOC has been below 95%");
+}
+
+// The house has no other source: only the user opens the contactors, and closes them
+TEST_F(TeslaLfpSoc100Test, OffgridItDoesNotStartByItself) {
+  user_selected_inverter_offgrid = user_selected_tesla_lfp_balancing_resume = true;
+  for (uint16_t soc : {5500, 9900, 10000}) {
+    pack->status.real_soc = soc;
+    cells(3650, 3400);
+    bms(false, 9000);
+    run(2 * H);
+    EXPECT_EQ(text(), "Balancing: only by hand, inverter is offgrid");
+    EXPECT_FALSE(paused() || open());
+  }
+  setBatteryPause(true, false, EquipmentStop::STOP);
+  run(MIN);
+  bms(true, 9000);
+  run(5);
+  EXPECT_EQ(text(), "Balancing: active, about 7 h left");
+  cells(3480, 3475);
+  bms(false, 0);
+  run(H);
+  EXPECT_EQ(text(), "Balancing: finished. You can close the contactors");
+  EXPECT_TRUE(open());
+  setBatteryPause(false, false, EquipmentStop::RESUME);
+  run(H);
+  EXPECT_EQ(text(), "Balancing: only by hand, inverter is offgrid");
+  EXPECT_FALSE(open());
 }
 
 TEST_F(TeslaLfpSoc100Test, SwitchedOffWhileOpening) {
