@@ -30,10 +30,10 @@ static const uint16_t NMC_WORKING_MIN_MV = 3300;
 static const uint16_t LFP_WORKING_MAX_MV = 3500;
 static const uint16_t LFP_WORKING_MIN_MV = 3000;
 
-static constexpr int32_t CHARGE_TAPER_MV = 50;
+static constexpr int32_t CHARGE_TAPER_MV = 100;
 static constexpr int32_t CHARGE_HYSTERESIS_MV = 10;
 
-static constexpr int32_t DISCHARGE_TAPER_MV = 50;
+static constexpr int32_t DISCHARGE_TAPER_MV = 100;
 static constexpr int32_t DISCHARGE_HYSTERESIS_MV = 25;
 
 // Temperature-based power derating
@@ -197,6 +197,14 @@ void MgGen1Battery::update_values() {
     bmsLimitValidTime--;
   }
 
+  // Hard power caps (zero until the pack is identified)
+  if (maxChargePowerW < max_charge_power_W) {
+    max_charge_power_W = maxChargePowerW;
+  }
+  if (maxDischargePowerW < max_discharge_power_W) {
+    max_discharge_power_W = maxDischargePowerW;
+  }
+
   // Cellvoltage-based power derating
 
   const uint32_t CELL_VOLTAGE_WORKING_MAX_MV =
@@ -204,7 +212,7 @@ void MgGen1Battery::update_values() {
   const uint32_t CELL_VOLTAGE_WORKING_MIN_MV =
       datalayer_battery->info.chemistry == LFP ? LFP_WORKING_MIN_MV : NMC_WORKING_MIN_MV;
 
-  // Taper linearly to zero over a 50mV window, then latch at zero (with
+  // Taper linearly to zero over a 100mV window, then latch at zero (with
   // hysteresis) until the cell voltage recovers past the trip threshold.
   const int32_t cell_max_charge_power_W =
       battery_charge_power_by_cell_max(datalayer_battery->status.cell_max_voltage_mV, CELL_VOLTAGE_WORKING_MAX_MV,
@@ -586,24 +594,24 @@ void MgGen1Battery::got_battery_type(uint32_t type) {
 
   if (type == BATTERY_TYPE_MG_HS_PHEV) {
     logging.println("[MG] Detected MG HS PHEV battery (90s)");
-    setup_battery(type, 90, 14000, 16600);
+    setup_battery(type, 90, 50000, 16600);
   } else if (type == BATTERY_TYPE_MG_ZS_44_NMC) {
     logging.println("[MG] Detected MG ZS EV battery (108s)");
-    setup_battery(type, 108, 14000, 44500);
+    setup_battery(type, 108, 50000, 44500);
   } else if (type == BATTERY_TYPE_MG5_50_LFP) {
     logging.println("[MG] Detected MG5 50kWh LFP (120s)");
-    setup_battery(type, 120, 14000, 50300);
+    setup_battery(type, 120, 50000, 50300);
     // Force the chemistry to LFP (for safety)
     force_lfp();
   } else if (type == BATTERY_TYPE_MG5_52_NMC) {
     logging.println("[MG] Detected MG5 52kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 52000);
+    setup_battery(type, 96, 50000, 52000);
   } else if (type == BATTERY_TYPE_MG5_61_NMC) {
     logging.println("[MG] Detected MG5 61kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 61100);
+    setup_battery(type, 96, 50000, 61100);
   } else if (type == BATTERY_TYPE_MG5_69_NMC) {
     logging.println("[MG] Detected MG5 69.9kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 69900);
+    setup_battery(type, 96, 50000, 69900);
   } else {
     char buf[128];
     print_chars_or_hex(buf, pid_nstc_serial, sizeof(pid_nstc_serial));

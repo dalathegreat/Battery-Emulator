@@ -101,9 +101,9 @@ class MgGen1Battery : public UdsCanBattery {
   unsigned long previousMillis10 = 0;
   unsigned long previousMillis20 = 0;
 
-  // Charge/discharge power limits and derating thresholds.
-  uint16_t maxChargePowerW = 11000;
-  uint16_t maxDischargePowerW = 11000;
+  // Hard caps on charge/discharge power. Zero until the pack is identified.
+  uint16_t maxChargePowerW = 0;
+  uint16_t maxDischargePowerW = 0;
   // BMS-reported power limits from 0x172, and how many
   // seconds they remain fresh for.
   int32_t bmsChargeLimitW = 0;

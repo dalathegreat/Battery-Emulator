@@ -72,4 +72,53 @@ TEST(MgGen1LimitsTest, FollowsBmsLimitsNearFullAndEmpty) {
   }
 }
 
+// Feeds BMS limits above the cap (154kW discharge, 54.2kW charge), with the
+// temperature (10C) well away from any derating.
+void run_with_high_bms_limits(MgGen1Battery& battery, uint16_t cell_mV = 3700) {
+  feed(battery, 0x172, {0x60, 0x41, 0x0F, 0x60, 0x41, 0x0F, 0x00, 0x00});
+  const uint8_t hi = cell_mV >> 8, lo = cell_mV & 0xFF;
+  feed(battery, 0x173, {0x00, 0x00, 0xC8, 0xC8, hi, lo, hi, lo});
+  datalayer.battery.status.temperature_min_dC = 100;
+  datalayer.battery.status.temperature_max_dC = 100;
+  battery.update_values();
+}
+
+TEST(MgGen1LimitsTest, NoPowerUntilIdentifiedThenCapped) {
+  datalayer = DataLayer();
+  MgGen1Battery battery;
+  battery.setup();
+  run_with_high_bms_limits(battery);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+
+  // An unknown pack still gets nothing.
+  battery.got_battery_type(0x58585858);
+  run_with_high_bms_limits(battery);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+
+  battery.got_battery_type(0x36504544);  // MG5 52kWh NMC
+  run_with_high_bms_limits(battery);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 50000u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 50000u);
+}
+
+TEST(MgGen1LimitsTest, CellVoltageTapersOver100mV) {
+  const struct {
+    uint16_t cell_mV;
+    uint32_t charge_W;
+    uint32_t discharge_W;
+  } cases[] = {{3300, 50000, 0},     {3350, 50000, 25000}, {3400, 50000, 50000},
+               {4100, 50000, 50000}, {4150, 25000, 50000}, {4200, 0, 50000}};
+  for (const auto& c : cases) {
+    datalayer = DataLayer();
+    MgGen1Battery battery;
+    battery.setup();
+    battery.got_battery_type(0x36504544);  // MG5 52kWh NMC
+    run_with_high_bms_limits(battery, c.cell_mV);
+    EXPECT_EQ(datalayer.battery.status.max_charge_power_W, c.charge_W) << c.cell_mV << " mV";
+    EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, c.discharge_W) << c.cell_mV << " mV";
+  }
+}
+
 }  // namespace
