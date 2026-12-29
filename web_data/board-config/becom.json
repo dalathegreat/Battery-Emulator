@@ -108,7 +108,6 @@
       "name": "BMS power",
       "enabled": true,
       "active_low": true,
-      "always_on": false,
       "reset_hold": true,
       "notes": "Inverted in hardware: driving IO1 high removes power from the battery.",
       "gpio": {

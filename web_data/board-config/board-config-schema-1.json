@@ -548,12 +548,12 @@
           "$ref": "#/definitions/notes"
         },
         "active_low": {
-          "description": "True when driving the pin HIGH removes power from the BMS.",
+          "description": "True when driving the pin HIGH removes power from the BMS. It goes by the BMS supply, not by the input of a relay in between: an active-low relay module that feeds the BMS through its NC contact needs false.",
           "type": "boolean",
           "default": false
         },
         "always_on": {
-          "description": "Hold BMS power asserted unconditionally, for boards where the pin collides with nothing and the BMS should never be cut.",
+          "description": "Switch BMS power on at boot even when neither BMS power reset is enabled in the web UI, for boards where the BMS has no power while the pin is undriven. An enabled reset still cuts it.",
           "type": "boolean",
           "default": false
         },
