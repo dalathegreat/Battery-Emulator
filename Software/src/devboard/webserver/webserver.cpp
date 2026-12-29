@@ -76,6 +76,7 @@ static MyTimer ota_progress_timer = MyTimer(1000);
 #include "events_html.h"
 #include "index_html.h"
 #include "settings_html.h"
+#include "spi_debug_html.h"
 
 MyTimer ota_timeout_timer = MyTimer(15000);
 bool ota_active = false;
@@ -257,6 +258,10 @@ void canReplayTask(void* param) {
 
         currentFrame.FD = (datalayer.system.info.can_replay_interface == CANFD_NATIVE) ||
                           (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518) ||
+#ifdef HW_UNIFIED_S3
+                          (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_3) ||
+                          (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_4) ||
+#endif
                           (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_2);
         currentFrame.ext_ID = (currentFrame.ID > 0x7F0);
 
@@ -649,6 +654,16 @@ void init_webserver() {
   // Route for going to event log web page
   def_route_with_auth("/events", server, HTTP_GET, [](AsyncWebServerRequest* request) { send_events_page(request); });
 
+#ifndef SMALL_FLASH_DEVICE
+  // SPI metrics. Each answers 404 while no SPI bus is in use.
+  def_route_with_auth("/spidebug", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_send_page(request); });
+  def_route_with_auth("/spidebugData", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_send_data(request); });
+  def_route_with_auth("/spidebugTiming", server, HTTP_GET,
+                      [](AsyncWebServerRequest* request) { spi_debug_set_timing(request); });
+#endif  // SMALL_FLASH_DEVICE
+
   // Route for clearing all events
   def_route_with_auth("/clearevents", server, HTTP_GET, [](AsyncWebServerRequest* request) {
     request_reset_all_events();
@@ -760,7 +775,11 @@ void init_webserver() {
           };
           auto isCan = [](uint32_t interface) {
             return interface >= (uint32_t)comm_interface::CanNative &&
+#ifdef HW_UNIFIED_S3
+                   interface <= (uint32_t)comm_interface::CanFdAddonMcp2518_4;
+#else
                    interface <= (uint32_t)comm_interface::CanFdAddonMcp2518_2;
+#endif
           };
 
           auto batteryType =
@@ -2302,6 +2321,9 @@ static const char main_page_buttons_unconfigured[] =
     R"html(</div><style>#P0,#P1,#E0,#E1{display:none!important}</style><i id='P0'></i><i id='P1'></i><button onclick="location='/hardware'">Hardware configuration</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/update'">Perform OTA update</button> )html";
 #endif  // HW_UNIFIED_S3
 static const char main_page_log_button[] = "<button onclick=\"location='/log'\">Log</button> ";
+#ifndef SMALL_FLASH_DEVICE
+static const char main_page_spi_button[] = "<button onclick=\"location='/spidebug'\">SPI metrics</button> ";
+#endif  // SMALL_FLASH_DEVICE
 static const char main_page_more_buttons[] =
     "<button onclick='Events()'>Events</button> <button onclick='askReboot()'>Reboot Emulator</button> ";
 static const char main_page_logout_button[] = "<button onclick=\"location='/logout'\">Logout</button>";
@@ -2501,6 +2523,11 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
       ) {
         add_part(page, main_page_log_button);
       }
+#ifndef SMALL_FLASH_DEVICE
+      if (spi_debug_available()) {
+        add_part(page, main_page_spi_button);
+      }
+#endif  // SMALL_FLASH_DEVICE
     }
     add_part(page, main_page_more_buttons);
     if (webserver_auth) {
