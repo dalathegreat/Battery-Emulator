@@ -143,7 +143,7 @@
       "id": "i2c_gpio1_2",
       "name": "I2C (IO1/2)",
       "enabled": false,
-      "notes": "Shared by the display and the precharge DAC; enable it with them. Alternative to statusled: SCL shares IO2, so enable one or the other, never both.",
+      "notes": "Shared by the display and the precharge DAC; enable it with them. SDA shares IO1 with the current sensor input and SCL shares IO2 with the status LED, so neither of those can be enabled with it.",
       "freq_hz": 400000,
       "gpio": {
         "sda": 1,

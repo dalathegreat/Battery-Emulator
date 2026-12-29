@@ -57,6 +57,7 @@ struct PortRow {
   // can say which components run on them.
   bool has_interface = false;
   comm_interface interface = comm_interface::Modbus;
+  bool on_usb_pins = false;  // one of its pins is IO19 or IO20
 };
 
 struct ConfigIssue {
@@ -195,10 +196,12 @@ struct BoardConfig {
 
   // Discrete I/O
   gpio_num_t equipment_stop = GPIO_NUM_NC;
-  uint8_t equipment_stop_pull = INPUT;  // pinMode(); the other boards fit an external pull-up
+  uint8_t equipment_stop_pull = INPUT;    // pinMode(); the other boards fit an external pull-down
+  bool equipment_stop_active_low = true;  // LOW means stop, as on the other boards
   gpio_num_t ap_button = GPIO_NUM_NC;
   uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
   bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
+  bool usb_pins_claimed = false;          // an active port uses IO19 or IO20, so the board runs without USB
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 
