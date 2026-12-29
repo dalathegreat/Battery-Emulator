@@ -12,8 +12,8 @@
     {
       "type": "statusled",
       "name": "Status LED",
-      "enabled": false,
-      "notes": "The board has no user LED, and IO2 is not connected to anything. Move the pin to a free header pin and enable this port to wire an external one.",
+      "enabled": true,
+      "notes": "The board has no LED of its own. An external one goes on the 4-pin SH1.0 connector, which carries IO2, 3V3 and GND.",
       "led_count": 1,
       "max_brightness": 40,
       "gpio": {
@@ -113,10 +113,10 @@
     {
       "type": "current_sensor_adc",
       "name": "Current sensor input",
-      "enabled": false,
-      "notes": "On header P1-20 (IO9, ADC1 channel 8). Shares IO9 with the SMA enable input and battery wake-up wup2, so only one of the three can be enabled.",
+      "enabled": true,
+      "notes": "On IO1 of the 4-pin SH1.0 connector (ADC1 channel 0), next to the status LED's IO2, 3V3 and GND.",
       "gpio": {
-        "pin": 9
+        "pin": 1
       }
     },
     {
@@ -132,8 +132,8 @@
     {
       "type": "sma_enable",
       "name": "SMA inverter contactor enable",
-      "enabled": false,
-      "notes": "Shares IO9 with battery_wakeup wup2 and the current sensor input; only one of the three can be enabled.",
+      "enabled": true,
+      "notes": "Shares IO9 with battery_wakeup wup2; only one of the two can be enabled.",
       "gpio": {
         "pin": 9
       }
@@ -142,7 +142,7 @@
       "type": "battery_wakeup",
       "name": "Battery wake-up",
       "enabled": false,
-      "notes": "wup1 collides with the second battery contactor output and wup2 with the SMA enable input and the current sensor input. Enable only for a battery that needs wake-up, and disable the ports it displaces.",
+      "notes": "wup1 collides with the second battery contactor output and wup2 with the SMA enable input. Enable only for a battery that needs wake-up, and disable the two ports it displaces.",
       "gpio": {
         "wup1": 8,
         "wup2": 9
