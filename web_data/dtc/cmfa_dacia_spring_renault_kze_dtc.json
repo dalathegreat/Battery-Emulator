@@ -13,7 +13,7 @@
   },
   {
     "dtc": "P1B1E1C",
-    "l_dsc": "Unknown, does not affect operation"
+    "l_dsc": "Unknown, does not affect operation. Too low 12V battery voltage can cause it. Raise voltage above 13.5V!"
   },
   {
     "dtc": "P1B0016",
