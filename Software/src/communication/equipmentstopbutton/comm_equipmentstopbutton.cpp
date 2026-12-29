@@ -27,13 +27,17 @@ bool init_equipment_stop_button() {
     return false;
   }
 
-  //using external pullup resistors NC
+  // NC switch to 3.3 V with an external pull-down, so LOW means pressed
   pinMode(pin, INPUT);
+#ifdef HW_UNIFIED_S3
+  // The debouncer's NC is pressed when LOW and its NO when HIGH, whatever the switch itself is
+  initDebouncedButton(equipment_stop_button, pin, board_config.equipment_stop_active_low ? NC : NO,
+                      equipment_button_debounce_duration);
+  // A board without that external pull-down may ask for the chip's own resistor instead.
+  pinMode(pin, board_config.equipment_stop_pull);
+#else
   // Initialize the debounced button with NC switch type and equipment_button_debounce_duration debounce time
   initDebouncedButton(equipment_stop_button, pin, NC, equipment_button_debounce_duration);
-#ifdef HW_UNIFIED_S3
-  // A board without that external pull-up may ask for the chip's own instead.
-  pinMode(pin, board_config.equipment_stop_pull);
 #endif
 
   return true;
