@@ -29,8 +29,8 @@ rebooting unlocks the rest.
 The upload path never destroys a working configuration:
 
 1. the uploaded file is parsed and validated entirely in RAM;
-2. on success it is written as `/board.json.new`, the previous file is kept as
-   `/board.json.bak`, and the new one is renamed into place;
+2. on success the previous file is renamed to `/board.json.bak` and the new one is
+   written as `/board.json`; if that write fails, the previous file is put back;
 3. on failure nothing is written and the findings are shown on the upload page.
 
 If a file that was valid at upload time fails to load at boot - a corrupted
