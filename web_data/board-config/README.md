@@ -245,7 +245,8 @@ driven.
 |---|---|---|
 | 22-25 | Do not exist on this chip | error |
 | 26-32 | SPI flash | error |
-| 19, 20 | USB Serial/JTAG, in use because USB CDC is enabled | error |
+| 19, 20 | The USB port's D- and D+. USB-JTAG is disabled while an active port uses either | warning |
+| 20 driven as an output | Held high by the USB pull-up from reset until the firmware starts | warning |
 | Any pin used twice by enabled ports | Conflict | error |
 | 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
 | 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine, and then a file without `longpress_reset` has no AP button, rather than one that fights the LED | none |
@@ -263,6 +264,21 @@ BECom drives precharge from IO45. That works because the module has the VDD_SPI
 eFuse burned, but it is a module property the firmware cannot verify, so it says so
 and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
+
+### IO19 and IO20
+
+These two start out on the chip's USB Serial/JTAG controller. When an active port uses
+either of them, the firmware takes both off USB before it sets up any port, and does not
+start USB serial. The board then no longer shows up on a computer, the USB logging options
+do nothing, and flashing over USB needs BOOT held while the board resets or powers up, with
+whatever is wired to the two pins disconnected. The web UI and OTA updates are unaffected,
+and USB is back once a file that leaves both pins alone is loaded.
+
+On a board whose USB connector is wired to these pins, leave the connector empty while a
+port uses them: a computer drives both lines, and many chargers tie them together.
+
+Prefer IO19 for an output. USB holds IO20 high from reset until the firmware starts, so a
+contactor on it would close at every reset, unless the output is `active_low`.
 
 ## Files
 

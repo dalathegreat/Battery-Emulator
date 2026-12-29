@@ -87,6 +87,11 @@ void register_transmitter(Transmitter* transmitter) {
 
 // Initialization functions
 void init_serial() {
+#ifdef HW_UNIFIED_S3
+  if (board_config.usb_pins_claimed) {
+    return;  // Serial is the USB port, and starting it would take IO19 and IO20 back
+  }
+#endif
   // Init Serial monitor
   // Buffered TX so CAN-log bursts are absorbed instead of dropped; also makes
   // availableForWrite() report ring-buffer space rather than raw FIFO space.
