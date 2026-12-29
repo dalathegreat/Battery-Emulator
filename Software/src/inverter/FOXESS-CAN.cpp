@@ -79,12 +79,12 @@ void FoxessCanInverter::
   }
 
   FOXESS_1876.data.u8[1] = (uint8_t)0;  //Unused
-  FOXESS_1876.data.u8[2] = (uint8_t)datalayer.aggregate.cell_max_voltage_mV;
-  FOXESS_1876.data.u8[3] = (datalayer.aggregate.cell_max_voltage_mV >> 8);
+  FOXESS_1876.data.u8[2] = (uint8_t)cell_tweaked_max_voltage_mV;
+  FOXESS_1876.data.u8[3] = (cell_tweaked_max_voltage_mV >> 8);
   FOXESS_1876.data.u8[4] = (uint8_t)0;  //Unused
   FOXESS_1876.data.u8[5] = (uint8_t)0;  //Unused
-  FOXESS_1876.data.u8[6] = (uint8_t)datalayer.aggregate.cell_min_voltage_mV;
-  FOXESS_1876.data.u8[7] = (datalayer.aggregate.cell_min_voltage_mV >> 8);
+  FOXESS_1876.data.u8[6] = (uint8_t)cell_tweaked_min_voltage_mV;
+  FOXESS_1876.data.u8[7] = (cell_tweaked_min_voltage_mV >> 8);
 
   //BMS_ErrorsBrand
   //0x1877 b0 appears to be an error code, 0x02 when pack is in error.
@@ -230,8 +230,8 @@ void FoxessCanInverter::
 
   //Cellvoltages
   /*
-  FOXESS_0C1D.data.u8[0] = (uint8_t)datalayer.aggregate.cell_max_voltage_mV;
-  FOXESS_0C1D.data.u8[1] = (datalayer.aggregate.cell_max_voltage_mV >> 8);
+  FOXESS_0C1D.data.u8[0] = (uint8_t)cell_tweaked_max_voltage_mV;
+  FOXESS_0C1D.data.u8[1] = (cell_tweaked_max_voltage_mV >> 8);
   FOXESS_0C1D.data.u8[2] = 
   FOXESS_0C1D.data.u8[3] = 
   FOXESS_0C1D.data.u8[4] = 
