@@ -1004,6 +1004,11 @@
           ],
           "default": "none"
         },
+        "active_low": {
+          "description": "Which level means stop. True for low, as with a normally closed switch to 3.3 V and a pull-down. False for high, as with a normally closed switch to GND and a pull-up.",
+          "type": "boolean",
+          "default": true
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,

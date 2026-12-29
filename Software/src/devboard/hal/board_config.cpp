@@ -902,6 +902,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           return false;
         cfg.equipment_stop = pin;
         cfg.equipment_stop_pull = pull_mode(port, "none", name, issues);
+        cfg.equipment_stop_active_low = port["active_low"] | true;
 
       } else if (strcmp(type, "longpress_reset") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);

@@ -90,7 +90,7 @@ which the firmware matches on, and an `enabled` flag.
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
 | `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
-| `e_stop` | `pin` | `pull` |
+| `e_stop` | `pin` | `pull`, `active_low` |
 | `longpress_reset` | `pin` | `pull` |
 | `battery_wakeup` | `wup1`, `wup2` | |
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
@@ -102,6 +102,12 @@ board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, wh
 inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
 `active_low` on `sma_enable` means the inverter allows the contactors to close by
 pulling the input low.
+
+On `e_stop`, `active_low` says which level means stop. It defaults to `true`: low, as
+with a normally closed switch to 3.3 V. A normally closed switch to GND reads high when
+pressed, so it needs `false`. Without an external resistor, set `pull` to the stop
+level - `down` for `true`, `up` for `false` - or the button does not work. With a
+latching switch, a broken wire then stops the system as well.
 
 `active_low` on an output port flips the level the firmware drives, for outputs the
 board's hardware inverts: a transistor stage, an optocoupler, a relay module with
