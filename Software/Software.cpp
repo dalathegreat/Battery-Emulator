@@ -17,6 +17,7 @@
 #include "src/communication/equipmentstopbutton/comm_equipmentstopbutton.h"
 #include "src/communication/nvm/comm_nvm.h"
 #include "src/communication/precharge_control/precharge_control.h"
+#include "src/communication/psu_monitor/comm_psu_monitor.h"
 #include "src/communication/rs485/comm_rs485.h"
 #include "src/datalayer/battery_aggregate.h"
 #include "src/datalayer/datalayer.h"
@@ -87,6 +88,11 @@ void register_transmitter(Transmitter* transmitter) {
 
 // Initialization functions
 void init_serial() {
+#ifdef HW_UNIFIED_S3
+  if (board_config.usb_pins_claimed) {
+    return;  // Serial is the USB port, and starting it would take IO19 and IO20 back
+  }
+#endif
   // Init Serial monitor
   // Buffered TX so CAN-log bursts are absorbed instead of dropped; also makes
   // availableForWrite() report ring-buffer space rather than raw FIFO space.
@@ -605,6 +611,9 @@ void core_loop(void*) {
       previousMillis10ms = currentMillis;
       START_TIME_MEASUREMENT(10ms);
       monitor_equipment_stop_button();
+#ifdef HW_UNIFIED_S3
+      monitor_psu();
+#endif  // HW_UNIFIED_S3
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
       if (precharge_control_enabled) {
@@ -806,6 +815,7 @@ void setup() {
 
     init_equipment_stop_button();
 #ifdef HW_UNIFIED_S3
+    init_psu_monitor();
   } else {
     logging.println("No hardware configuration loaded - upload one from the web UI to enable the rest");
   }

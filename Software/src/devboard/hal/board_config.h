@@ -53,6 +53,7 @@ struct PortRow {
   // can say which components run on them.
   bool has_interface = false;
   comm_interface interface = comm_interface::Modbus;
+  bool on_usb_pins = false;  // one of its pins is IO19 or IO20
 };
 
 struct ConfigIssue {
@@ -83,6 +84,13 @@ struct McpPorts {
   gpio_num_t cs = GPIO_NUM_NC;
   gpio_num_t intr = GPIO_NUM_NC;
   gpio_num_t rst = GPIO_NUM_NC;  // MCP2515 only
+};
+
+// One alarm output of the power supply, read on an input pin as asserted or not.
+struct PsuInput {
+  gpio_num_t pin = GPIO_NUM_NC;
+  uint8_t pull = INPUT_PULLUP;  // pinMode() for the input
+  bool active_low = true;       // asserted while the pin reads LOW
 };
 
 // The whole board, flattened out of the JSON so that nothing downstream has to
@@ -171,10 +179,12 @@ struct BoardConfig {
 
   // Discrete I/O
   gpio_num_t equipment_stop = GPIO_NUM_NC;
-  uint8_t equipment_stop_pull = INPUT;  // pinMode(); the other boards fit an external pull-up
+  uint8_t equipment_stop_pull = INPUT;    // pinMode(); the other boards fit an external pull-down
+  bool equipment_stop_active_low = true;  // LOW means stop, as on the other boards
   gpio_num_t ap_button = GPIO_NUM_NC;
   uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
   bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
+  bool usb_pins_claimed = false;          // an active port uses IO19 or IO20, so the board runs without USB
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 
@@ -188,6 +198,11 @@ struct BoardConfig {
 
   // Analog current sensor (the QNHCK2-16 Hall clamp), on an ADC1 pin
   gpio_num_t current_sensor_adc = GPIO_NUM_NC;
+
+  // Alarm outputs of a power supply with a backup battery, such as the Mean Well DRC-40A's
+  // AC OK and Bat. Low. Both default to an output that pulls the input low while it signals.
+  PsuInput psu_ac_ok;    // asserted while AC mains is present
+  PsuInput psu_bat_low;  // asserted while the backup battery is low
 
   // Interfaces the file configured, with the name each port gave itself, so the
   // settings dropdowns read the way the file does rather than in generic terms.
@@ -230,6 +245,8 @@ struct BoardConfig {
   bool has_battery_wakeup() const { return wup1 != GPIO_NUM_NC; }
   bool has_chademo() const { return chademo_2 != GPIO_NUM_NC; }
   bool has_sd_card() const { return sd_cs != GPIO_NUM_NC; }
+  bool has_psu_ac_ok() const { return psu_ac_ok.pin != GPIO_NUM_NC; }
+  bool has_psu_bat_low() const { return psu_bat_low.pin != GPIO_NUM_NC; }
 
   bool has_errors() const;
 };

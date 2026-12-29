@@ -629,8 +629,10 @@ class BydAtto3HtmlRenderer : public BatteryHtmlRenderer {
         float iso_kohm =
             static_cast<float>(byd_datalayer->insulation_ohm_per_volt) * (dl_bat.status.voltage_dV / 10.0f) / 1000.0f;
         content += String(iso_kohm, 1) + " k&Omega; (" + String(byd_datalayer->insulation_ohm_per_volt) + " &Omega;/V)";
+      } else if (byd_datalayer->iso_status_valid && !iso_active) {
+        content += "<span style='color:#8b949e'>Not measured (monitor off)</span>";
       } else {
-        content += "<span style='color:#8b949e'>Not received</span>";
+        content += "<span style='color:#8b949e'>Waiting for a reading</span>";
       }
       content += "</td></tr>";
 
