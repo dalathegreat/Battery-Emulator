@@ -68,6 +68,10 @@ String unavailable_settings_css() {
   if (!cfg.has_status_led()) {
     hide_field(css, "LEDMODE");
   }
+  // The pause follows the backup battery, so without its Bat. Low input there is nothing to set
+  if (!cfg.has_psu_bat_low()) {
+    hide_field(css, "PSUPAUSE");
+  }
 #ifdef SDCARD
   if (!cfg.has_sd_card()) {
     hide_field(css, "SDLOGENABLED");

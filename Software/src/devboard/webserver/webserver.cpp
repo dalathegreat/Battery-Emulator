@@ -25,6 +25,7 @@
 #include "../../shunt/Shunt.h"
 #ifdef HW_UNIFIED_S3
 #include <LittleFS.h>
+#include "../../communication/psu_monitor/comm_psu_monitor.h"
 #endif
 #include "../espnow/espnow.h"
 #include "../hal/board_config.h"
@@ -687,6 +688,9 @@ void init_webserver() {
 #ifdef SDCARD
       "SDLOGENABLED",  "CANLOGSD",
 #endif  // SDCARD
+#ifdef HW_UNIFIED_S3
+      "PSUPAUSE",
+#endif  // HW_UNIFIED_S3
   };
 
   const char* uintSettingNames[] = {
@@ -914,11 +918,12 @@ void init_webserver() {
           auto p = request->getParam(boolSetting, true);
           // The comparison default must match what the firmware boots with when the
           // key is unset, or saving that state writes nothing and the page keeps
-          // disagreeing with the firmware. Only three bools boot true: WIFIAPENABLED,
-          // LEAFAUTOOFS and GTWRHD (whose boot fallback is the driver global).
+          // disagreeing with the firmware. Only four bools boot true: WIFIAPENABLED,
+          // LEAFAUTOOFS, PSUPAUSE and GTWRHD (whose boot fallback is the driver global).
           bool default_value = false;
           if (std::string(boolSetting) == std::string("WIFIAPENABLED") ||
-              std::string(boolSetting) == std::string("LEAFAUTOOFS")) {
+              std::string(boolSetting) == std::string("LEAFAUTOOFS") ||
+              std::string(boolSetting) == std::string("PSUPAUSE")) {
             default_value = true;
           } else if (std::string(boolSetting) == std::string("GTWRHD")) {
             default_value = user_selected_tesla_GTW_rightHandDrive;
@@ -928,6 +933,12 @@ void init_webserver() {
             settings.saveBool(boolSetting, value);
           }
         }
+
+#ifdef HW_UNIFIED_S3
+        // Taken into use without a reboot, so that switching it off during an outage lets the
+        // battery be used again at once, with no restart while running on the backup battery.
+        psu_pause_on_battery_low = settings.getBool("PSUPAUSE", true);
+#endif  // HW_UNIFIED_S3
 
 #ifndef SMALL_FLASH_DEVICE
         // The QNHCK2-16's automatic calibration is on unless switched off, and only the off
@@ -2208,6 +2219,24 @@ static bool render_live(CheckedHtml& content) {
         content += "</h4>";
       }
     }
+
+#ifdef HW_UNIFIED_S3
+    // Whichever of the two alarm inputs the board config enables, colored like the contactor state:
+    // where the power comes from first, then the backup battery's state
+    const PsuSignals& psu = psu_signals();
+    if (psu.has_ac_ok || psu.has_bat_low) {
+      content += "<h4>Power supply: ";
+      if (psu.has_ac_ok) {
+        content += "on ";
+        content += psu.ac_ok ? "<span style='color: green;'>AC</span>" : "<span style='color: red;'>Battery</span>";
+      }
+      if (psu.has_bat_low) {
+        content += psu.has_ac_ok ? ", Battery " : "Battery ";
+        content += psu.bat_low ? "<span style='color: red;'>Low</span>" : "<span style='color: green;'>OK</span>";
+      }
+      content += "</h4>";
+    }
+#endif  // HW_UNIFIED_S3
 
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
