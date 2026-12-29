@@ -181,16 +181,26 @@ bool init_contactors(bool cold_start) {
       DEBUG_PRINTF("BMS power setup failed\n");
       return false;
     }
-    pinMode(pin, OUTPUT);
     /* Where the BMS power feeds the battery's ignition input and its permanent supply comes up with the
        board, the BMS should see the supply first and the ignition after it, as a Nissan LEAF EV pack's
        starting sequence has it (BAT, then IGN). So after a cold start the BMS power waits until
        BMS_POWER_COLD_START_MS after boot. After any other reset the pin may have been held on across it
-       (hold_pins_across_reset()), and it is driven on again at once. */
+       (hold_pins_across_reset()), and it is driven on again at once.
+       The unified image waits with the pin undriven: a board may be wired to power the BMS by default, and
+       switching it off for the wait would cut a BMS that is already running. */
+#ifdef HW_UNIFIED_S3
+    const uint32_t uptime_ms = millis();
+    if (cold_start && uptime_ms < BMS_POWER_COLD_START_MS) {
+      delay(BMS_POWER_COLD_START_MS - uptime_ms);
+    }
+    pinMode(pin, OUTPUT);
+#else
+    pinMode(pin, OUTPUT);
     if (cold_start && millis() < BMS_POWER_COLD_START_MS) {
       digitalWrite(pin, OUTPUT_LEVEL(pin, LOW));
       delay(BMS_POWER_COLD_START_MS - millis());
     }
+#endif
     digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
     bms_power_on_ms = millis();
     set_indicator_led(IndicatorLed::BMS_POWER, true);

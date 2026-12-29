@@ -18,6 +18,7 @@
 #include "src/communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "src/communication/nvm/comm_nvm.h"
 #include "src/communication/precharge_control/precharge_control.h"
+#include "src/communication/psu_monitor/comm_psu_monitor.h"
 #include "src/communication/rs485/comm_rs485.h"
 #include "src/datalayer/battery_aggregate.h"
 #include "src/datalayer/datalayer.h"
@@ -600,6 +601,9 @@ void core_loop(void*) {
       monitor_inverter_off_grid();
 #endif  // HW_UNIFIED_S3
       monitor_equipment_stop_button();
+#ifdef HW_UNIFIED_S3
+      monitor_psu();
+#endif  // HW_UNIFIED_S3
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
       if (precharge_control_enabled) {
@@ -804,6 +808,7 @@ void setup() {
 
     init_equipment_stop_button();
 #ifdef HW_UNIFIED_S3
+    init_psu_monitor();
   } else {
     logging.println("No hardware configuration loaded - upload one from the web UI to enable the rest");
   }
