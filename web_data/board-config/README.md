@@ -29,8 +29,8 @@ rebooting unlocks the rest.
 The upload path never destroys a working configuration:
 
 1. the uploaded file is parsed and validated entirely in RAM;
-2. on success it is written as `/board.json.new`, the previous file is kept as
-   `/board.json.bak`, and the new one is renamed into place;
+2. on success the previous file is renamed to `/board.json.bak` and the new one is
+   written as `/board.json`; if that write fails, the previous file is put back;
 3. on failure nothing is written and the findings are shown on the upload page.
 
 If a file that was valid at upload time fails to load at boot - a corrupted
@@ -93,7 +93,7 @@ which the firmware matches on, and an `enabled` flag.
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
 | `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
-| `e_stop` | `pin` | `pull` |
+| `e_stop` | `pin` | `pull`, `active_low` |
 | `longpress_reset` | `pin` | `pull` |
 | `battery_wakeup` | `wup1`, `wup2` | |
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
@@ -105,6 +105,12 @@ board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, wh
 inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
 `active_low` on `sma_enable` means the inverter allows the contactors to close by
 pulling the input low.
+
+On `e_stop`, `active_low` says which level means stop. It defaults to `true`: low, as
+with a normally closed switch to 3.3 V. A normally closed switch to GND reads high when
+pressed, so it needs `false`. Without an external resistor, set `pull` to the stop
+level - `down` for `true`, `up` for `false` - or the button does not work. With a
+latching switch, a broken wire then stops the system as well.
 
 `active_low` on an output port flips the level the firmware drives, for outputs the
 board's hardware inverts: a transistor stage, an optocoupler, a relay module with
@@ -272,7 +278,8 @@ driven.
 |---|---|---|
 | 22-25 | Do not exist on this chip | error |
 | 26-32 | SPI flash | error |
-| 19, 20 | USB Serial/JTAG, in use because USB CDC is enabled | error |
+| 19, 20 | The USB port's D- and D+. USB-JTAG is disabled while an active port uses either | warning |
+| 20 driven as an output | Held high by the USB pull-up from reset until the firmware starts | warning |
 | Any pin used twice by enabled ports | Conflict | error |
 | 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
 | 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine, and then a file without `longpress_reset` has no AP button, rather than one that fights the LED | none |
@@ -290,6 +297,21 @@ BECom drives precharge from IO45. That works because the module has the VDD_SPI
 eFuse burned, but it is a module property the firmware cannot verify, so it says so
 and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
+
+### IO19 and IO20
+
+These two start out on the chip's USB Serial/JTAG controller. When an active port uses
+either of them, the firmware takes both off USB before it sets up any port, and does not
+start USB serial. The board then no longer shows up on a computer, the USB logging options
+do nothing, and flashing over USB needs BOOT held while the board resets or powers up, with
+whatever is wired to the two pins disconnected. The web UI and OTA updates are unaffected,
+and USB is back once a file that leaves both pins alone is loaded.
+
+On a board whose USB connector is wired to these pins, leave the connector empty while a
+port uses them: a computer drives both lines, and many chargers tie them together.
+
+Prefer IO19 for an output. USB holds IO20 high from reset until the firmware starts, so a
+contactor on it would close at every reset, unless the output is `active_low`.
 
 ## Files
 
