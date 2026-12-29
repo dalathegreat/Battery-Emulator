@@ -131,10 +131,23 @@ void EcmpBattery::update_values() {
     clear_event(EVENT_12V_LOW, battery_index);
   }
 
-  if (pid_reason_open == 7) {  //Invalid status
-    set_event(EVENT_CONTACTOR_OPEN, 0, battery_index);
+  if (MysteryVan) {  // Doesn't use the eCMP CAN mappings, so only the opening reason PID is available
+    if (pid_reason_open == 7) {
+      set_event(EVENT_CONTACTOR_OPEN, 0, battery_index);
+    } else {
+      clear_event(EVENT_CONTACTOR_OPEN, battery_index);
+    }
   } else {
-    clear_event(EVENT_CONTACTOR_OPEN, battery_index);
+    // The opening reason PID can't be used here: it also reads 7 for warnings that leave the contactors closed.
+    if (datalayer.system.status.system_status == FAULT) {
+      contactors_were_closed = false;  // We are requesting open, so the next opening is expected
+    } else if (battery_MainConnectorState == CONTACTORS_CLOSED) {
+      contactors_were_closed = true;
+      clear_event(EVENT_CONTACTOR_OPEN, battery_index);
+    } else if (battery_MainConnectorState == CONTACTORS_OPEN && contactors_were_closed) {
+      set_event(EVENT_CONTACTOR_OPEN, pid_most_critical_fault == NOT_SAMPLED_YET ? 0 : pid_most_critical_fault,
+                battery_index);
+    }
   }
 }
 
@@ -161,8 +174,9 @@ String EcmpBattery::get_uds_info_html() {
  // Main Connector State
     content << "<h4>Main Connector State: ";
     switch (battery_MainConnectorState) {
-      case 0:   content << "Contactors open"; break;
-      case 0x01: content << "Precharged"; break;
+      case CONTACTORS_OPEN: content << "Contactors open"; break;
+      case CONTACTORS_PRECHARGE: content << "Precharged"; break;
+      case CONTACTORS_CLOSED: content << "Contactors closed"; break;
       default:  content << "Invalid";
     }
     content << "</h4>";
@@ -195,7 +209,14 @@ String EcmpBattery::get_uds_info_html() {
     // Contactor opening reason
     content << "<h4>Contactor opening reason: ";
     switch (pid_reason_open) {
-      case 7:   content << "Invalid Status"; break;
+      case 0:   content << "None"; break;
+      case 1:   content << "Crash"; break;
+      case 2:   content << "12V undervoltage"; break;
+      case 3:   content << "12V overvoltage"; break;
+      case 4:   content << "Battery temperature"; break;
+      case 5:   content << "Interlock"; break;
+      case 6:   content << "Service plug"; break;
+      case 7:   content << "Other fault (contactors may still be closed)"; break;
       case 255: content << "N/A"; break;
       default:  content << "Unknown" << String(pid_reason_open);
     }
@@ -338,6 +359,16 @@ String EcmpBattery::get_uds_info_html() {
             pid_mainfuse_state, 255, "");
     H4_COND("Most critical fault", 
             pid_most_critical_fault, 255, "");
+    content << "<h4>Fault level: ";
+    if (pid_fault_level == NOT_SAMPLED_YET) {
+      content << "N/A";
+    } else {
+      content << "0x" << String(pid_fault_level, HEX);
+      if (pid_fault_level >= 0x20) {
+        content << " (fault active)";
+      }
+    }
+    content << "</h4>";
 
     // Timing
     H4_COND("Current time", 
@@ -717,8 +748,8 @@ void EcmpBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       battery_soc = (rx_frame.data.u8[0] << 2) |
                     (rx_frame.data.u8[1] >> 6);  // Byte1, bit 7 length 10 (0x3FE when abnormal) (0-1000 ppt)
-      battery_MainConnectorState = ((rx_frame.data.u8[2] & 0x18) >>
-                                    3);  //Byte2 , bit 4, length 2 ((00 contactors open, 01 precharged, 11 invalid))
+      battery_MainConnectorState =
+          (rx_frame.data.u8[1] & 0x18) >> 3;  //Byte2, bit 4, length 2 (0 open, 1 precharge, 2 closed, 3 invalid)
       battery_voltage =
           (rx_frame.data.u8[3] << 1) | (rx_frame.data.u8[4] >> 7);  //Byte 4, bit 7, length 9 (0x1FE if invalid)
       battery_current = (((rx_frame.data.u8[4] & 0x0F) << 8) | rx_frame.data.u8[5]) - 600;  // TODO: Test
@@ -1144,6 +1175,9 @@ case PID_ALL_CELL_SOH: {  // Multiframe
     case PID_MOST_CRITICAL_FAULT:
       pid_most_critical_fault = value;
       break;
+    case PID_FAULT_LEVEL:
+      pid_fault_level = value;
+      break;
     case PID_CURRENT_TIME:  //Multiframe
                             // 6 bytes long (10 01 01 00 1A 2C) Unclear how to map this
       //pid_current_time = (((data[0]) << 38) | ((data[1]) << 32) | ((data[2]) << 24) | ((data[3]) << 16) | ((data[4]) << 8) | (data[5]);
@@ -1188,6 +1222,14 @@ case PID_ALL_CELL_SOH: {  // Multiframe
   // Detour to PID_CURRENT every other scan
   if (pid != PID_CURRENT) {
     return PID_CURRENT;
+  }
+
+  // Every few scans, also fit in one of the fault PIDs, so they update much faster than the full scan list
+  static const uint16_t fault_pids[] = {PID_MOST_CRITICAL_FAULT, PID_FAULT_LEVEL, PID_CONT_REASON_OPEN};
+  if (++scans_since_fault_pid >= 4) {
+    scans_since_fault_pid = 0;
+    fault_pid_index = (fault_pid_index + 1) % (sizeof(fault_pids) / sizeof(fault_pids[0]));
+    return fault_pids[fault_pid_index];
   }
 
   return 0;  // Continue scanning
@@ -1547,8 +1589,8 @@ void EcmpBattery::setup(void) {  // Performs one time setup at startup
   setup_uds(0x6B4, 0x694);
   static const uint16_t pid_scan_list[] = {
       //PID_CURRENT is sampled every other time, so we can get a fast update rate on it
+      //PID_MOST_CRITICAL_FAULT, PID_FAULT_LEVEL and PID_CONT_REASON_OPEN are also mixed in by handle_pid()
       PID_WELD_CHECK,
-      PID_CONT_REASON_OPEN,
       PID_CONTACTOR_STATUS,
       PID_NEG_CONT_CONTROL,
       PID_NEG_CONT_STATUS,
@@ -1603,7 +1645,6 @@ void EcmpBattery::setup(void) {  // Performs one time setup at startup
       PID_PRECHARGE_SHORT_CIRCUIT,
       PID_ESERVICE_PLUG_STATE,
       PID_MAINFUSE_STATE,
-      PID_MOST_CRITICAL_FAULT,
       PID_CURRENT_TIME,
       PID_TIME_SENT_BY_CAR,
       PID_12V,

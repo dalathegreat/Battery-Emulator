@@ -368,6 +368,7 @@ class EcmpBattery : public UdsCanBattery {
   static const uint16_t PID_ESERVICE_PLUG_STATE = 0xD86A;
   static const uint16_t PID_MAINFUSE_STATE = 0xD86B;
   static const uint16_t PID_MOST_CRITICAL_FAULT = 0xD481;
+  static const uint16_t PID_FAULT_LEVEL = 0xD482;  // Reaction level of the most critical fault (0x20+ = fault)
   static const uint16_t PID_CURRENT_TIME = 0xD47F;
   static const uint16_t PID_TIME_SENT_BY_CAR = 0xD4CA;
   static const uint16_t PID_12V = 0xD822;
@@ -452,10 +453,17 @@ class EcmpBattery : public UdsCanBattery {
   uint8_t counter_50ms = 0;
   uint8_t counter_100ms = 0;
   uint8_t counter_010 = 0;
-  uint8_t battery_MainConnectorState = 0;
+  // Values of battery_MainConnectorState
+  static const uint8_t CONTACTORS_OPEN = 0;
+  static const uint8_t CONTACTORS_PRECHARGE = 1;
+  static const uint8_t CONTACTORS_CLOSED = 2;
+  uint8_t battery_MainConnectorState = CONTACTORS_OPEN;
   uint8_t battery_insulation_failure_diag = 0;
   uint8_t pid_welding_detection = NOT_SAMPLED_YET;
   uint8_t pid_reason_open = NOT_SAMPLED_YET;
+  uint8_t pid_fault_level = NOT_SAMPLED_YET;
+  uint8_t scans_since_fault_pid = 0;
+  uint8_t fault_pid_index = 0;
   uint8_t pid_contactor_status = NOT_SAMPLED_YET;
   uint8_t pid_negative_contactor_control = NOT_SAMPLED_YET;
   uint8_t pid_negative_contactor_status = NOT_SAMPLED_YET;
@@ -513,6 +521,7 @@ class EcmpBattery : public UdsCanBattery {
   bool RC01_PERM_SYNTH_TBMU = false;
   bool battery_RelayOpenRequest = false;
   bool battery_InterlockOpen = false;
+  bool contactors_were_closed = false;  // Seen closed since we last requested them open
   bool MysteryVan = false;
   bool TBCU_48V_WAKEUP = false;
   bool REQ_CLEAR_DTC_TBMU = false;
