@@ -18,6 +18,6 @@ TEST(Ssd130xOledTests, InitSequenceHasSsd1309Essentials) {
   EXPECT_TRUE(ssd130x_init_has_cmd_arg(0x81, 0xcf));   // contrast
   EXPECT_TRUE(ssd130x_init_has_cmd(0xd9));             // pre-charge
   EXPECT_TRUE(ssd130x_init_has_cmd(0xdb));             // VCOMH
-  EXPECT_TRUE(ssd130x_init_has_cmd(0xaf));             // display on
+  EXPECT_FALSE(ssd130x_init_has_cmd(0xaf));            // display on only after the first page
   EXPECT_FALSE(ssd130x_init_has_cmd_arg(0x81, 0x0f));  // old too-dark contrast
 }
