@@ -18,12 +18,18 @@
  * Parameter: TASK_ACAN2515_PRIORITY
  * Description:
  * Defines the priority of ACAN2515 CAN handling
+ *
+ * Parameter: TASK_EXPANDER_PRIO
+ * Description:
+ * Defines the priority of the GPIO expanders (Unified firmware). Above the core
+ * functionality, whose outputs then switch as soon as they are written
 */
 #define TASK_CORE_PRIO 4
 #define TASK_CONNECTIVITY_PRIO 3
 #define TASK_MQTT_PRIO 2
 #define TASK_MODBUS_PRIO 8
 #define TASK_ACAN2515_PRIORITY 10
+#define TASK_EXPANDER_PRIO 5
 
 /** MAX AMOUNT OF CELLS
  * 
