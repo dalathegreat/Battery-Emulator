@@ -49,6 +49,7 @@
 void RangeRoverPhevBattery::update_values() {
 
   datalayer.battery.status.real_soc = SOCAverage;
+  datalayer.battery.status.soc_precision = 2;
 
   datalayer.battery.status.soh_pptt = StateofHealth * 10;
 

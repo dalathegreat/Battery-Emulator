@@ -299,6 +299,7 @@ void AkasolBattery::update_values() {
   datalayer.battery.status.voltage_dV = battery_voltage_dV;
   datalayer.battery.status.current_dA = battery_current_dA;
   datalayer.battery.status.real_soc = soc_pptt;
+  datalayer.battery.status.soc_precision = 2;
   datalayer.battery.status.soh_pptt = soh_pptt > 0 ? soh_pptt : 10000;
 
   datalayer.battery.status.cell_max_voltage_mV = cell_voltage_max_mV;

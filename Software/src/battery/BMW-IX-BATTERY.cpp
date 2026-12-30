@@ -435,6 +435,7 @@ static uint8_t increment_C0_counter(uint8_t counter) {
 void BmwIXBattery::update_values() {  //This function maps all the values fetched via CAN to the battery datalayer
 
   datalayer_battery->status.real_soc = avg_soc_state;
+  datalayer_battery->status.soc_precision = 2;
 
   if (battery_voltage_cV < 65530) {
     datalayer_battery->status.voltage_dV = (battery_voltage_cV / 10);  // Convert cV to dV

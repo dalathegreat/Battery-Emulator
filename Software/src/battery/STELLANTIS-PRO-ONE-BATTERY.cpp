@@ -22,6 +22,7 @@ void StellantisProOneBattery::
   datalayer.battery.status.voltage_dV = pack_voltage;
 
   datalayer.battery.status.real_soc = soc_real_pptt;
+  datalayer.battery.status.soc_precision = 2;
 
   datalayer.battery.status.current_dA = -battery_current;
 

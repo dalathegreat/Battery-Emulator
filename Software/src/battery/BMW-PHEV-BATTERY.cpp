@@ -480,6 +480,7 @@ void BmwPhevBattery::wake_battery_via_canbus() {
 void BmwPhevBattery::update_values() {  //This function maps all the values fetched via CAN to the battery datalayer
 
   datalayer.battery.status.real_soc = avg_soc_state;
+  datalayer.battery.status.soc_precision = 2;
   datalayer.battery.status.voltage_dV = battery_voltage;
   datalayer.battery.status.current_dA = battery_current / 10;  // battery_current is in mA, convert to dA
   // Pack capacity always comes from the BMS (0x431 energy-content-maximum). The web UI "Battery

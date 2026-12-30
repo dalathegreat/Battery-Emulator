@@ -29,6 +29,7 @@ void CmfaEvBattery::
   datalayer_battery->status.soh_pptt = (SOH * 100);
 
   datalayer_battery->status.real_soc = rescale_raw_SOC(SOC_raw);
+  datalayer_battery->status.soc_precision = 2;
 
   datalayer_battery->status.current_dA = (((int32_t)current_raw * 10) / 4) - 5000;
 
