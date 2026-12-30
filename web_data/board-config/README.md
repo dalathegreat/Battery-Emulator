@@ -77,6 +77,7 @@ which the firmware matches on, and an `enabled` flag.
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `i2c` | `sda`, `scl` | `id`, `freq_hz` |
+| `mcp23017` | `interrupt_pin` | `id`, `bus`, `address`, `open_drain_interrupt` |
 | `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
 | `precharge_dac` | none, its bus has them | `bus`, `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
@@ -99,6 +100,9 @@ which the firmware matches on, and an `enabled` flag.
 | `sdcard` | `cs` | `bus` |
 | `powersupply_ac_ok` | `pin` | `pull`, `active_low` |
 | `powersupply_bat_low` | `pin` | `pull`, `active_low` |
+
+Pins are IO numbers under `gpio`. Some may be on a GPIO expander instead, under
+`mcp23017_io`: see [GPIO expanders](#gpio-expanders).
 
 `pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
 board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
@@ -176,6 +180,7 @@ several wiring options for the same pins.
   `id` of its own.
 - Two enabled ports of the same type is an error.
 - No enabled port of a type simply means the feature is absent on this board.
+- Several GPIO expanders may be enabled too, each with an `id` of its own.
 
 `enabled` describes what the board has, not what the installation uses. Whether a
 second battery is actually connected, what kind of switch is wired to the equipment
@@ -218,6 +223,65 @@ was picked, not the port, so they stay with the same controller when ports are
 reordered or disabled. `bus` cannot take its place: both controllers may share one SPI
 bus, as on the BECom. The MCP2515 has a single driver, so `mcp2515` has no such field.
 
+### GPIO expanders
+
+A GPIO expander is a port that adds pins for other ports to use. The one there is, the
+`mcp23017`, sits on an `i2c` port, whose id it gives in `bus`, and has 16: `A0`-`A7` and
+`B0`-`B7`. It needs an `id`, for the other ports to name it by, and an `address`,
+0x20-0x27 as its A0, A1 and A2 pins are wired. Up to eight fit, with an `id` each, and an
+`address` each on the same bus.
+
+A port lists its pins on an expander under `mcp23017_io`, by the names they have in
+`gpio`, next to the id of the expander in `mcp23017_id`. It may have some of its pins in
+`gpio` and others there, and `mcp23017_io` may be a list, for pins from several expanders:
+
+```json
+{ "type": "mcp23017", "id": "expander_1", "name": "MCP23017", "enabled": true,
+  "bus": "i2c_1", "address": "0x20", "gpio": { "interrupt_pin": 5 } },
+{ "type": "contactor_control", "name": "Primary battery contactors", "enabled": true,
+  "gpio": { "positive": 15, "negative": 16 },
+  "mcp23017_io": { "mcp23017_id": "expander_1", "precharge": "B1" } }
+```
+
+The hardware page shows such a pin as `precharge: expander_1 B1`.
+
+Whether a pin becomes an input or an output is up to the port that uses it. The pins that
+may be on an expander are in `kExpanderPins` in `board_config.cpp`, and the same in the
+schema: every pin of `contactor_control`, `contactor_second_battery`,
+`contactor_third_battery`, `bms_power`, `sma_enable`, `inverter_off_grid`, `e_stop`,
+`battery_wakeup`, `powersupply_ac_ok` and `powersupply_bat_low`, the `se` of `nativecan`,
+the `en`, `se` and `pin_5v_en` of `rs485`, and the `int` of `mcp2515` and `mcp2518fd`.
+Bus, serial, PWM, ADC and LED data lines are not among them, as they need the ESP32-S3's
+hardware or its speed: an expander switches and reads its pins a moment later.
+
+With an `interrupt_pin`, wired to the chip's INTA or INTB, the expander reports every
+change of an input, rising and falling. Several expanders may share that pin. Without it,
+the firmware polls the inputs every 50 ms. `open_drain_interrupt` makes INTA and INTB
+open-drain outputs, for an MCP23017 powered from more than 3.3 V, which takes a pull-up to
+3.3 V. Expanders that share an `interrupt_pin` always run it this way.
+
+What differs from the ESP32-S3's own pins:
+
+- The inputs have pull-ups only, so `pull` cannot be `down`, which is the default of
+  `inverter_off_grid`. `A7` and `B7` can only be outputs, which the datasheet says since
+  2022, as reading them can disturb the I2C bus.
+- There is no PWM, so a contactor on an expander is not economized. The settings page
+  leaves the PWM options out when no contactor is on a pin of the ESP32-S3.
+- `reset_hold` works on any pin. The expander does not restart with the ESP32-S3, so the
+  firmware releases all its other outputs before a restart, and again when it starts.
+- A CAN controller with its `int` on an expander is polled over SPI instead, as the
+  expander would take longer to pass it on than a frame lasts. The MCP2518FD's FIFO makes
+  up for that. The MCP2515 driver has room for one received frame, so it polls every
+  150 µs at 500 kbit/s, which takes CPU time and can still lose frames on a busy bus.
+- An expander that does not respond for half a second while its pins are in use raises
+  `GPIO_EXPANDER_MISSING`. Its outputs stay as they are meanwhile. One that was reset is
+  set up again within 100 ms and raises `GPIO_EXPANDER_RESET`. Contactors that were closed
+  on it stay open then, as closing them again would skip the precharge, and the contactor
+  control opens all others too, until the next reboot.
+
+Drivers reach these pins through `io_pins.h`, and how to add another expander chip is
+described in `io_expander.h`. A new type brings its own `<type>_io` and `<type>_id` keys.
+
 ### Buses
 
 SPI and I2C devices sit on a bus port. An `spi` port gives a bus its `sck`, `mosi` and
@@ -239,9 +303,9 @@ other boards, and the precharge DAC is taken to be at 0x61, unless its A0 pin mo
 An `i2c` port's `freq_hz` sets the clock for every device on the bus: 400 kHz unless
 it says otherwise, and 800 kHz at most. Lower it for long wires, or for a bus that
 relies on the chip's internal pull-ups, which are weak at about 45 kΩ; above 400 kHz
-the parser warns, since that is as fast as the SSD1306, and the MCP4725 outside its
-high-speed mode, are specified to go. On the CAN controller ports `freq_hz` is
-something else: the controller's crystal.
+the parser warns, since that is as fast as the SSD1306, the MCP23017 at 3.3 V, and the
+MCP4725 outside its high-speed mode, are specified to go. On the CAN controller ports
+`freq_hz` is something else: the controller's crystal.
 
 An id is unique among enabled ports, but disabled alternatives may share one, so a
 file can describe two wirings of the same bus and the devices follow whichever is
@@ -306,6 +370,20 @@ BECom drives precharge from IO45. That works because the module has the VDD_SPI
 eFuse burned, but it is a module property the firmware cannot verify, so it says so
 and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
+
+### GPIO expander rules
+
+| Rule | Severity |
+|---|---|
+| `mcp23017_io` without `mcp23017_id` or without pins, or `mcp23017_id` anywhere else | error |
+| An `mcp23017_id` that is not the id of an enabled and valid `mcp23017` port | error |
+| A pin that may not be on an expander, or one given both there and in `gpio` | error |
+| Any pin of an expander used twice | error |
+| `A7` or `B7` read as an input | error |
+| `pull` at `down`, by itself or by default | error |
+| Two expanders with the same `id`, or the same `address` on one bus, or more than eight | error |
+| Expanders sharing an `interrupt_pin` without `open_drain_interrupt`, which is then used all the same | warning |
+| `mcp2515.int` on an expander | warning |
 
 ### IO19 and IO20
 
