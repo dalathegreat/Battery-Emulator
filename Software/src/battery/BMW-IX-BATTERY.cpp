@@ -527,6 +527,10 @@ void BmwIXBattery::update_values() {  //This function maps all the values fetche
   }
 
   datalayer_battery->info.number_of_cells = detected_number_of_cells;
+  // Pack type unknown until a cell count is recognized: safety.cpp blocks charging meanwhile,
+  // unless the user selected the chemistry explicitly in the settings
+  datalayer_battery->info.chemistry_pending =
+      (detected_number_of_cells == 0) && !battery_chemistry_explicitly_selected();
 
   if (detected_number_of_cells == 78) {
     datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_78S_DV;

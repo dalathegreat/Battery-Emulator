@@ -8,7 +8,8 @@
    battery_supports_chemistry_selection(). */
 
 TEST(BatteryChemistrySelectionTests, IntegrationsWithChemistryDependentLimitsAreListed) {
-  for (auto type : {BatteryType::GeelySea, BatteryType::MgGen1, BatteryType::TeslaModel3Y}) {
+  for (auto type : {BatteryType::BmwIX, BatteryType::FordMachE, BatteryType::GeelySea, BatteryType::MgGen1,
+                    BatteryType::TeslaModel3Y}) {
     EXPECT_TRUE(battery_supports_chemistry_selection(type)) << static_cast<int>(type);
   }
 }
@@ -21,7 +22,7 @@ TEST(BatteryChemistrySelectionTests, IntegrationsThatCannotKnowTheChemistryAreLi
 
 TEST(BatteryChemistrySelectionTests, FixedChemistryIntegrationsAreNotListed) {
   for (auto type : {BatteryType::None, BatteryType::NissanLeaf, BatteryType::TeslaModelSX, BatteryType::BydAtto3,
-                    BatteryType::BYDBatteryBoxPremium, BatteryType::FordMachE}) {
+                    BatteryType::BYDBatteryBoxPremium}) {
     EXPECT_FALSE(battery_supports_chemistry_selection(type)) << static_cast<int>(type);
   }
 }
@@ -75,4 +76,14 @@ TEST_F(ChemistrySetupTest, BatteryBoxPremiumDeclaresLfpItself) {
   setup_with(BatteryType::BYDBatteryBoxPremium, battery_chemistry_enum::NCA);
 
   EXPECT_EQ(datalayer.battery.info.chemistry, battery_chemistry_enum::LFP);
+}
+
+// Autodetect is the default. An integration that does not detect the chemistry from the cell count never
+// sets chemistry_pending, so nothing is blocked, and it is not LFP, the same as NCA was
+TEST_F(ChemistrySetupTest, AutodetectDefaultLeavesOtherIntegrationsUnblockedAndNonLfp) {
+  setup_with(BatteryType::TestFake, battery_chemistry_enum::Autodetect);
+
+  EXPECT_FALSE(battery_chemistry_explicitly_selected());
+  EXPECT_FALSE(datalayer.battery.info.chemistry_pending);
+  EXPECT_NE(datalayer.battery.info.chemistry, battery_chemistry_enum::LFP);
 }
