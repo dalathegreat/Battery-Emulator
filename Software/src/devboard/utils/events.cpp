@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
 #include <atomic>
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
@@ -45,9 +46,17 @@ static const EVENTS_ENUM_TYPE OFFGRID_DOWNGRADED_EVENTS[] = {
     EVENT_MODBUS_INVERTER_MISSING,
 };
 
+/* The downgrade applies with "Inverter run entirely offgrid" ticked, and on the Unified firmware
+   also while the inverter reports running off grid on its inverter_off_grid input, unless "Keep
+   battery available when inverter goes off grid" is switched off. Either one is enough, so the inverter
+   coming back on grid never lifts the downgrade the setting asks for. */
+static bool offgrid_downgrade_active() {
+  return user_selected_inverter_offgrid || inverter_off_grid_takeover();
+}
+
 static EVENTS_LEVEL_TYPE effective_level(EVENTS_ENUM_TYPE event) {
   EVENTS_LEVEL_TYPE level = events.entries[event].level;
-  if (!user_selected_inverter_offgrid || level <= EVENT_LEVEL_WARNING) {
+  if (!offgrid_downgrade_active() || level <= EVENT_LEVEL_WARNING) {
     return level;
   }
   for (EVENTS_ENUM_TYPE downgraded : OFFGRID_DOWNGRADED_EVENTS) {
@@ -113,6 +122,8 @@ static const uint8_t notice_events[] = {
     EVENT_BMS_RESET_REQ_SUCCESS,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT2,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT3,
+    // Grid outage - the end of it is logged as a notice where the inverter comes back on grid
+    EVENT_INVERTER_OFF_GRID,
     // Reset cause - fires exactly once per boot and answers "why did it come back".
     // The WDT/panic/lockup causes are already warning.
     EVENT_RESET_UNKNOWN,
@@ -233,6 +244,7 @@ void init_events(void) {
   events.entries[EVENT_MODBUS_INVERTER_MISSING].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_MODBUS_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_NO_ENABLE_DETECTED].level = EVENT_LEVEL_INFO;
+  events.entries[EVENT_INVERTER_OFF_GRID].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_ERROR_OPEN_CONTACTOR].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CELL_CRITICAL_UNDER_VOLTAGE, EVENT_LEVEL_ERROR);
   set_battery_event_level(EVENT_CELL_CRITICAL_OVER_VOLTAGE, EVENT_LEVEL_ERROR);
@@ -292,6 +304,9 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -437,6 +452,11 @@ void handle_reset_all_events_request() {
   if (event_reset_requested.exchange(false)) {
     reset_all_events();
   }
+}
+
+void refresh_event_level() {
+  update_event_level();
+  update_bms_status();
 }
 
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
@@ -603,11 +623,28 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Inverter not communicating over Modbus/RS485. Inspect communication wiring!";
     case EVENT_MODBUS_INVERTER_DETECTED:
       return "Successfully communicating with inverter over Modbus/RS485. Inverter detected!";
-    case EVENT_INVERTER_REBOOT_DECLINED:
-      return "Inverter asked the emulator to restart, but the request was declined. "
-             "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+    case EVENT_INVERTER_REBOOT_DECLINED: {
+      String message =
+          "Inverter asked the emulator to restart, but the request was declined. "
+          "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+      if (inverter_off_grid_keep_battery) {
+        message += " While the inverter is off grid, a request is declined even with that setting on.";
+      }
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+      return message;
+    }
     case EVENT_NO_ENABLE_DETECTED:
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
+    case EVENT_INVERTER_OFF_GRID:
+      return inverter_off_grid_keep_battery
+                 ? "Inverter is running off grid. Battery maintenance skipped until back on grid."
+                 : "Inverter is running off grid.";
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+    case EVENT_WEB_403:
+      return "Forbidden webserver access blocked at least once in the last minute. "
+             "Don't expose this device to the Internet!";
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:
       return "CELL VOLTAGE CRITICALLY LOW! Not possible to continue. Inspect battery!";
     case EVENT_CELL_UNDER_VOLTAGE:
@@ -727,6 +764,12 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Missing GPIO Assignment: The component '" + esp32hal->failed_allocator() +
              "' requires a GPIO pin this board does not assign to it. Check the board's pin options in the settings, "
              "or its board configuration.";
+#ifdef HW_UNIFIED_S3  // Only the Unified firmware has the power supply alarm inputs that raise these
+    case EVENT_SUPPLY_BATTERY_LOW:
+      return "Power supply reports its backup battery low. Without AC mains the emulator will soon lose power!";
+    case EVENT_SUPPLY_AC_FAULT:
+      return "Power supply reports AC mains failure. The emulator is running from the supply's backup battery.";
+#endif  // HW_UNIFIED_S3
     default:
       return "";
   }
@@ -856,7 +899,9 @@ static void set_event_internal(EVENTS_ENUM_TYPE event, int16_t data, bool latche
     DEBUG_PRINTF("%s (event)\n", get_event_message_string(event).c_str());
   }
 
-  // We should set the event, update event info
+  // We should set the event, update event info. The counter stops at its maximum instead of
+  // wrapping: back at 0 the event would drop off the events page, MQTT and ESP-NOW, which all
+  // skip the events that never occurred.
   if (events.entries[event].occurences < UINT8_MAX) {
     events.entries[event].occurences++;
   }

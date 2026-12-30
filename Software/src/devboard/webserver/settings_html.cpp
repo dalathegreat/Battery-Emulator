@@ -902,9 +902,21 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("PERBMSSKIPBAL") ? "checked" : "";
   }
 
+#ifdef HW_UNIFIED_S3
+  if (var == "PSUPAUSE") {
+    return settings.getBool("PSUPAUSE", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
+
   if (var == "REMBMSRESET") {
     return settings.getBool("REMBMSRESET") ? "checked" : "";
   }
+
+#ifdef HW_UNIFIED_S3
+  if (var == "OFFGRIDSKIP") {
+    return settings.getBool("OFFGRIDSKIP", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
 
   if (var == "EXTPRECHARGE") {
     return settings.getBool("EXTPRECHARGE") ? "checked" : "";
@@ -1478,6 +1490,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
 }
 #endif  // SMALL_FLASH_DEVICE
 
+#ifdef HW_UNIFIED_S3  // The inverter's off grid input is a Unified firmware port
+#define OFFGRIDSKIP_SETTING \
+  R"rawliteral(
+        <label>Keep battery available when inverter goes off grid: </label>
+        <input type='checkbox' name='OFFGRIDSKIP' value='on' %OFFGRIDSKIP% />
+  )rawliteral"
+#else
+#define OFFGRIDSKIP_SETTING ""
+#endif  // HW_UNIFIED_S3
+
 #ifdef HW_LILYGO2CAN
 #define GPIOOPT1_SETTING \
   R"rawliteral(
@@ -1548,6 +1570,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
   )rawliteral"
 #else
 #define GPIOOPT6_SETTING ""
+#endif
+
+#ifdef HW_UNIFIED_S3  // The power supply alarm inputs are Unified firmware ports
+#define PSUPAUSE_SETTING \
+  R"rawliteral(
+    <label>Pause operation when power supply battery is low: </label>
+    <input type='checkbox' name='PSUPAUSE' value='on' %PSUPAUSE% />
+  )rawliteral"
+#else
+#define PSUPAUSE_SETTING ""
 #endif
 
 #ifdef SDCARD
@@ -2784,6 +2816,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <label>Equipment stop button: </label><select name='EQSTOP'>
         %EQSTOP%  
         </select>
+        )rawliteral" PSUPAUSE_SETTING R"rawliteral(
 
         <label>Contactor control via GPIO: </label>
         <input type='checkbox' name='CNTCTRL' value='on' %CNTCTRL% />
@@ -2835,6 +2868,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
             <label>Skip reset for one period if balancing: </label>
             <input type='checkbox' name='PERBMSSKIPBAL' value='on' %PERBMSSKIPBAL% />
         </div>
+        )rawliteral" OFFGRIDSKIP_SETTING R"rawliteral(
 
         <label>External precharge via HIA4V1: </label>
         <input type='checkbox' name='EXTPRECHARGE' value='on' %EXTPRECHARGE% />

@@ -33,7 +33,12 @@ void digitalWrite(uint8_t pin, uint8_t val) {
 unsigned long micros() {
   return 0;
 }
-void pinMode(uint8_t pin, uint8_t mode) {}
+void (*pin_mode_hook)(uint8_t pin, uint8_t mode) = nullptr;
+void pinMode(uint8_t pin, uint8_t mode) {
+  if (pin_mode_hook) {
+    pin_mode_hook(pin, mode);
+  }
+}
 
 int max(int a, int b) {
   return (a > b) ? a : b;

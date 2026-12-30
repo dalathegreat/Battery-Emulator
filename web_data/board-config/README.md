@@ -88,6 +88,7 @@ which the firmware matches on, and an `enabled` flag.
 | `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
+| `inverter_off_grid` | `pin` | `pull`, `active_low`, `return_delay` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
@@ -99,12 +100,23 @@ which the firmware matches on, and an `enabled` flag.
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
 | `current_sensor_adc` | `pin` | |
 | `sdcard` | `cs` | `bus` |
+| `powersupply_ac_ok` | `pin` | `pull`, `active_low` |
+| `powersupply_bat_low` | `pin` | `pull`, `active_low` |
 
 `pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
 board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
-inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
-`active_low` on `sma_enable` means the inverter allows the contactors to close by
-pulling the input low.
+inputs have an external resistor on main's boards, and to `up` for `longpress_reset`,
+`powersupply_ac_ok` and `powersupply_bat_low`. `active_low` on `sma_enable` means the
+inverter allows the contactors to close by pulling the input low.
+
+`powersupply_ac_ok` and `powersupply_bat_low` read the "AC OK" and "Bat. Low" alarm
+outputs of a power supply with a backup battery, such as the Mean Well DRC-40A. They
+raise the `SUPPLY_AC_FAULT` and `SUPPLY_BATTERY_LOW` warnings, and with
+`powersupply_bat_low` the settings page offers to pause charge and discharge while the
+backup battery is low without mains. Their `active_low` defaults to `true`: the signal is asserted - AC
+present, battery low - while the input reads low, which is what the DRC series' open
+collector or relay contact does against the default pull-up. Set it to `false` for a
+supply whose output works the other way round.
 
 On `e_stop`, `active_low` says which level means stop. It defaults to `true`: low, as
 with a normally closed switch to 3.3 V. A normally closed switch to GND reads high when
@@ -120,8 +132,31 @@ pin keeps `de_active_high`. Contactors running the PWM economizer get the signal
 inverted in hardware, so the duty still means the same. This is about the board, and
 separate from the NC contactor setting in the web UI, which describes the contactors.
 
+`inverter_off_grid` reads the off grid signal of an inverter with a full backup
+function - the 12 or 24 V output it drives while it runs the house off grid, such as
+IO 0 of the Fronius GEN24 - through an optocoupler. It raises the `INVERTER_OFF_GRID`
+event, and with the settings page's "Keep battery available when inverter goes off
+grid" on, the default, holds back what would take the battery from the house until the
+inverter is back on grid: the periodic and MQTT BMS resets, restarts asked for over
+MQTT or by the inverter, and BYD Atto 3 balancing cycles. An MQTT discharge limit is
+set aside meanwhile, and a missing inverter only raises a warning. Without the port
+the setting is left out. The input counts as off grid while it reads high, with the
+optocoupler's transistor between 3.3 V and the input: `pull` defaults to `down` and
+`active_low` to `false`. For an optocoupler that pulls the input to GND instead, set
+`pull` to `up` and `active_low` to `true`. `return_delay`, 0 to 300 seconds, 0 by
+default, is how long the input has to read on grid before the inverter counts as back
+on grid, when longer than the usual second: for a signal that comes back before the
+inverter reconnects, such as the grid's own voltage sensed ahead of the inverter.
+
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.
+
+`bms_power` is only driven while a BMS power reset is enabled in the web UI; without one,
+the wiring decides whether the BMS has power. `always_on` switches the power on at boot
+even then, for wiring that leaves the BMS without it; an enabled reset still cuts it.
+Its `active_low` goes by the BMS supply: `true` when driving the pin high removes power
+from the BMS. So an active-low relay module needs `true` when it feeds the BMS through
+its NO contact, and `false` through its NC contact.
 
 `sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
 carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
@@ -165,9 +200,10 @@ whose port no enabled port provides, with the fields beneath it - equipment stop
 `contactor_second_battery`, `contactor_third_battery`), the BMS power resets
 (`bms_power`), HIA4V1 precharge (`precharge_control`), the status LED pattern
 (`statusled`), SD logging (`sdcard`), the QNHCK2-16 and Custom Clamp current
-measurements (`current_sensor_adc`, the `ct` pin of `chademo`), and the double battery
-option of the BMW i3 (the `wup2` pin of `battery_wakeup`). A value saved for a missing
-port is kept but ignored until the port is back.
+measurements (`current_sensor_adc`, the `ct` pin of `chademo`), the double battery
+option of the BMW i3 (the `wup2` pin of `battery_wakeup`), and the pause on a low
+power supply battery (`powersupply_bat_low`). A value saved for a missing port is kept
+but ignored until the port is back.
 
 The battery and inverter lists offer every integration, but some cannot run without a
 port: BMW i3 and CMP Smart Car need `battery_wakeup`, CHAdeMO needs `chademo` and

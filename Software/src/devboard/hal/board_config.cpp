@@ -221,6 +221,7 @@ const RequiredPins kRequiredPins[] = {
     {"bms_power", {"pin"}},
     {"precharge_control", {"hia4v1", "inverter_disconnect"}},
     {"sma_enable", {"pin"}},
+    {"inverter_off_grid", {"pin"}},
     {"nativecan", {"tx", "rx"}},
     {"spi", {"sck", "mosi", "miso"}},
     {"mcp2515", {"cs", "int"}},
@@ -232,6 +233,8 @@ const RequiredPins kRequiredPins[] = {
     {"chademo", {"pin2", "pin4", "pin7", "pin10", "lock"}},
     {"current_sensor_adc", {"pin"}},
     {"sdcard", {"cs"}},
+    {"powersupply_ac_ok", {"pin"}},
+    {"powersupply_bat_low", {"pin"}},
 };
 
 // The finding for the required pins a port leaves out, such as "tx and rx are
@@ -904,6 +907,26 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.sma_enable_pull = pull_mode(port, "none", name, issues);
         cfg.sma_enable_active_low = port["active_low"] | false;
 
+      } else if (strcmp(type, "inverter_off_grid") == 0) {
+        // The inverter's 12 or 24 V backup output lights an optocoupler, whose transistor pulls the
+        // input up to 3.3 V while the inverter runs off grid, so the chip's pull-down holds it low
+        // otherwise. An optocoupler pulling the input to GND instead goes with pull up and active_low.
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        if (v.port_failed())
+          return false;
+        cfg.inverter_off_grid = pin;
+        cfg.inverter_off_grid_pull = pull_mode(port, "down", name, issues);
+        cfg.inverter_off_grid_active_low = port["active_low"] | false;
+        JsonVariantConst delay = port["return_delay"];
+        long seconds = delay.isNull() ? 0 : delay.is<long>() ? delay.as<long>() : -1;
+        if (seconds < 0 || seconds > 300) {
+          const long used = seconds > 300 ? 300 : 0;
+          issues.push_back({ConfigIssueLevel::Warning, name,
+                            "return_delay must be 0-300, in seconds, so " + std::to_string(used) + " is used"});
+          seconds = used;
+        }
+        cfg.inverter_off_grid_return_delay_s = seconds;
+
       } else if (strcmp(type, "nativecan") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);
         gpio_num_t rx = v.take(name, "rx", pin_of(gpio, "rx"), PinRole::Input);
@@ -1080,6 +1103,18 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.sd_cs = cs;
         bus_users.push_back({BusUser::Kind::Sd, cfg.rows.size() - 1, name, port["bus"] | ""});
 
+      } else if (strcmp(type, "powersupply_ac_ok") == 0 || strcmp(type, "powersupply_bat_low") == 0) {
+        // The power supply's open collector or relay contact pulls the input low while it
+        // signals, as the Mean Well DRC series does, so the chip's pull-up and active low suit
+        // it as wired. A supply that signals the other way round sets active_low to false.
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        if (v.port_failed())
+          return false;
+        PsuInput& input = strcmp(type, "powersupply_ac_ok") == 0 ? cfg.psu_ac_ok : cfg.psu_bat_low;
+        input.pin = pin;
+        input.pull = pull_mode(port, "up", name, issues);
+        input.active_low = port["active_low"] | true;
+
       } else {
         issues.push_back({ConfigIssueLevel::Warning, name, std::string("Unknown port type \"") + type + "\", ignored"});
         return false;
@@ -1129,6 +1164,7 @@ const std::vector<const char*>& known_port_types() {
                                                  "bms_power",
                                                  "precharge_control",
                                                  "sma_enable",
+                                                 "inverter_off_grid",
                                                  "nativecan",
                                                  "spi",
                                                  "mcp2515",
@@ -1139,7 +1175,9 @@ const std::vector<const char*>& known_port_types() {
                                                  "battery_wakeup",
                                                  "chademo",
                                                  "current_sensor_adc",
-                                                 "sdcard"};
+                                                 "sdcard",
+                                                 "powersupply_ac_ok",
+                                                 "powersupply_bat_low"};
   return types;
 }
 
