@@ -272,6 +272,7 @@
   XX(EVENT_GPIO_NOT_DEFINED)                 \
   XX(EVENT_GPIO_CONFLICT)                    \
   XX(EVENT_INVERTER_REBOOT_DECLINED)         \
+  XX(EVENT_WEB_403)                          \
   XX(EVENT_SUPPLY_BATTERY_LOW)               \
   XX(EVENT_SUPPLY_AC_FAULT)                  \
   XX(EVENT_NOF_EVENTS)
