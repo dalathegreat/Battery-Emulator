@@ -91,6 +91,7 @@ inline const T& max(const T& a, const T& b) {
   return (a > b) ? a : b;
 }
 void pinMode(uint8_t pin, uint8_t mode);
+extern void (*pin_mode_hook)(uint8_t pin, uint8_t mode);  // Test-only: called by pinMode() when set
 void digitalWrite(uint8_t pin, uint8_t val);
 int digitalRead(uint8_t pin);
 inline int analogRead(uint8_t pin) {
