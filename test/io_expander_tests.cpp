@@ -224,6 +224,38 @@ TEST(IoPinNumbers, PinsOfTheEsp32GoToTheArduinoFunctions) {
   EXPECT_FALSE(io_take_dropped(5));
 }
 
+// ── The reset pin ────────────────────────────────────────────────────────────────────────────────────────────
+
+// Until the firmware drives it, a pull-down resistor can keep the chip in reset, where it does not answer
+TEST_F(IoExpanderTest, LeavesResetBeforeAnythingElse) {
+  static bool in_reset;
+  in_reset = true;
+  pin_mode_hook = [](uint8_t pin, uint8_t mode) {
+    // The pin drives whatever level was set last, and low if none was
+    const auto& writes = get_pin_writes();
+    in_reset = pin != GPIO_NUM_6 || mode != OUTPUT || writes.empty() || writes.back().value != HIGH;
+  };
+  i2c_transfer_hook = [transfer = i2c_transfer_hook](const uint8_t* written, size_t count, uint8_t* read,
+                                                     size_t read_count) {
+    EXPECT_FALSE(in_reset);
+    return transfer(written, count, read, read_count);
+  };
+  clear_pin_writes();
+  config.reset_pin = GPIO_NUM_6;
+  begin();
+  pin_mode_hook = nullptr;
+
+  EXPECT_GT(chip.reads, 0);
+  ASSERT_EQ(get_pin_writes().size(), 1u) << "the pin stays high";
+  EXPECT_EQ(get_pin_writes()[0].pin, GPIO_NUM_6);
+}
+
+TEST_F(IoExpanderTest, NeedsNoResetPin) {
+  clear_pin_writes();
+  begin();
+  EXPECT_TRUE(get_pin_writes().empty());
+}
+
 // ── Outputs ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 TEST_F(IoExpanderTest, AnOutputStartsAtTheLevelItIsGiven) {

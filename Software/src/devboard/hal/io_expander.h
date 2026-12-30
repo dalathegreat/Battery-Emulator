@@ -63,6 +63,7 @@ struct IoExpanderConfig {
   uint32_t i2c_hz = 400000;                // its bus's SCL clock
   gpio_num_t interrupt_pin = GPIO_NUM_NC;  // goes low when an input changed; without one the inputs are polled
   bool open_drain_interrupt = false;
+  gpio_num_t reset_pin = GPIO_NUM_NC;  // keeps the chip in reset while it is low
 
   // What ports use its pins for, one bit each
   uint16_t active_low = 0;  // outputs that are on while low
@@ -115,8 +116,8 @@ class IoExpander {
   bool settled(int bit) const;
   bool take_dropped(int bit);
 
-  // Takes the chip over, which may still drive what it did before the ESP32 restarted: releases all outputs but the
-  // held ones. Returns whether the chip answered.
+  // Sets the reset pin high and takes the chip over, which may still drive what it did before the ESP32 restarted:
+  // releases all outputs but the held ones. Returns whether the chip answered.
   bool begin();
 
   // Releases the held outputs that no driver has set up since.

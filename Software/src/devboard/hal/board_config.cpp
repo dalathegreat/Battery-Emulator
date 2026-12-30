@@ -672,6 +672,7 @@ bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObje
   bool all_open_drain = expander.open_drain_interrupt;
   std::vector<IoExpanderConfig*> sharing;
   const int interrupt_pin = pin_of(gpio, "interrupt_pin");
+  const int reset_pin = pin_of(gpio, "reset_pin");
   for (IoExpanderConfig& other : cfg.expanders) {
     if (other.sda == expander.sda && other.address == expander.address) {
       v.error(name, "address is the same as that of " + other.id + ", on the same bus");
@@ -680,6 +681,12 @@ bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObje
       sharing.push_back(&other);
       all_open_drain &= other.open_drain_interrupt;
     }
+    if (reset_pin >= 0 && other.reset_pin == reset_pin) {
+      expander.reset_pin = other.reset_pin;  // One can serve several expanders as well
+    }
+  }
+  if (expander.reset_pin == GPIO_NUM_NC) {
+    expander.reset_pin = v.take(name, "reset_pin", reset_pin, PinRole::Output);
   }
   if (sharing.empty()) {
     expander.interrupt_pin = v.take(name, "interrupt_pin", interrupt_pin, PinRole::Input);
@@ -1088,6 +1095,16 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           issues.push_back({ConfigIssueLevel::Warning, name,
                             "reset_hold needs an RTC-capable pin (IO0-21), so the latch is dropped"});
           hold = false;
+        }
+        if (hold && io_on_expander(pin)) {
+          // Its reset pin does need the latch, if it has one: see hold_io_expander_outputs()
+          const gpio_num_t reset_pin = cfg.expanders[expander_of(pin)].reset_pin;
+          if (reset_pin != GPIO_NUM_NC && !pin_is_rtc(reset_pin)) {
+            issues.push_back({ConfigIssueLevel::Warning, name,
+                              "reset_hold needs the reset_pin of the expander on an RTC-capable pin (IO0-21), so the "
+                              "latch is dropped"});
+            hold = false;
+          }
         }
         if (v.port_failed())
           return false;

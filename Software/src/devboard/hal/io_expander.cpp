@@ -4,6 +4,7 @@
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 
 #include "../utils/events.h"
+#include "driver/gpio.h"
 
 namespace {
 
@@ -75,6 +76,13 @@ bool IoExpander::take_dropped(int bit) {
 }
 
 bool IoExpander::begin() {
+  if (config.reset_pin != GPIO_NUM_NC) {
+    // The level first, so that the pin does not go low on the way and reset a chip that holds outputs
+    gpio_set_level(config.reset_pin, 1);
+    pinMode(config.reset_pin, OUTPUT);
+    gpio_hold_dis(config.reset_pin);  // see hold_io_expander_outputs()
+  }
+
   // The restart can have cut off a transfer, with the chip still holding the bus until a failed try clears it
   for (int attempt = 0; attempt < 3; attempt++) {
     ExpanderPins found;
@@ -393,6 +401,12 @@ void start_io_expanders() {
 
 void hold_io_expander_outputs() {
   outputs_held = true;
+  // An expander that is reset along with the ESP32 would let go of them, so its reset pin is latched as it is, high
+  for (const IoExpanderConfig& config : board_config.expanders) {
+    if (config.held != 0 && config.reset_pin != GPIO_NUM_NC) {
+      gpio_hold_en(config.reset_pin);
+    }
+  }
 }
 
 #endif  // HW_UNIFIED_S3

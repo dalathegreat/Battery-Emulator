@@ -77,7 +77,7 @@ which the firmware matches on, and an `enabled` flag.
 |---|---|---|
 | `statusled` | `pin` | `led_count`, `max_brightness`, `color_order` |
 | `i2c` | `sda`, `scl` | `id`, `freq_hz` |
-| `mcp23017` | `interrupt_pin` | `id`, `bus`, `address`, `open_drain_interrupt` |
+| `mcp23017` | `interrupt_pin`, `reset_pin` | `id`, `bus`, `address`, `open_drain_interrupt` |
 | `display_ssd1306` | none, its bus has them | `bus`, `address`, `rotate_180` |
 | `precharge_dac` | none, its bus has them | `bus`, `address` |
 | `contactor_control` | `positive`, `negative`, `precharge` | `active_low` |
@@ -260,6 +260,13 @@ the firmware polls the inputs every 50 ms. `open_drain_interrupt` makes INTA and
 open-drain outputs, for an MCP23017 powered from more than 3.3 V, which takes a pull-up to
 3.3 V. Expanders that share an `interrupt_pin` always run it this way.
 
+A `reset_pin`, wired to the chip's RESET, goes high right after boot, before the firmware
+talks to the expander, and stays high. Several expanders may share it. A pull-down
+resistor of 10 kΩ on it keeps the expander in reset, with its outputs off, whenever the
+ESP32-S3 does not drive the pin, as while it boots or after a crash. That rules out IO0,
+where the resistor would keep the board from booting. Without a `reset_pin`, RESET has to
+be wired to the chip's supply.
+
 What differs from the ESP32-S3's own pins:
 
 - The inputs have pull-ups only, so `pull` cannot be `down`, which is the default of
@@ -268,7 +275,8 @@ What differs from the ESP32-S3's own pins:
 - There is no PWM, so a contactor on an expander is not economized. The settings page
   leaves the PWM options out when no contactor is on a pin of the ESP32-S3.
 - `reset_hold` works on any pin. The expander does not restart with the ESP32-S3, so the
-  firmware releases all its other outputs before a restart, and again when it starts.
+  firmware releases all its other outputs before a restart, and again when it starts. A
+  `reset_pin` is latched high meanwhile, for which it has to be one of IO0-21.
 - A CAN controller with its `int` on an expander is polled over SPI instead, as the
   expander would take longer to pass it on than a frame lasts. The MCP2518FD's FIFO makes
   up for that. The MCP2515 driver has room for one received frame, so it polls every
@@ -383,6 +391,7 @@ not leave download mode cannot be recovered through the web UI.
 | `pull` at `down`, by itself or by default | error |
 | Two expanders with the same `id`, or the same `address` on one bus, or more than eight | error |
 | Expanders sharing an `interrupt_pin` without `open_drain_interrupt`, which is then used all the same | warning |
+| `reset_hold` on an expander whose `reset_pin` is outside 0-21, so the latch is dropped | warning |
 | `mcp2515.int` on an expander | warning |
 
 ### IO19 and IO20

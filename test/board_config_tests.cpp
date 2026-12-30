@@ -518,6 +518,51 @@ TEST_F(BoardConfigTest, AnInterruptPinIsCheckedLikeAnyInput) {
   EXPECT_TRUE(error("interrupt_pin of mcp23017 cannot be on a GPIO expander")) << findings();
 }
 
+TEST_F(BoardConfigTest, ExpandersCanShareAResetPin) {
+  auto expander = [](const char* id, const char* address) {
+    return std::string(R"({"type": "mcp23017", "enabled": true, "bus": "i2c_1", "gpio": {"reset_pin": 6}, "id": ")") +
+           id + R"(", "address": ")" + address + R"("})";
+  };
+  parse({kI2c, expander("a", "0x20"), expander("b", "0x22"), kExpander2});
+  EXPECT_TRUE(issues.empty()) << findings();
+  ASSERT_EQ(cfg.expanders.size(), 3u);
+  EXPECT_EQ(cfg.expanders[0].reset_pin, GPIO_NUM_6);
+  EXPECT_EQ(cfg.expanders[1].reset_pin, GPIO_NUM_6);
+  EXPECT_EQ(cfg.expanders[2].reset_pin, GPIO_NUM_NC) << "optional";
+  EXPECT_EQ(cfg.rows[1].pins, "reset_pin: IO6, id: a, bus id: i2c_1");
+}
+
+TEST_F(BoardConfigTest, AResetPinIsCheckedLikeAnyOutput) {
+  parse({kI2c, R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 32,
+                   "gpio": {"reset_pin": 8}})"});
+  EXPECT_TRUE(error("reset_pin: IO8 is already used by I2C sda")) << findings();
+  parse({kI2c, R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 32,
+                   "gpio": {"reset_pin": 5, "interrupt_pin": 5}})"});
+  EXPECT_TRUE(error("interrupt_pin: IO5 is already used by mcp23017 reset_pin")) << findings();
+  parse({kI2c, kExpander, R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 33,
+                              "mcp23017_io": {"mcp23017_id": "expander_1", "reset_pin": "A0"}})"});
+  EXPECT_TRUE(error("reset_pin of mcp23017 cannot be on a GPIO expander")) << findings();
+}
+
+TEST_F(BoardConfigTest, TheBmsPowerIsOnlyHeldIfTheResetPinCanBe) {
+  auto with_reset_pin = [](int pin) {
+    return std::vector<std::string>{
+        kI2c,
+        R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 32, "gpio": {"reset_pin": )" +
+            std::to_string(pin) + "}}",
+        R"({"type": "bms_power", "enabled": true, "reset_hold": true, "mcp23017_io": {"mcp23017_id": "x", "pin": "A3"}})"};
+  };
+  parse(with_reset_pin(21));
+  EXPECT_TRUE(issues.empty()) << findings();
+  EXPECT_EQ(cfg.expanders[0].held, 1 << 3);
+
+  parse(with_reset_pin(38));
+  EXPECT_TRUE(warning("reset_hold needs the reset_pin of the expander on an RTC-capable pin")) << findings();
+  EXPECT_FALSE(cfg.bms_power_reset_hold);
+  EXPECT_EQ(cfg.expanders[0].held, 0);
+  EXPECT_EQ(status("bms_power"), PortStatus::Active) << "it still switches the BMS power";
+}
+
 TEST_F(BoardConfigTest, TakesAsManyExpandersAsThereArePinNumbersFor) {
   std::vector<std::string> ports = {kI2c,
                                     R"({"type": "i2c", "enabled": true, "id": "i2c_2", "gpio": {"sda": 6, "scl": 7}})"};
