@@ -126,6 +126,29 @@ static String calculatedValuesBlock(const DATALAYER_INFO_TESLA& tesla, const DAT
          temperatureRow(tesla, status) + "<h3>Raw values</h3>";
 }
 
+// Balancing status rows
+static String balancingRows(const DATALAYER_INFO_TESLA& tesla) {
+  String state = "N/A";
+  if (tesla.BMS_balanceState_seen) {
+    state = tesla.BMS_balanceState == 0    ? "IDLE"
+            : tesla.BMS_balanceState == 1  ? "BALANCING"
+            : tesla.BMS_balanceState == 12 ? "VSH_TEST"
+                                           : String(tesla.BMS_balanceState);
+  }
+  String rows = "<h4>Balancing State: " + state + "</h4>";
+  rows += "<h4>Balancing Time This Cycle: " +
+          (tesla.BMS_balanceTimeThisCycle_seen ? String(tesla.BMS_balanceTimeThisCycle_s) + " s" : String("N/A")) +
+          "</h4>";
+  rows += "<h4>Balancing Time Total: " +
+          (tesla.BMS_cumulativeBleedTime_seen ? String(tesla.BMS_cumulativeBleedTime_s) + " s" : String("N/A")) +
+          "</h4>";
+  rows += "<h4>Total Bricks Balancing Now: " +
+          (tesla.brick_bleed_valid ? String(tesla.brick_bleed_active) + " of " + String(tesla.brick_bleed_count)
+                                   : String("N/A")) +
+          "</h4>";
+  return rows;
+}
+
 // A raw CAN index can be wider than the table (unused codes, all-ones). That used to read off the end.
 template <size_t N>
 static const char* txt(const char* (&table)[N], unsigned index) {
@@ -363,6 +386,7 @@ String TeslaHtmlRenderer::get_status_html() {
   content += "<h4>Isolation Resistance: " + String(isolationResistance) + " kOhms</h4>";
   content += "<h4>BMS State: " + String(txt(BMS_state, tesla.BMS_state)) + "</h4>";
   content += "<h4>BMS HV State: " + String(txt(BMS_hvState, tesla.BMS_hvState)) + "</h4>";
+  content += balancingRows(tesla);
   content += "<h4>BMS UI Charge Status: " + String(txt(BMS_uiChargeStatus, tesla.BMS_uiChargeStatus)) + "</h4>";
   content += "<h4>BMS_buildConfigId: " + String(tesla.BMS_info_buildConfigId) + "</h4>";
   content += "<h4>BMS_hardwareId: " + String(tesla.BMS_info_hardwareId) + "</h4>";

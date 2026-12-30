@@ -240,7 +240,7 @@ class UdsCanBattery : public CanBattery, public IsoTp {
   // The request currently in flight as part of a sequence.
   struct {
     uint8_t sid = 0;
-    uint8_t data[16] = {};
+    uint8_t data[20] = {};  // for Tesla
     uint16_t len = 0;
     uint32_t timeout_ticks = 0;  // original timeout, re-applied on each retry
     uint8_t retries = 0;
