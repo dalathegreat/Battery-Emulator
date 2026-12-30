@@ -68,13 +68,28 @@ void PylonBattery::update_values() {
   }
 }
 
+void PylonBattery::update_dyness_cell_count() {
+  if (!dyness_hv_detected || dyness_reported_cell_count == 0) {
+    return;
+  }
+
+  const uint8_t count = dyness_reported_cell_count;
+  if (dyness_cell_count != 0 && dyness_cell_count != count) {
+    memset(datalayer_battery->status.cell_voltages_mV, 0, sizeof(datalayer_battery->status.cell_voltages_mV));
+    datalayer_battery->status.cell_balancing_status = {};
+  }
+  dyness_cell_count = count;
+  actual_cell_count = count;
+  datalayer_battery->info.number_of_cells = count;
+}
+
 void PylonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
   switch (rx_frame.ID) {
     case EMUS_BASE_ID: {
       // EMUS configuration frame containing cell count
       uint8_t cell_count = rx_frame.data.u8[7];
-      if (cell_count > 0 && cell_count <= MAX_CELLS) {
+      if (dyness_cell_count == 0 && cell_count > 0 && cell_count <= MAX_CELLS) {
         actual_cell_count = cell_count;
       }
     } break;
@@ -88,18 +103,52 @@ void PylonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       software_version_minor = rx_frame.data.u8[5];
       break;
     case 0x7320:
-    case 0x7321:
-      battery_module_quantity = ((rx_frame.data.u8[1] << 8) | rx_frame.data.u8[0]);
-      //For Dyness Batteries
-      if (actual_cell_count == 0) {
-        actual_cell_count = battery_module_quantity;
+    case 0x7321: {
+      if (rx_frame.DLC < 8) {
+        break;
       }
+      battery_module_quantity = ((rx_frame.data.u8[1] << 8) | rx_frame.data.u8[0]);
       battery_modules_in_series = rx_frame.data.u8[2];
       cell_quantity_in_module = rx_frame.data.u8[3];
+      // Dyness reports one stack here; the cell count is modules in series times cells per module.
+      const uint16_t configured_cell_count = static_cast<uint16_t>(battery_modules_in_series) * cell_quantity_in_module;
+      if (actual_cell_count == 0 && configured_cell_count > 0 && configured_cell_count <= MAX_CELLS) {
+        actual_cell_count = static_cast<uint8_t>(configured_cell_count);
+      }
+      if (rx_frame.ID == 0x7320 && battery_modules_in_series >= 3 && battery_modules_in_series <= 15 &&
+          cell_quantity_in_module == 16) {
+        dyness_reported_cell_count = static_cast<uint8_t>(configured_cell_count);
+        update_dyness_cell_count();
+      }
       voltage_level = ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]);
       ah_number = ((rx_frame.data.u8[7] << 8) | rx_frame.data.u8[6]);
       capacity_from_7320_Wh = (uint32_t)ah_number * voltage_level;
       break;
+    }
+    case 0x5000 ... 0x53B0: {
+      // Frames beyond 112 cells follow an extrapolated Stack100 ID sequence.
+      if (((rx_frame.ID - 0x5000) & 0x0F) == 0 && rx_frame.DLC >= 8 &&
+          (rx_frame.ID <= 0x51B0 || (dyness_hv_detected && dyness_cell_count > 0))) {
+        const uint16_t frame_index = static_cast<uint16_t>((rx_frame.ID - 0x5000) >> 4);
+        const uint16_t base_cell = frame_index * 4;
+        const uint16_t cell_limit = dyness_hv_detected && dyness_cell_count > 0 ? dyness_cell_count : MAX_CELLS;
+        if (base_cell + 3 < cell_limit && base_cell + 3 < MAX_AMOUNT_CELLS) {
+          datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+          for (uint8_t i = 0; i < 4; i++) {
+            const uint16_t cell_index = base_cell + i;
+            datalayer_battery->status.cell_voltages_mV[cell_index] =
+                static_cast<uint16_t>(rx_frame.data.u8[i * 2]) |
+                (static_cast<uint16_t>(rx_frame.data.u8[i * 2 + 1]) << 8);
+          }
+
+          const uint16_t received_cell_count = base_cell + 4;
+          if (dyness_cell_count == 0 && received_cell_count > actual_cell_count) {
+            actual_cell_count = static_cast<uint8_t>(received_cell_count);
+          }
+          datalayer_battery->info.number_of_cells = actual_cell_count;
+        }
+      }
+    } break;
     case 0x7330:
       manufacturer_name[0] = rx_frame.data.u8[0];
       manufacturer_name[1] = rx_frame.data.u8[1];
@@ -181,6 +230,26 @@ void PylonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       break;
     case 0x4290:
     case 0x4291:
+      break;
+    case 0x42F0:
+      if (rx_frame.ext_ID && !rx_frame.FD && rx_frame.DLC == 8) {
+        const bool is_dyness_hv = memcmp(rx_frame.data.u8, "DynessHV", 8) == 0;
+        if (is_dyness_hv) {
+          dyness_hv_detected = true;
+          update_dyness_cell_count();
+        } else {
+          if (dyness_hv_detected) {
+            memset(datalayer_battery->status.cell_voltages_mV, 0, sizeof(datalayer_battery->status.cell_voltages_mV));
+            datalayer_battery->status.cell_balancing_status = {};
+            datalayer_battery->info.number_of_cells = 2;
+            actual_cell_count = 0;
+          }
+          dyness_hv_detected = false;
+          dyness_request_index = 0;
+          dyness_reported_cell_count = 0;
+          dyness_cell_count = 0;
+        }
+      }
       break;
     case 0x18FF9A6E:
       if (rx_frame.data.u8[0] == 0x03) {
@@ -288,6 +357,22 @@ void PylonBattery::transmit_can(unsigned long currentMillis) {
     /*00 Request Ensamble Information (Battery will respond 0x42XX messages)
     01 Request Cellvoltages (Battery will respond 0x5XXX messages)
     02 Request System equipment info (Battery will respond 0x73XX messages)*/
+
+    // Start a sequence every 30 seconds; send one request per 1-second tick.
+    if (dyness_hv_detected &&
+        (dyness_request_index > 0 || currentMillis - previousMillisDynessRequests >= 30UL * INTERVAL_1_S)) {
+      static constexpr uint32_t request_ids[] = {0x18FF9701, 0x18FF9702, 0x18FF9801, 0x18FF9802};
+      if (dyness_request_index == 0) {
+        previousMillisDynessRequests = currentMillis;
+      }
+      CAN_frame request = {.FD = false,
+                           .ext_ID = true,
+                           .DLC = 1,
+                           .ID = request_ids[dyness_request_index],
+                           .data = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}};
+      transmit_can_frame(&request);
+      dyness_request_index = (dyness_request_index + 1) % 4;
+    }
   }
 
   // Poll for individual cell voltages every 5 seconds

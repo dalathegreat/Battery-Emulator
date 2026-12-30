@@ -39,7 +39,7 @@ void append_uint(String& out, unsigned value, const char* suffix) {
 }
 
 /* Everything the page draws from, as JSON: d = cell millivolts, b = per cell balancing flags (cells
-   not read yet are left out of both), n = cells configured, a = the pack reports balancing active,
+   not read yet have null voltage), n = cells configured, a = the pack reports balancing active,
    p = the pack reports balancing pending. A BMS can flag cells for balancing long before it
    actually bleeds them; while the aggregate status reports that waiting state, the page labels the
    flagged bars as pending instead. The same text goes into the page and answers its polls. */
@@ -48,21 +48,19 @@ void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   const char* separator = "";
   out += "{\"d\":[";
   for (uint8_t i = 0u; i < cells; i++) {
-    if (pack.status.cell_voltages_mV[i] == 0) {
-      continue;
-    }
     out += separator;
-    append_uint(out, pack.status.cell_voltages_mV[i], "");
+    if (pack.status.cell_voltages_mV[i] == 0) {
+      out += "null";
+    } else {
+      append_uint(out, pack.status.cell_voltages_mV[i], "");
+    }
     separator = ",";
   }
   out += "],\"b\":[";
   separator = "";
   for (uint8_t i = 0u; i < cells; i++) {
-    if (pack.status.cell_voltages_mV[i] == 0) {
-      continue;
-    }
     out += separator;
-    out += pack.status.cell_balancing_status.get(i) ? "1" : "0";
+    out += pack.status.cell_voltages_mV[i] && pack.status.cell_balancing_status.get(i) ? "1" : "0";
     separator = ",";
   }
   out += "],\"n\":";
@@ -127,24 +125,25 @@ const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
 let d=[],b=[],p=-1,t;
 const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
-S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
+S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+(d[i]===null?'not yet read':d[i]+' mV'+(b[i]?' (balancing)':''))},
 draw=j=>{
 d=j.d;b=j.b;G.textContent=C.textContent='';
 const k=b.some(x=>x);
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
-if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
-const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
+const values=d.filter(x=>x!==null);
+if(!values.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
+const mn=Math.min(...values),mx=Math.max(...values),lo=mn-20,sc=180/(mx-mn+40);
 T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'');
 d.forEach((mV,i)=>{
 const e=document.createElement('div'),r=document.createElement('div');
 e.className='cell';
-e.innerHTML='<span'+(mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+mV+' mV</span>';
+e.innerHTML='<span'+(mV!==null&&mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+(mV===null?'not yet read':mV+' mV')+'</span>';
 e.onclick=e.onmouseover=()=>S(i);
 r.className='bar';
-r.style.height=(mV-lo)*sc+20+'px';
+r.style.height=mV===null?'0px':(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
-if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
+if(mV!==null&&(mV==mn||mV==mx)){e.style.borderColor='red';r.style.borderColor='red'}
 G.appendChild(r);C.appendChild(e);H(i,0)});
 p in d?S(p):(p=-1,V.textContent='Value: ...')},
 tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
