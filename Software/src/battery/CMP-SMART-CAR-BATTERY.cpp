@@ -2,14 +2,15 @@
 #include <Arduino.h>
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/utils/common_functions.h"
 #include "../devboard/utils/events.h"
 
 void CmpSmartCarBattery::update_values() {
   if (datalayer.system.info.equipment_stop_active == true) {
-    digitalWrite(esp32hal->WUP_PIN1(), LOW);   // Turn off wakeup pin
-  } else if (millis64() > INTERVAL_1_S) {      // millis64: plain millis() wraps after 49.7 days
-    digitalWrite(esp32hal->WUP_PIN1(), HIGH);  // Wake up the battery
+    io_write(esp32hal->WUP_PIN1(), LOW);   // Turn off wakeup pin
+  } else if (millis64() > INTERVAL_1_S) {  // millis64: plain millis() wraps after 49.7 days
+    io_write(esp32hal->WUP_PIN1(), HIGH);  // Wake up the battery
   }
 
   datalayer_battery->status.real_soc = battery_soc * 10;
@@ -675,8 +676,8 @@ void CmpSmartCarBattery::setup(void) {  // Performs one time setup at startup
     if (!esp32hal->alloc_pins(Name, esp32hal->WUP_PIN1())) {
       return;  // Pin allocation failed
     }
-    pinMode(esp32hal->WUP_PIN1(), OUTPUT);
-    digitalWrite(esp32hal->WUP_PIN1(), LOW);  // Set pin to low
+    io_pin_mode(esp32hal->WUP_PIN1(), OUTPUT);
+    io_write(esp32hal->WUP_PIN1(), LOW);  // Set pin to low
     pins_allocated = true;
   }
 

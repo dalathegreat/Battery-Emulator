@@ -6,14 +6,22 @@
 #include <string>
 #include <vector>
 
+#include "../Software/src/battery/CHARGEBYTE-CCS.h"
+#include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/datalayer/datalayer.h"
+#include "../Software/src/devboard/hal/hal.h"
 #include "../Software/src/devboard/hal/io_expander.h"
 #include "../Software/src/devboard/hal/mcp23x17.h"
+#include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 
 /* The pins on GPIO expanders, from the functions in io_pins.h that drivers use down to the bytes on the I2C bus,
    where an MCP23017 made of software answers. It has the registers, the address pointer, the pins and the interrupt
    line that the datasheet describes, so these tests assert on what a real one would be made to do. */
+
+// Mirrors the file-scope FSM in comm_contactorcontrol.cpp. Must match it.
+enum SeqState { DISCONNECTED, START_PRECHARGE, PRECHARGE, POSITIVE, PRECHARGE_OFF, COMPLETED, SHUTDOWN_REQUESTED };
+extern SeqState contactorStatus;
 
 namespace {
 
@@ -631,6 +639,211 @@ TEST_F(IoExpanderTest, AResetThatOpenedContactorsStaysActive) {
   monitor_io_expanders();
   EXPECT_EQ(get_event_pointer(EVENT_GPIO_EXPANDER_RESET)->state, EVENT_STATE_ACTIVE_LATCHED);
   EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+}
+
+// ── Contactors ───────────────────────────────────────────────────────────────────────────────────────────────
+
+constexpr uint8_t kNativePositive = 3;
+constexpr uint8_t kNativeNegative = 4;
+
+// The board of the example in the docs: positive and negative on the ESP32, precharge on the expander. The second
+// battery's contactor is on the expander as well.
+class ExpanderHal : public Esp32Hal {
+ public:
+  const char* name() override { return "Expander test board"; }
+  std::vector<comm_interface> available_interfaces() override { return {}; }
+  gpio_num_t POSITIVE_CONTACTOR_PIN() override { return static_cast<gpio_num_t>(positive); }
+  gpio_num_t NEGATIVE_CONTACTOR_PIN() override { return static_cast<gpio_num_t>(kNativeNegative); }
+  gpio_num_t PRECHARGE_PIN() override { return static_cast<gpio_num_t>(B(1)); }
+  gpio_num_t SECOND_BATTERY_CONTACTORS_PIN() override { return static_cast<gpio_num_t>(B(2)); }
+
+  int positive = kNativePositive;
+};
+
+class ExpanderContactorTest : public IoExpanderTest {
+ protected:
+  ExpanderHal hal;
+
+  void SetUp() override {
+    IoExpanderTest::SetUp();
+    config.contactors = bit(A(0)) | bit(B(1)) | bit(B(2));
+    esp32hal = &hal;
+    init_events();
+    contactor_control_enabled = true;
+    contactorStatus = DISCONNECTED;
+    emulator_pause_status = NORMAL;
+    battery_detected = true;
+    datalayer.system.status.system_status = ACTIVE;
+    datalayer.system.status.inverter_allows_contactor_closing = true;
+    datalayer.system.info.equipment_stop_active = false;
+    clear_pin_writes();
+    clear_duty_writes();
+  }
+
+  void TearDown() override {
+    contactor_control_enabled = false;
+    contactor_control_enabled_double_battery = false;
+    pwm_contactor_control = false;
+    contactorStatus = DISCONNECTED;
+    init_hal();
+    IoExpanderTest::TearDown();
+  }
+
+  // The core loop's pass every 10 ms, next to the expander's task
+  void loop_for(unsigned long ms) {
+    for (unsigned long i = 0; i < ms; i += 10) {
+      run_for(10);
+      handle_contactors();
+      monitor_io_expanders();
+    }
+  }
+
+  static int last_level(uint8_t pin) {
+    int level = -1;
+    for (const auto& write : get_pin_writes()) {
+      level = write.pin == pin ? write.value : level;
+    }
+    return level;
+  }
+};
+
+TEST_F(ExpanderContactorTest, CloseInSequenceAcrossBothKindsOfPins) {
+  begin();
+  ASSERT_TRUE(init_contactors());
+  EXPECT_EQ(chip.drives(9), 0);
+
+  while (contactorStatus != POSITIVE && now < 200000) {
+    EXPECT_NE(chip.drives(9), 1);
+    loop_for(10);
+  }
+  EXPECT_EQ(last_level(kNativeNegative), HIGH);
+  EXPECT_EQ(chip.drives(9), 1) << "precharge";
+  EXPECT_EQ(last_level(kNativePositive), LOW);
+
+  loop_for(precharge_time_ms + 20);
+  EXPECT_EQ(last_level(kNativePositive), HIGH);
+  loop_for(1100);
+  EXPECT_EQ(contactorStatus, COMPLETED);
+  EXPECT_EQ(chip.drives(9), 0) << "precharge off";
+}
+
+// Without precharge the positive contactor would close onto the inverter's discharged capacitors.
+TEST_F(ExpanderContactorTest, PositiveDoesNotCloseWithoutAConfirmedPrecharge) {
+  begin();
+  ASSERT_TRUE(init_contactors());
+  while (contactorStatus != PRECHARGE && now < 200000) {
+    loop_for(10);
+  }
+  chip.answers = false;
+  loop_for(5000);
+  EXPECT_EQ(contactorStatus, POSITIVE) << "waiting for the precharge";
+  EXPECT_EQ(last_level(kNativePositive), LOW);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT) << "while the missing expander is a fault";
+
+  chip.answers = true;
+  loop_for(110);
+  ASSERT_EQ(chip.drives(9), 1);
+  EXPECT_EQ(last_level(kNativePositive), LOW) << "the precharge time starts with the precharge";
+  loop_for(precharge_time_ms + 20);
+  EXPECT_EQ(last_level(kNativePositive), HIGH);
+}
+
+TEST_F(ExpanderContactorTest, OpenAndStayOpenOnceAnExpanderLetGoOfOne) {
+  hal.positive = A(0);
+  begin();
+  ASSERT_TRUE(init_contactors());
+  loop_for(5000);
+  ASSERT_EQ(contactorStatus, COMPLETED);
+  ASSERT_EQ(chip.drives(0), 1);
+  ASSERT_EQ(last_level(kNativeNegative), HIGH);
+
+  chip.reset();
+  loop_for(110);
+  EXPECT_EQ(contactorStatus, SHUTDOWN_REQUESTED);
+  EXPECT_EQ(last_level(kNativeNegative), LOW) << "the others open as well";
+  EXPECT_EQ(chip.drives(0), 0);
+  EXPECT_EQ(get_event_pointer(EVENT_GPIO_EXPANDER_RESET)->state, EVENT_STATE_ACTIVE_LATCHED);
+  EXPECT_EQ(get_event_pointer(EVENT_GPIO_EXPANDER_RESET)->occurences, 1);
+  EXPECT_EQ(datalayer.system.status.system_status, FAULT);
+
+  chip.drove_high = 0;
+  loop_for(30000);
+  chip.reset();
+  loop_for(30000);
+  EXPECT_EQ(contactorStatus, SHUTDOWN_REQUESTED);
+  EXPECT_EQ(chip.drove_high, 0);
+  EXPECT_EQ(get_event_pointer(EVENT_GPIO_EXPANDER_RESET)->state, EVENT_STATE_ACTIVE_LATCHED) << "the next one too";
+}
+
+TEST_F(ExpanderContactorTest, AResetWhileAllAreOpenIsNoReasonToLatch) {
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  begin();
+  ASSERT_TRUE(init_contactors());
+  loop_for(500);
+  chip.reset();
+  loop_for(500);
+  EXPECT_EQ(contactorStatus, DISCONNECTED);
+  EXPECT_EQ(chip.drives(9), 0);
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  loop_for(5000);
+  EXPECT_EQ(contactorStatus, COMPLETED);
+}
+
+TEST_F(ExpanderContactorTest, PwmIsLeftToThePinsOfTheEsp32) {
+  pwm_contactor_control = true;
+  contactor_control_enabled_double_battery = true;
+  datalayer.system.status.battery2_allowed_contactor_closing = true;
+  begin();
+  ASSERT_TRUE(init_contactors());
+  loop_for(8000);
+  ASSERT_EQ(contactorStatus, COMPLETED);
+  EXPECT_EQ(chip.drives(10), 1) << "the second battery's contactor is just on";
+
+  bool economized = false;
+  for (const auto& write : get_duty_writes()) {
+    EXPECT_FALSE(io_on_expander(write.pin));
+    economized |= write.pin == kNativePositive && write.duty == pwm_hold_duty;
+  }
+  EXPECT_TRUE(economized);
+  EXPECT_TRUE(contactor_uses_pwm(kNativePositive));
+  EXPECT_FALSE(contactor_uses_pwm(B(2)));
+}
+
+// It has a sequence of its own, with its precharge contactor on the pin of the positive one and the main contactor on
+// that of the negative one.
+TEST_F(ExpanderContactorTest, ChargebyteCcsWaitsForItsPrecharge) {
+  contactor_control_enabled = false;
+  hal.positive = A(0);
+  begin();
+  io_pin_mode(A(0), OUTPUT);
+  io_write(A(0), LOW);
+  ChargebyteCCSBattery charger;
+  const auto run = [&](unsigned long ms) {
+    for (unsigned long i = 0; i < ms; i += 10) {
+      run_for(10);
+      charger.handle_precharge();
+    }
+  };
+  CAN_frame state = {.FD = false, .ext_ID = true, .DLC = 8, .ID = 0x100, .data = {}};
+  state.data.u8[1] = 6;  // Charging
+  charger.handle_incoming_can_frame(state);
+
+  chip.answers = false;
+  run(20000);
+  EXPECT_NE(last_level(kNativeNegative), HIGH) << "no precharge, no main contactor";
+  chip.answers = true;
+  run(8900);
+  EXPECT_EQ(chip.drives(0), 1);
+  EXPECT_NE(last_level(kNativeNegative), HIGH);
+  run(300);
+  EXPECT_EQ(last_level(kNativeNegative), HIGH);
+  run(2000);
+  EXPECT_EQ(chip.drives(0), 0);
+
+  state.data.u8[1] = 0;
+  charger.handle_incoming_can_frame(state);
+  run(10);
+  EXPECT_EQ(last_level(kNativeNegative), LOW);
 }
 
 }  // namespace

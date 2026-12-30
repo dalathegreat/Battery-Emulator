@@ -1,5 +1,6 @@
 #include "comm_equipmentstopbutton.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_pins.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/debounce_button.h"
 #ifdef HW_UNIFIED_S3
@@ -28,13 +29,13 @@ bool init_equipment_stop_button() {
   }
 
   // NC switch to 3.3 V with an external pull-down, so LOW means pressed
-  pinMode(pin, INPUT);
+  io_pin_mode(pin, INPUT);
 #ifdef HW_UNIFIED_S3
   // The debouncer's NC is pressed when LOW and its NO when HIGH, whatever the switch itself is
   initDebouncedButton(equipment_stop_button, pin, board_config.equipment_stop_active_low ? NC : NO,
                       equipment_button_debounce_duration);
   // A board without that external pull-down may ask for the chip's own resistor instead.
-  pinMode(pin, board_config.equipment_stop_pull);
+  io_pin_mode(pin, board_config.equipment_stop_pull);
 #else
   // Initialize the debounced button with NC switch type and equipment_button_debounce_duration debounce time
   initDebouncedButton(equipment_stop_button, pin, NC, equipment_button_debounce_duration);
@@ -48,6 +49,11 @@ bool init_equipment_stop_button() {
 void monitor_equipment_stop_button() {
 
   if (equipment_stop_behavior == STOP_BUTTON_BEHAVIOR::NOT_CONNECTED) {
+    return;
+  }
+
+  // On a GPIO expander that has not answered yet, the button is neither pressed nor released
+  if (!io_settled(equipment_stop_button.pin)) {
     return;
   }
 

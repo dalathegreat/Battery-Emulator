@@ -75,6 +75,7 @@ bool OffGridDebounce::update(bool level, uint32_t now_ms, uint32_t return_delay_
 #include <Arduino.h>
 #include "../../devboard/hal/board_config.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_pins.h"
 
 static bool input_ready = false;
 static OffGridDebounce debounce;
@@ -84,15 +85,15 @@ void init_inverter_off_grid() {
   if (pin == GPIO_NUM_NC || !esp32hal->alloc_pins("Inverter off grid", pin)) {
     return;
   }
-  pinMode(pin, board_config.inverter_off_grid_pull);
+  io_pin_mode(pin, board_config.inverter_off_grid_pull);
   input_ready = true;
 }
 
 void monitor_inverter_off_grid() {
-  if (!input_ready) {
+  if (!input_ready || !io_settled(board_config.inverter_off_grid)) {
     return;
   }
-  const bool level = (digitalRead(board_config.inverter_off_grid) == LOW) == board_config.inverter_off_grid_active_low;
+  const bool level = (io_read(board_config.inverter_off_grid) == LOW) == board_config.inverter_off_grid_active_low;
   handle_inverter_off_grid(debounce.update(level, millis(), board_config.inverter_off_grid_return_delay_s * 1000UL));
 }
 

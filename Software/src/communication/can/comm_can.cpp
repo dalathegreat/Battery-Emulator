@@ -6,6 +6,7 @@
 #include "comm_can.h"
 #include "src/datalayer/datalayer.h"
 #include "src/devboard/hal/hal.h"
+#include "src/devboard/hal/io_pins.h"
 #include "src/devboard/hal/pin_levels.h"
 #include "src/devboard/hal/spi_bus.h"
 #include "src/devboard/safety/safety.h"
@@ -76,6 +77,17 @@ static spi_host_device_t spi_host_for_bus(uint8_t arduino_bus) {
 
 static bool native_can_initialized = false;
 
+// A GPIO expander needs longer to pass on a change than a frame lasts, so a controller with its INT line on one is
+// polled instead: the drivers take -1 for that.
+static int int_pin_or_polled(gpio_num_t pin) {
+  return io_on_expander(pin) ? -1 : pin;
+}
+
+// How often, for an MCP2518FD. Its FIFO holds 24 frames.
+static uint32_t canfd_poll_us(gpio_num_t int_pin) {
+  return io_on_expander(int_pin) ? 1000 : 0;
+}
+
 bool init_CAN() {
   // Native CAN (onboard the ESP32)
 
@@ -90,8 +102,8 @@ bool init_CAN() {
       if (!esp32hal->alloc_pins("CAN", se_pin)) {
         return false;
       }
-      pinMode(se_pin, OUTPUT);
-      digitalWrite(se_pin, OUTPUT_LEVEL(se_pin, LOW));
+      io_pin_mode(se_pin, OUTPUT);
+      io_write(se_pin, OUTPUT_LEVEL(se_pin, LOW));
     }
 
     if (!esp32hal->alloc_pins("CAN", tx_pin, rx_pin)) {
@@ -162,7 +174,8 @@ bool init_CAN() {
       delay(100);
     }
 
-    can2515 = new MCP2515_Lite(spi_host_for_bus(esp32hal->MCP2515_BUS()), sck_pin, mosi_pin, miso_pin, cs_pin, int_pin);
+    can2515 = new MCP2515_Lite(spi_host_for_bus(esp32hal->MCP2515_BUS()), sck_pin, mosi_pin, miso_pin, cs_pin,
+                               int_pin_or_polled(int_pin));
 
     quartz_frequency = esp32hal->MCP2515_FREQ();
     if (quartz_frequency == 0) {
@@ -231,8 +244,9 @@ bool init_CAN() {
       return false;
     }
 
-    canfd = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(),
-                               esp32hal->MCP2517_SDI(), esp32hal->MCP2517_SDO(), cs_pin, int_pin);
+    canfd =
+        new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(), esp32hal->MCP2517_SDI(),
+                           esp32hal->MCP2517_SDO(), cs_pin, int_pin_or_polled(int_pin), canfd_poll_us(int_pin));
 
     logging.println("CAN FD add-on (ESP32+MCP2517) selected");
 
@@ -270,8 +284,8 @@ bool init_CAN() {
     }
 #endif
 
-    canfd_2 =
-        new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin);
+    canfd_2 = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin,
+                                 int_pin_or_polled(int_pin), canfd_poll_us(int_pin));
 
     logging.println("CAN FD add-on 2 (ESP32+MCP2517) selected");
 
