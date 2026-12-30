@@ -54,7 +54,8 @@ void RangeRoverPhevBattery::update_values() {
 
   datalayer.battery.status.voltage_dV = VoltageExt * 10;
 
-  datalayer.battery.status.current_dA = (CurrentExt * 0.025) - 209715;
+  datalayer.battery.status.current_dA =
+      -((CurrentExt * 0.025) - 209715) * 10;  // Signal: positive = discharge. Emulator: positive = charge
 
   datalayer.battery.status.max_charge_power_W = (ChargeContPwrLmt * 10) - 6550;
 
@@ -109,7 +110,7 @@ void RangeRoverPhevBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       PwrGpCounter = (rx_frame.data.u8[1] & 0x3C) >> 2;
       VoltageExt = (((rx_frame.data.u8[1] & 0x03) << 8) | rx_frame.data.u8[2]);
       VoltageBus = (((rx_frame.data.u8[3] & 0x03) << 8) | rx_frame.data.u8[4]);
-      CurrentExt = ((rx_frame.data.u8[5] << 8) | (rx_frame.data.u8[6] << 8) | rx_frame.data.u8[7]);
+      CurrentExt = ((rx_frame.data.u8[5] << 16) | (rx_frame.data.u8[6] << 8) | rx_frame.data.u8[7]);
       break;
     case 0x104:  // 20ms
       HVIsolationTestRunning = (rx_frame.data.u8[2] & 0x10) >> 4;

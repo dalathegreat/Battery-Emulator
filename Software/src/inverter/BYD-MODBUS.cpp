@@ -1,6 +1,7 @@
 #include "BYD-MODBUS.h"
 #include "../battery/BATTERIES.h"
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
@@ -48,7 +49,7 @@ const BydModbusInverter::FaultMapping BydModbusInverter::FAULT_MAP[] = {
     {EVENT_RESET_EFUSE, 3, 46},                  // A restart process has been initiated: efuse, glitch, lockup
     {EVENT_CONTACTOR_WELDED, 3, 47},             // Internal hardware failure at the battery control unit (BCU)
     {EVENT_WATER_INGRESS, 3, 47},                // Internal hardware failure at the battery control unit (BCU)
-    {EVENT_PRECHARGE_FAILURE, 1, 48},            // Precharging takes too long
+    {EVENT_SUPPLY_BATTERY_LOW, 1, 47},           // Internal hardware failure at the battery control unit (BCU)
     {EVENT_AUTOMATIC_PRECHARGE_FAILURE, 1, 48},  // Precharging takes too long
     {EVENT_CONTACTOR_WATCHDOG_FAILED, 3, 48},    // Precharging takes too long
     {EVENT_INTERNAL_OPEN_FAULT, 3, 49},          // Faulty wiring of the battery supply line
@@ -334,12 +335,14 @@ void BydModbusInverter::handle_inverter_control_data() {
   }
 
   // UTC (403-406), a big-endian uint64 holding Unix epoch seconds. The inverter writes its clock here
-  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between.
+  // once an hour. Each new time sets the ESP32's clock, which keeps it running in between, unless NTP
+  // has set it in the 2 hours before (see system_clock.h). It is UTC, and the ESP32's clock stays UTC:
+  // any timezone or DST handling has to be done in the UI.
   const uint64_t inverter_utc =
       ((uint64_t)mbPV[403] << 48) | ((uint64_t)mbPV[404] << 32) | ((uint64_t)mbPV[405] << 16) | (uint64_t)mbPV[406];
   if (inverter_utc > 0 && inverter_utc != last_inverter_utc_s) {
     last_inverter_utc_s = inverter_utc;
-    const bool first = !clock_valid;
+    const bool first = !clock_valid || clock_from_ntp;  // Also when it takes over from NTP
     if (clock_set_utc(inverter_utc) && first) {
       logging.println("Clock set from the inverter's time");
     }
@@ -351,12 +354,17 @@ void BydModbusInverter::handle_inverter_control_data() {
   if (reboot_command != last_register_407) {
     last_register_407 = reboot_command;
     if (reboot_command != 0) {
-      if (user_selected_accept_inverter_reboot) {
+      const bool off_grid = inverter_off_grid_takeover();
+      if (user_selected_accept_inverter_reboot && !off_grid) {
         LOG_SET_NEXT_SEVERITY(5);  // notice
         logging.println("The emulator is restarting as requested by the inverter");
         hold_pins_across_reset();
         graceful_restart();  // Pauses charge/discharge and opens contactors before the restart
       } else {
+        if (off_grid) {
+          LOG_SET_NEXT_SEVERITY(5);  // notice
+          logging.println("Restart asked for by the inverter declined, inverter is off grid");
+        }
         // Raised as an event rather than only logged: declining leaves the inverter believing it
         // asked for something that never happened, which the user should see on the status page
         // without having to have logging switched on at the time.

@@ -1,6 +1,7 @@
 #ifndef SUNGROW_CAN_H
 #define SUNGROW_CAN_H
 
+#include "../devboard/utils/system_clock.h"
 #include "CanInverterProtocol.h"
 
 // Sungrow battery configuration
@@ -30,6 +31,7 @@ class SungrowInverter : public CanInverterProtocol {
   unsigned long previousMillis60s = 0;
   bool transmit_can_init = true;
   const uint8_t delay_between_batches_ms = INTERVAL_20_MS;
+  HourlyClockSync clock_sync;  // The inverter's time (0x101) sets the ESP32's clock
 
   uint8_t mux = 0;
   uint8_t version_char[14] = {0};

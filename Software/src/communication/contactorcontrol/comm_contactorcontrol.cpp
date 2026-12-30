@@ -6,6 +6,7 @@
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/led_handler.h"
 #include "../../inverter/INVERTERS.h"
+#include "../inverter_off_grid/comm_inverter_off_grid.h"
 #ifndef UNIT_TEST
 #include "driver/gpio.h"  // gpio_hold_en / gpio_hold_dis / gpio_deep_sleep_hold_en
 #endif
@@ -180,16 +181,26 @@ bool init_contactors(bool cold_start) {
       DEBUG_PRINTF("BMS power setup failed\n");
       return false;
     }
-    pinMode(pin, OUTPUT);
     /* Where the BMS power feeds the battery's ignition input and its permanent supply comes up with the
        board, the BMS should see the supply first and the ignition after it, as a Nissan LEAF EV pack's
        starting sequence has it (BAT, then IGN). So after a cold start the BMS power waits until
        BMS_POWER_COLD_START_MS after boot. After any other reset the pin may have been held on across it
-       (hold_pins_across_reset()), and it is driven on again at once. */
+       (hold_pins_across_reset()), and it is driven on again at once.
+       The unified image waits with the pin undriven: a board may be wired to power the BMS by default, and
+       switching it off for the wait would cut a BMS that is already running. */
+#ifdef HW_UNIFIED_S3
+    const uint32_t uptime_ms = millis();
+    if (cold_start && uptime_ms < BMS_POWER_COLD_START_MS) {
+      delay(BMS_POWER_COLD_START_MS - uptime_ms);
+    }
+    pinMode(pin, OUTPUT);
+#else
+    pinMode(pin, OUTPUT);
     if (cold_start && millis() < BMS_POWER_COLD_START_MS) {
       digitalWrite(pin, OUTPUT_LEVEL(pin, LOW));
       delay(BMS_POWER_COLD_START_MS - millis());
     }
+#endif
     digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
     bms_power_on_ms = millis();
     set_indicator_led(IndicatorLed::BMS_POWER, true);
@@ -522,7 +533,8 @@ void handle_contactors_battery3() {
 }
 
 /* PERIODIC_BMS_RESET - Once every configured interval (24h or 48h) we remove power from the BMS_power pin for 30 seconds.
-The user can optionally defer the reset while SOC is low, and skip a single period while balancing.
+The user can optionally defer the reset while SOC is low, and skip a single period while balancing. On the Unified
+firmware every period is skipped while the inverter reports running off grid, unless that is switched off.
 REMOTE_BMS_RESET - Allows the user to remotely powercycle the BMS by sending a command to the emulator via MQTT.
 
 This makes the BMS recalculate all SOC% and avoid memory leaks
@@ -550,13 +562,14 @@ static uint32_t bms_reset_interval_ms() {
   return (uint32_t)hours * 60UL * 60UL * 1000UL;
 }
 
-/* The two guards behave differently on purpose, so the decision is three-way rather than
-   a plain yes/no. Only the periodic reset is affected, a remote reset requested by the user
-   via MQTT is always carried out. */
+/* The guards behave differently on purpose, so the decision is more than a plain yes/no. The SOC
+   and balancing guards only affect the periodic reset, a remote reset requested by the user via
+   MQTT is always carried out. The off grid guard holds that one back as well, see mqtt.cpp. */
 enum class PeriodicResetVerdict {
-  Run,        // Nothing in the way, reset now
-  Defer,      // Stay due and reset as soon as the condition clears
-  SkipPeriod  // Give up this occurrence, try again one full period later
+  Run,         // Nothing in the way, reset now
+  Defer,       // Stay due and reset as soon as the condition clears
+  SkipPeriod,  // Give up this occurrence, try again one full period later
+  SkipOffGrid  // As SkipPeriod, but for every occurrence that falls due while the inverter is off grid
 };
 
 /* Decides what should happen to a periodic reset whose interval has elapsed. On a non-Run
@@ -564,6 +577,14 @@ enum class PeriodicResetVerdict {
    string literal. Note that an unknown SOC reads as 0 and therefore also defers the reset
    while the low SOC guard is enabled, which is the safe direction. */
 static PeriodicResetVerdict periodic_bms_reset_verdict(const char** reason) {
+  /* An inverter running off grid has the battery as its only source besides PV, and the reset
+     pauses the battery, so the backed up loads would lose their power. Checked first, so that no
+     other guard lets the reset through meanwhile. */
+  if (inverter_off_grid_takeover()) {
+    *reason = "inverter is off grid";
+    return PeriodicResetVerdict::SkipOffGrid;
+  }
+
   // Low SOC defers: there is little point recalibrating against a nearly empty pack, and we
   // want the reset to happen as soon as it is worthwhile rather than a whole period later.
   if (periodic_bms_reset_defer_low_soc) {
@@ -664,6 +685,15 @@ void handle_BMSpower() {
             lastPowerRemovalTime = currentTime;
             balancingPeriodSkipped = true;
             logging.printf("BMS reset: Periodic reset skipped for one period, %s.\n", reason);
+            break;
+
+          case PeriodicResetVerdict::SkipOffGrid:
+            /* Unlike balancing, being off grid uses up no allowance: every occurrence that falls due
+               meanwhile is given up, and the reset only runs again a full period after the last one
+               skipped. That also ends a deferral, the next try is a new one. */
+            lastPowerRemovalTime = currentTime;
+            periodicResetDeferred = false;
+            logging.printf("BMS reset: Periodic reset skipped, %s.\n", reason);
             break;
 
           case PeriodicResetVerdict::Run:

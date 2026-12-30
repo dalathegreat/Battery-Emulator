@@ -13,6 +13,7 @@
 #include "../hal/hal.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
+#include "../network/ntp.h"       // ntp_dhcp_server()
 #include "html_escape.h"
 #include "hw_settings_filter.h"
 #include "index_html.h"
@@ -888,9 +889,21 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("PERBMSSKIPBAL") ? "checked" : "";
   }
 
+#ifdef HW_UNIFIED_S3
+  if (var == "PSUPAUSE") {
+    return settings.getBool("PSUPAUSE", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
+
   if (var == "REMBMSRESET") {
     return settings.getBool("REMBMSRESET") ? "checked" : "";
   }
+
+#ifdef HW_UNIFIED_S3
+  if (var == "OFFGRIDSKIP") {
+    return settings.getBool("OFFGRIDSKIP", true) ? "checked" : "";  // On unless switched off
+  }
+#endif  // HW_UNIFIED_S3
 
   if (var == "EXTPRECHARGE") {
     return settings.getBool("EXTPRECHARGE") ? "checked" : "";
@@ -974,6 +987,17 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   if (var == "DNSPH") {
     IPAddress dns = WiFi.dnsIP();
     return (WiFi.isConnected() && dns != IPAddress(0, 0, 0, 0)) ? dns.toString() : String();
+  }
+
+  // No timezone or DST setting goes next to the NTP server on purpose: the clock stays UTC, and any
+  // local time is for the UI to work out
+  if (var == "NTPSERVER") {
+    return settings.getString("NTPSERVER");
+  }
+
+  // The server in use when the field is left empty
+  if (var == "NTPSERVERPH") {
+    return ntp_dhcp_server();
   }
 
   // Emitted once per use so the regex is stored in flash a single time, not once per input field.
@@ -1498,6 +1522,16 @@ static String oled_views_css() {
 #define OLED_VIEWS_SETTING ""
 #endif
 
+#ifdef HW_UNIFIED_S3  // The inverter's off grid input is a Unified firmware port
+#define OFFGRIDSKIP_SETTING \
+  R"rawliteral(
+        <label>Keep battery available when inverter goes off grid: </label>
+        <input type='checkbox' name='OFFGRIDSKIP' value='on' %OFFGRIDSKIP% />
+  )rawliteral"
+#else
+#define OFFGRIDSKIP_SETTING ""
+#endif  // HW_UNIFIED_S3
+
 #ifdef HW_LILYGO2CAN
 #define GPIOOPT1_SETTING \
   R"rawliteral(
@@ -1568,6 +1602,16 @@ static String oled_views_css() {
   )rawliteral"
 #else
 #define GPIOOPT6_SETTING ""
+#endif
+
+#ifdef HW_UNIFIED_S3  // The power supply alarm inputs are Unified firmware ports
+#define PSUPAUSE_SETTING \
+  R"rawliteral(
+    <label>Pause operation when power supply battery is low: </label>
+    <input type='checkbox' name='PSUPAUSE' value='on' %PSUPAUSE% />
+  )rawliteral"
+#else
+#define PSUPAUSE_SETTING ""
 #endif
 
 #ifdef SDCARD
@@ -2384,6 +2428,21 @@ static String oled_views_css() {
         });
         </script>
 
+        <label>NTP server: </label>
+        <input type='text' name='NTPSERVER' value="%NTPSERVER%" pattern="[A-Za-z0-9.\-]+"
+        placeholder="%NTPSERVERPH%" />
+
+        <script> //Like the addresses, ticking static IP adopts the NTP server DHCP hands out, as there is no DHCP then
+        document.querySelector('input[name="STATICIP"]').addEventListener('change', function() {
+          const field = document.querySelector('input[name="NTPSERVER"]');
+          if (this.checked && !field.value) {
+            field.value = field.placeholder;
+          } else if (!this.checked && field.value == field.placeholder) {
+            field.value = '';  // Unticked before saving: it keeps following DHCP
+          }
+        });
+        </script>
+
         <label>Broadcast Wi-Fi Access Point: </label>
         <input type='checkbox' name='WIFIAPENABLED' value='on' %WIFIAPENABLED% />
 
@@ -2750,6 +2809,7 @@ static String oled_views_css() {
         <label>Equipment stop button: </label><select name='EQSTOP'>
         %EQSTOP%  
         </select>
+        )rawliteral" PSUPAUSE_SETTING R"rawliteral(
 
         <label>Contactor control via GPIO: </label>
         <input type='checkbox' name='CNTCTRL' value='on' %CNTCTRL% />
@@ -2801,6 +2861,7 @@ static String oled_views_css() {
             <label>Skip reset for one period if balancing: </label>
             <input type='checkbox' name='PERBMSSKIPBAL' value='on' %PERBMSSKIPBAL% />
         </div>
+        )rawliteral" OFFGRIDSKIP_SETTING R"rawliteral(
 
         <label>External precharge via HIA4V1: </label>
         <input type='checkbox' name='EXTPRECHARGE' value='on' %EXTPRECHARGE% />

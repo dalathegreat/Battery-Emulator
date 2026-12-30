@@ -64,7 +64,7 @@ extern bool mqtt_enabled;
 extern bool mqtt_transmit_all_cellvoltages;
 extern bool mqtt_publish_heap_metrics;
 extern uint16_t mqtt_timeout_ms;
-extern uint16_t mqtt_publish_interval_ms;
+extern uint32_t mqtt_publish_interval_ms;
 extern bool ha_autodiscovery_enabled;
 extern std::string ha_autodiscovery_topic;
 extern std::string mqtt_server;

@@ -17,7 +17,7 @@ class SmaSBSBydHvsInverter : public SmaInverterBase {
  private:
   static const int READY_STATE = 0x03;
   static const int STOP_STATE = 0x02;
-  static const int THIRTY_MINUTES = 1200;
+  static const int TWENTY_MINUTES = 1200;
   unsigned long previousMillis60s = 0;
   unsigned long previousMillis100ms = 0;
   unsigned long previousMillisBatch = 0;
@@ -27,7 +27,6 @@ class SmaSBSBydHvsInverter : public SmaInverterBase {
   bool transmit_can_batch_finished = false;
 
   uint8_t pairing_events = 0;
-  uint32_t inverter_time = 0;
   uint16_t inverter_voltage = 0;
   int16_t inverter_current = 0;
   uint16_t timeWithoutInverterAllowsContactorClosing = 0;

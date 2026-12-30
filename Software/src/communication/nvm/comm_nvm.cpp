@@ -14,6 +14,7 @@
 #include "../../devboard/hal/board_config.h"
 #endif
 #include "../../devboard/network/hostname.h"
+#include "../../devboard/network/ntp.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
@@ -23,7 +24,11 @@
 #include "../../shunt/Shunt.h"
 #include "../contactorcontrol/comm_contactorcontrol.h"
 #include "../equipmentstopbutton/comm_equipmentstopbutton.h"
+#include "../inverter_off_grid/comm_inverter_off_grid.h"
 #include "../precharge_control/precharge_control.h"
+#ifdef HW_UNIFIED_S3
+#include "../psu_monitor/comm_psu_monitor.h"
+#endif
 
 // Keys holding the static IP configuration, as dotted-quad strings.
 static const char* const STATIC_IP_KEYS[] = {"LOCALIP", "GATEWAY", "SUBNET", "DNS"};
@@ -272,6 +277,10 @@ void init_stored_settings() {
   }
   periodic_bms_reset_defer_low_soc = settings.getBool("PERBMSDEFSOC", false);
   periodic_bms_reset_skip_balancing = settings.getBool("PERBMSSKIPBAL", false);
+#ifdef HW_UNIFIED_S3
+  // On unless switched off. Without an inverter_off_grid port there is nothing for it to act on.
+  inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
+#endif  // HW_UNIFIED_S3
   remote_bms_reset = settings.getBool("REMBMSRESET", false);
   datalayer.system.info.CPU_measurement_enabled = settings.getBool("MEASURECPUTEMP", false);
   datalayer.system.info.CPU_temperature_calibration_offset = settings.getInt("CPUTEMPOFFSET", 0);
@@ -310,6 +319,8 @@ void init_stored_settings() {
   periodic_bms_reset = periodic_bms_reset && board_config.has_bms_power();
   remote_bms_reset = remote_bms_reset && board_config.has_bms_power();
   precharge_control_enabled = precharge_control_enabled && board_config.has_precharge_control();
+  // On unless switched off. Without a powersupply_bat_low port it has nothing to act on.
+  psu_pause_on_battery_low = settings.getBool("PSUPAUSE", true);
 #endif
 
   datalayer.system.info.performance_measurement_active = settings.getBool("PERFPROFILE", false);
@@ -368,6 +379,8 @@ void init_stored_settings() {
   wifi_static_gateway = settings.getIP("GATEWAY");
   wifi_static_subnet = settings.getIP("SUBNET");
   wifi_static_dns = settings.getIP("DNS");
+  // The clock NTP sets stays UTC, so no timezone or DST setting goes next to it: that is for the UI
+  ntp_server = settings.getString("NTPSERVER").c_str();
 
   mqtt_server = settings.getString("MQTTSERVER").c_str();
   mqtt_port = settings.getUInt("MQTTPORT", 1883);

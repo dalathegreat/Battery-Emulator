@@ -50,6 +50,27 @@ TEST(EspNowAggregateKeys, LimitingFactorKeysDoNotCollide) {
   EXPECT_NE(ESPNOW_KEY_AGG_CHARGING_STATE, ESPNOW_KEY_CHARGING_STATE);
 }
 
+// The emulator-wide keys of the SYSTEM frame, the power supply's two included, stay unique and
+// inside their range, clear of the battery nameplate keys from 0x30 up.
+TEST(EspNowSystemKeys, KeyIdsAreUniqueAndInTheEmulatorWideRange) {
+  const uint8_t system_keys[] = {
+      ESPNOW_KEY_FW_VERSION,    ESPNOW_KEY_HOSTNAME,      ESPNOW_KEY_SOURCE_MAC,        ESPNOW_KEY_SYSTEM_STATUS,
+      ESPNOW_KEY_PAUSE_STATUS,  ESPNOW_KEY_EVENT_LEVEL,   ESPNOW_KEY_EMULATOR_STATUS,   ESPNOW_KEY_CPU_TEMP_C,
+      ESPNOW_KEY_CPU_FREE_HEAP, ESPNOW_KEY_BATTERY_COUNT, ESPNOW_KEY_WIFI_RSSI_DBM,     ESPNOW_KEY_INVERTER_ALIVE,
+      ESPNOW_KEY_CONTACTORS,    ESPNOW_KEY_DC_BUS_LIVE,   ESPNOW_KEY_EQUIPMENT_STOP,    ESPNOW_KEY_IP_ADDRESS,
+      ESPNOW_KEY_SSID,          ESPNOW_KEY_AP_ACTIVE,     ESPNOW_KEY_POWERSUPPLY_AC_OK, ESPNOW_KEY_POWERSUPPLY_BAT_LOW};
+
+  std::set<uint8_t> seen;
+  for (uint8_t key : system_keys) {
+    EXPECT_TRUE(seen.insert(key).second) << "duplicate system key 0x" << std::hex << (int)key;
+    EXPECT_GE(key, 0x01);
+    EXPECT_LE(key, 0x2F);
+  }
+  EXPECT_EQ(seen.size(), sizeof(system_keys));
+  EXPECT_EQ(ESPNOW_KEY_POWERSUPPLY_AC_OK, 0x13);
+  EXPECT_EQ(ESPNOW_KEY_POWERSUPPLY_BAT_LOW, 0x14);
+}
+
 TEST(EspNowAggregateKeys, AggregateIsItsOwnFrameType) {
   EXPECT_EQ(ESPNOW_FRAME_AGGREGATE, 0x05);
   EXPECT_NE(ESPNOW_FRAME_AGGREGATE, ESPNOW_FRAME_BATTERY);

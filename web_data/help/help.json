@@ -8,6 +8,7 @@
     "GATEWAY": "IPv4 address of your router.",
     "SUBNET": "Subnet mask of your network.",
     "DNS": "IPv4 address of the DNS resolver. Leave blank to use the gateway, which is correct on most home networks.",
+    "NTPSERVER": "NTP server the clock (UTC) is synced from, on joining Wi-Fi and then once an hour. Filled in from DHCP, shown greyed, when your router hands one out. Type any other server to use that instead: it is saved in the emulator's settings. Ticking 'Use static IP address' fills in the one from DHCP, as a static address gets none. Best is an NTP pool server physically close to you, such as your country's zone, e.g. de.pool.ntp.org. Hostname or IP address: letters, numbers, '.' and '-'. Left empty with none from DHCP, the clock is not synced. Wins over the time an inverter sends. Takes effect after a restart. See [Clock](setup/software/webserver_guide/#clock).",
     "WIFICHANNEL": "Force a specific channel. Set to 0 for autodetect.",
     "APPASSWORD": "Password must be 8-63 characters long, printable ASCII only.",
 
@@ -43,7 +44,7 @@
     "PYLONSEND": "Select if we should send ###0 or ###1 CAN messages, useful for multi-battery setups or ID problems.",
     "PYLONOFFSET": "When enabled, 30k offset will be applied on some signals, useful for some inverters that see wrong data otherwise.",
     "PYLONORDER": "When enabled, byteorder will be inverted on some signals, useful for some inverters that see wrong data otherwise.",
-    "INVACCREB": "When enabled, the emulator restarts when the inverter asks for it, pausing charge/discharge and opening the contactors first. With BYD Modbus that is a non-zero RebootCommand written to register 407, and the restart is immediate. A GivEnergy inverter writes 1 to battery register 4, and the emulator restarts about 20 s later, as a real GivEnergy battery does. See [Fronius](inverter/fronius/#other-settings).",
+    "INVACCREB": "When enabled, the emulator restarts when the inverter asks for it, pausing charge/discharge and opening the contactors first. With BYD Modbus that is a non-zero RebootCommand written to register 407, and the restart is immediate. A GivEnergy inverter writes 1 to battery register 4, and the emulator restarts about 20 s later, as a real GivEnergy battery does. With the Unified firmware's [off grid input](setup/software/inverter_offgrid/), a request that comes while the inverter is off grid is declined. See [Fronius](inverter/fronius/#other-settings).",
     "GIVSERIAL": "The serial the emulator reports as the battery's, exactly 10 letters or digits. Enter the serial of the GivEnergy battery this replaces so that GivTCP keeps its Home Assistant entities. Leave empty for EM2026G001.",
     "PRIMOGEN24": "Use only in case you see 'Invalid battery size detected' message on Primo, with higher voltage batteries. See [Fronius](inverter/fronius/#invalid-battery-size-detected).",
     "LOWPASSFILTER": "Smooths sudden increases in the battery's charge power limits before sending them to the inverter to prevent oscillation, using a low pass filter. See [Inverter config](setup/software/webserver_guide/#inverter-config).",
@@ -66,6 +67,7 @@
     "qnhzero": "Zero point used while Automatic calibration is off. Stop all current through the sensor, wait a few seconds and press Start. See [Manual calibration](setup/hardware/shunt_qnhck2_16/#manual-calibration).",
 
     "EQSTOP": "Type of the optional equipment stop button. Latching: a normally closed latching switch, the stop is active while it is pressed. Momentary: a normally closed push switch, a short press stops, holding it for 15 seconds resumes. See [Equipment stop](setup/software/equipment_stop/).",
+    "PSUPAUSE": "Pauses charging and discharging once the power supply's backup battery is low while AC mains is missing, so the battery stops before the emulator loses power. Resumes when mains is back. Takes effect on saving. See [Power supply monitoring](setup/software/power_supply_monitoring/).",
     "CNTCTRL": "Let the emulator drive the contactors and the precharge through GPIO pins. See [Contactor control via GPIO](setup/software/contactor_control_via_gpio_pins/).",
     "PRECHGMS": "Time in milliseconds the precharge should be active. Set it to account for the resistance and capacitance of your inverter. See [Contactor control via GPIO](setup/software/contactor_control_via_gpio_pins/#software-setup).",
     "NCCONTACTOR": "Extremely rare option. If configured, GPIO control logic will be inverted for operation with normally closed contactors.",
@@ -75,6 +77,7 @@
     "PERBMSRESET": "Power-cycles the BMS through a GPIO pin once every period. See [Periodic BMS Power reset](setup/hardware/periodic_bms_reset/).",
     "PERBMSDEFSOC": "Holds the reset back while either the real or the scaled SOC is below 15%. It runs as soon as SOC recovers, and the interval restarts from that point. See [Periodic BMS Power reset](setup/hardware/periodic_bms_reset/#timed-trigger).",
     "PERBMSSKIPBAL": "Gives up one occurrence if the battery reports balancing as active. The next occurrence runs even if balancing is still active. See [Periodic BMS Power reset](setup/hardware/periodic_bms_reset/#timed-trigger).",
+    "OFFGRIDSKIP": "While the inverter reports running off grid, the periodic and remotely triggered BMS resets, restarts asked for over MQTT or by the inverter, and BYD Atto 3 balancing cycles are skipped until the inverter is back on grid. An MQTT discharge limit is set aside meanwhile, and a missing inverter only raises a warning. Resets and restarts started on the web page still run. Takes effect on saving. See [Inverter off grid](setup/software/inverter_offgrid/#keep-battery-available-when-inverter-goes-off-grid).",
     "EXTPRECHARGE": "Precharge the inverter side from an external high voltage source. See [External precharge](setup/hardware/high_voltage_source/).",
     "MEASURECPUTEMP": "If enabled, the CPU temperature will be displayed on the webserver.",
     "CPUTEMPOFFSET": "Unreliable CPU temperature readings can be corrected with an offset. Measure the actual temperature with a separate thermometer and adjust the offset accordingly.",

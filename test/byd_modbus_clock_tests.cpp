@@ -27,10 +27,12 @@ class BydModbusClockTest : public ::testing::Test {
   void SetUp() override {
     set_millis64(1000);
     clock_valid = false;
+    clock_from_ntp = false;
   }
 
   void TearDown() override {
     clock_valid = false;
+    clock_from_ntp = false;
     set_millis64(0);
   }
 
@@ -67,4 +69,14 @@ TEST_F(BydModbusClockTest, ATimeBefore2025DoesNotSetTheClock) {
 
   EXPECT_FALSE(clock_valid);
   EXPECT_EQ(clock_utc_s(), 0u);
+}
+
+// While NTP keeps the clock, the inverter's time is ignored
+TEST_F(BydModbusClockTest, NtpWinsOverTheInvertersTime) {
+  ASSERT_TRUE(clock_set_ntp_us(1794299900000000));
+
+  inverter.write_utc(1794299000);
+  inverter.update_values();
+  EXPECT_EQ(clock_utc_s(), 1794299900u);
+  EXPECT_TRUE(clock_from_ntp);
 }
