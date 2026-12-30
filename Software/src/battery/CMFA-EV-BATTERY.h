@@ -31,9 +31,42 @@ class CmfaEvBattery : public UdsCanBattery {
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "cmfa_dacia_spring_renault_kze_dtc.json"; }
 
+  // DTCs are read from / cleared on both the LBC and LBC2 (the second
+  // controller, which measures the isolation). The LBC's codes go to the
+  // datalayer `dtc`, LBC2's to `dtc_lbc2`.
+  void read_DTC() override;
+  void reset_DTC() override;
+  String get_uds_dtc_html() override;
+
+  static constexpr uint8_t FAULT_SEVERITY_UNKNOWN = 0xFF;
+  // Fault severity (0-3) from 0x127 byte 3 and 0x3D7 byte 2, or
+  // FAULT_SEVERITY_UNKNOWN. Bit positions are those of the Zoe Gen1 LBC
+  // firmware (its 0x155 and 0x425), which only balances at severity 0.
+  static uint8_t decode_fault_severity(uint8_t b3_127, uint8_t b2_3D7);
+  // Isolation resistance in kOhm from 0x431 bytes 0-1, or -1 if unavailable.
+  static int32_t decode_isolation_kOhm(uint16_t raw_431);
+
+  // NVROL reset: 10 03 / 31 01 B0 09 / 10 03 / 2E 92 81 01, then let the BMS
+  // sleep for 30 s (the same sequence as the Zoe Gen2).
+  bool supports_reset_NVROL() override { return true; }
+  void reset_NVROL() override;
+
+  // BMS reset: ramp the current down, send the car's shutdown sequence, stay
+  // silent for 30 s so the BMS goes to sleep, then wake it again.
+  bool supports_reset_BMS() override { return true; }
+  void reset_BMS() override { begin_sleep("BMS reset"); }
+
+  // Pretend to be a charging car, the BMS then balances like it does on AC
+  // charge.
+  bool supports_balancing_request() override { return true; }
+  void initiate_balancing() override { car_mode = CAR_MODE_CHARGING; }
+  void end_balancing() override { car_mode = CAR_MODE_IDLE; }
+
  protected:
   // Called by the UDS superclass for each successful PID query response.
   uint16_t handle_pid(uint16_t pid, uint32_t value, const uint8_t* data, uint16_t length) override;
+  void on_uds_sequence_step(uint16_t state, uint8_t sid, const uint8_t* data, uint16_t len) override;
+  void on_uds_sequence_timeout(uint16_t state) override;
 
  private:
   DATALAYER_BATTERY_TYPE* datalayer_battery;
@@ -53,6 +86,7 @@ class CmfaEvBattery : public UdsCanBattery {
   static const int PID_POLL_SOCZ = 0x9001;
   static const int PID_POLL_USOC = 0x9002;
   static const int PID_POLL_SOH_AVERAGE = 0x9003;
+  static const int PID_POLL_PACK_VOLTAGE = 0x9005;
   static const int PID_POLL_AVERAGE_VOLTAGE_OF_CELLS = 0x9006;
   static const int PID_POLL_HIGHEST_CELL_VOLTAGE = 0x9007;
   static const int PID_POLL_CELL_NUMBER_HIGHEST_VOLTAGE = 0x9008;
@@ -70,6 +104,8 @@ class CmfaEvBattery : public UdsCanBattery {
   static const int PID_POLL_END_OF_CHARGE_FLAG = 0x9019;
   static const int PID_POLL_INTERLOCK_FLAG = 0x901A;
   static const int PID_POLL_BATTERY_IDENTIFICATION = 0x901B;
+  static const int PID_POLL_SOC_MIN = 0x91B9;              //Same as on Zoe2
+  static const int PID_POLL_SOC_MAX = 0x91BA;              //Same as on Zoe2
   static const int PID_POLL_100MS_CURRENT = 0x925D;        //Same as on Zoe?
   static const int PID_POLL_TEMPORISATION = 0x9281;        //Same as on Zoe?
   static const int PID_POLL_PACK_TIME_LIFE = 0x91C1;       //Same as on Zoe?
@@ -168,7 +204,85 @@ class CmfaEvBattery : public UdsCanBattery {
   static const int PID_POLL_BALANCE_TIME_WAKE = 0x9263;
   static const int PID_POLL_BMS_STATE = 0x9259;
   static const int PID_POLL_BALANCE_SWITCHES = 0x912B;
+  static const int PID_POLL_SAFETY_MODE_ROOT_CAUSE = 0x9216;
 
+  // UDS sequence states (see reset_NVROL()).
+  enum CmfaSequenceState : uint16_t {
+    CMFA_STATE_NVROL_START = 1,
+    CMFA_STATE_NVROL_SESSION_1,
+    CMFA_STATE_NVROL_ROUTINE,
+    CMFA_STATE_NVROL_SESSION_2,
+    CMFA_STATE_NVROL_WRITE_TEMPORISATION,
+    // DTC read/clear on both controllers. Each step goes to the controller
+    // named in the state. The UDS target always goes back to the LBC when the
+    // sequence ends, so PID scanning never runs against LBC2.
+    CMFA_STATE_DTC_READ_START,
+    CMFA_STATE_DTC_READ_LBC,
+    CMFA_STATE_DTC_READ_LBC2,
+    CMFA_STATE_DTC_CLEAR_START,
+    CMFA_STATE_DTC_CLEAR_LBC_SESSION,
+    CMFA_STATE_DTC_CLEAR_LBC,
+    CMFA_STATE_DTC_CLEAR_LBC2_SESSION,
+    CMFA_STATE_DTC_CLEAR_LBC2,
+  };
+  static constexpr uint32_t LBC_UDS_REQUEST_ID = 0x79B;
+  static constexpr uint32_t LBC_UDS_RESPONSE_ID = 0x7BB;
+  static constexpr uint32_t LBC2_UDS_REQUEST_ID = 0x796;
+  static constexpr uint32_t LBC2_UDS_RESPONSE_ID = 0x7B6;
+  void set_uds_target(bool lbc2);
+  // The step after `state`, or 0 at the end. `answered` false (the controller
+  // stayed silent) skips the rest of that controller's steps.
+  static uint16_t next_dtc_step(uint16_t state, bool answered);
+  void send_dtc_step(uint16_t state);
+  void advance_dtc_sequence(uint16_t state, bool answered);
+  DATALAYER_BATTERY_DTC_TYPE dtc_lbc2 = {};
+  String last_sequence_status = "None";
+
+  // BMS sleep sequence (reset_BMS() and the end of the NVROL reset)
+  enum SleepPhase : uint8_t {
+    SLEEP_AWAKE = 0,
+    SLEEP_STOPPING,  // Power limits at 0, waiting for the current to settle
+    SLEEP_SHUTDOWN,  // Sending the car's 0.9s shutdown sequence (0x3D3 = 0x44)
+    SLEEP_SILENT,    // Sending nothing, the BMS goes to sleep
+  };
+  SleepPhase sleep_phase = SLEEP_AWAKE;
+  unsigned long sleep_phase_started_ms = 0;
+  unsigned long sleep_low_current_since_ms = 0;
+  unsigned long last_rx_ms = 0;
+  bool bms_went_silent = false;
+  static const unsigned long SLEEP_STOP_SETTLE_MS = 3000;
+  static const unsigned long SLEEP_STOP_MAX_WAIT_MS = 30000;
+  static const int16_t SLEEP_MAX_CURRENT_DA = 10;  // 1.0A
+  static const unsigned long SLEEP_SHUTDOWN_MS = 900;
+  static const unsigned long SLEEP_SILENT_MS = 30000;
+  static const unsigned long BMS_SILENT_THRESHOLD_MS = 500;
+  void begin_sleep(const char* reason);
+  void handle_sleep(unsigned long currentMillis);
+  void finish_sleep(const char* reason);
+
+  // What state the emulated car is in
+  enum CarMode : uint8_t { CAR_MODE_IDLE = 0, CAR_MODE_CHARGING = 1 };
+  CarMode car_mode = CAR_MODE_IDLE;
+  void update_car_state_frames();
+
+  // 0x3D4 vehicle clock (bytes 3-5, minutes). Without it the BMS clock is
+  // frozen. It continues from the time the BMS last saved (DID 0x9261).
+  bool vehicle_time_valid = false;
+  uint32_t vehicle_time_last_minute_ms = 0;  // 32 bits, wraps with millis()
+  uint32_t vehicle_time_sent = 0;
+  void update_vehicle_time();
+
+  // Values broadcast by the battery
+  uint8_t mode_3D7 = 0;
+  uint8_t flags_43C = 0;
+  uint8_t severity_127 = 0;             // 0x127 byte 3, 0 until received
+  uint8_t severity_3D7 = 0;             // 0x3D7 byte 2, 0 until received
+  uint16_t isolation_431 = 0xFFFC;      // 0x431 bytes 0-1, 0xFFFC = unavailable
+  int16_t safety_mode_root_cause = -1;  // -1 until the DID has been read
+  uint16_t charge_request_127_w = 0;
+
+  // Frames sent in place of the car. Values match a real Spring log
+  // (experiments/dacia/README.md).
   CAN_frame CMFA_1EA = {.FD = false, .ext_ID = false, .DLC = 1, .ID = 0x1EA, .data = {0x00}};
   CAN_frame CMFA_125 = {.FD = false,
                         .ext_ID = false,
@@ -186,23 +300,56 @@ class CmfaEvBattery : public UdsCanBattery {
                         .DLC = 8,
                         .ID = 0x3D3,
                         .data = {0x47, 0x30, 0x00, 0x02, 0x5D, 0x80, 0x5D, 0xE7}};
+  CAN_frame CMFA_3D4 = {.FD = false,
+                        .ext_ID = false,
+                        .DLC = 8,
+                        .ID = 0x3D4,
+                        .data = {0x01, 0x2A, 0xD9, 0x00, 0x00, 0x00, 0x80, 0x04}};
+  CAN_frame CMFA_3D5 = {.FD = false,
+                        .ext_ID = false,
+                        .DLC = 7,
+                        .ID = 0x3D5,
+                        .data = {0xFF, 0xFF, 0x1E, 0x00, 0x00, 0x00, 0x00}};
+  CAN_frame CMFA_42B = {.FD = false,
+                        .ext_ID = false,
+                        .DLC = 7,
+                        .ID = 0x42B,
+                        .data = {0x40, 0x00, 0x0E, 0xB0, 0x00, 0x00, 0x00}};
+  CAN_frame CMFA_442 = {.FD = false,
+                        .ext_ID = false,
+                        .DLC = 6,
+                        .ID = 0x442,
+                        .data = {0x60, 0x00, 0x29, 0x00, 0x40, 0x10}};
+  CAN_frame CMFA_443 = {.FD = false, .ext_ID = false, .DLC = 3, .ID = 0x443, .data = {0x00, 0x35, 0x00}};
+  CAN_frame CMFA_511 = {.FD = false,
+                        .ext_ID = false,
+                        .DLC = 7,
+                        .ID = 0x511,
+                        .data = {0x04, 0x3F, 0x1C, 0xCC, 0xC8, 0x1D, 0x34}};
   CAN_frame CMFA_59B = {.FD = false, .ext_ID = false, .DLC = 3, .ID = 0x59B, .data = {0x00, 0x02, 0x00}};
+  CAN_frame CMFA_69F = {.FD = false, .ext_ID = false, .DLC = 4, .ID = 0x69F, .data = {0x16, 0x63, 0x22, 0x5F}};
+  uint8_t counter_100ms = 0;
+
   bool end_of_charge = false;
   bool interlock_flag = false;
-  uint16_t soc_z = 0;
-  uint16_t soc_u = 0;
-  uint16_t max_regen_power = 0;
-  uint16_t max_discharge_power = 0;
+  uint16_t soc_z = 0;  // pptt
+  uint16_t soc_u = 0;  // pptt
+  // SOC of the lowest and highest cell, INT16_MIN until read
+  int16_t cell_soc_min = INT16_MIN;  // pptt
+  int16_t cell_soc_max = INT16_MIN;  // pptt
+  uint16_t pack_voltage_uds_dV = 0;
+  uint16_t max_regen_power = 0;      // 10W
+  uint16_t max_discharge_power = 0;  // 10W
   int16_t average_temperature = 0;
   int16_t minimum_temperature = 0;
   int16_t maximum_temperature = 0;
-  uint16_t maximum_charge_power = 0;
+  uint16_t maximum_charge_power = 0;  // 10W
   uint16_t SOH_available_power = 0;
   uint16_t SOH_generated_power = 0;
   uint32_t average_voltage_of_cells = 270000;
   uint16_t highest_cell_voltage_mv = 3700;
   uint16_t lowest_cell_voltage_mv = 3700;
-  uint16_t lead_acid_voltage = 12000;
+  uint16_t lead_acid_voltage = 12000;  // mV
   uint8_t highest_cell_voltage_number = 0;
   uint8_t lowest_cell_voltage_number = 0;
   uint32_t cumulative_energy_when_discharging = 0;
@@ -236,6 +383,7 @@ class CmfaEvBattery : public UdsCanBattery {
                              0x05, 0x55, 0xA5, 0xF5, 0x45, 0x95, 0xE5, 0x35};
   unsigned long previousMillis100ms = 0;
   unsigned long previousMillis10ms = 0;
+  unsigned long previousMillis1s = 0;
 
   static const int MAXSOC = 9000;  //90.00 Raw SOC displays this value when battery is at 100%
   static const int MINSOC = 500;   //5.00 Raw SOC displays this value when battery is at 0%
