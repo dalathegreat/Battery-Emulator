@@ -521,8 +521,8 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_CONTACTORS_NOT_CLOSED:
       return String("The battery did not close its contactors") +
              (data == 151 ? ": its isolation check failed (BMS_a151)" : "") +
-             ". Open them, switch forced charging in the inverter off, press Clear isolation fault and close them "
-             "again. If that does not help, use BMS Reset before closing";
+             ". Open them, switch forced charging in the inverter off and close them again. If that does not help, use "
+             "BMS Reset before closing";
     case EVENT_CHARGE_LIMIT_EXCEEDED:
       return "Inverter is charging faster than battery is allowing.";
     case EVENT_DISCHARGE_LIMIT_EXCEEDED:

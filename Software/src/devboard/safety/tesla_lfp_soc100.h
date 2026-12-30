@@ -6,11 +6,13 @@
 
 // "Balancing at full charge", only for Tesla Model 3/Y with a known LFP version, see tesla_lfp_cells().
 //
-// The BMS bleeds its cells only while the contactors are open. At full charge (a cell or the pack at its voltage limit, or
-// SOC 100 %) it tells how much bleed time it needs. 30 minutes or more: charge/discharge is paused and the contactors are
-// opened, the same as with the buttons on the main page. If the user wants, they are closed again when balancing has ended.
-// It runs once per full charge: the SOC must drop by 4 %, and below 95 %, before the next run. In a heavily imbalanced pack
-// one cell reaches its limit much earlier, so the voltage limits count from 50 % SOC.
+// The BMS only bleeds its cells when they differ by more than 5 mV, the lowest one is above about 90 % SOC, the current
+// is below 20 A, and its state is not DRIVE or CHARGE. With closed contactors it is DRIVE. At full charge (a cell or
+// the pack at its voltage limit, or SOC 100 %) it tells how much bleed time it needs. 30 minutes or more:
+// charge/discharge is paused and the contactors are opened, the same as with the buttons on the main page. If the user
+// wants, they are closed again when balancing has ended. It runs once per full charge: the SOC must drop by 4 %, and
+// below 95 %, before the next run. In a heavily imbalanced pack one cell reaches its limit much earlier, so the voltage
+// limits count from 50 % SOC.
 //
 // Older battery software only tells if it is bleeding, not how much time it needs. Then a cell delta of 50 mV at full charge
 // opens the contactors, and balancing ends by the cell delta or after an hour without bleeding. When the BMS does not even
