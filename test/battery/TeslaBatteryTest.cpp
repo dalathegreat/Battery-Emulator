@@ -1558,3 +1558,31 @@ TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_NE(DetailPage(*pack_).find("<h4>BMS State: UNKNOWN</h4>"), std::string::npos);
   memset(&t, 0, sizeof(t));
 }
+
+// 0x132 pack current SNA is 0x8000. Before any valid current, current_dA stays 0 instead of -3276.8 A.
+TEST_F(TeslaBatteryTest, CurrentSnaBeforeFirstValidCurrentIsIgnored) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 0);
+}
+
+TEST_F(TeslaBatteryTest, ValidCurrentUpdatesCurrent) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFF5));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -11);
+}
+
+// SNA after a valid current keeps the last valid current until a valid one returns.
+TEST_F(TeslaBatteryTest, CurrentSnaAfterValidCurrentKeepsLastValue) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 225));
+  pack_->update_values();
+  ASSERT_EQ(datalayer.battery.status.current_dA, 225);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 225);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFD4));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -44);
+}

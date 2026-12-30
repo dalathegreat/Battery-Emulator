@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 
 #include "../Software/src/battery/BATTERIES.h"
 #include "../Software/src/battery/TEST-FAKE-BATTERY.h"
@@ -420,6 +421,24 @@ TEST_F(MultiBatterySafetyTest, FullInstallationNamesNoPack) {
   EXPECT_EQ(message.find("(Battery"), std::string::npos) << message;
   EXPECT_EQ(datalayer.aggregate.max_charge_power_W, 0u);
   EXPECT_EQ(datalayer.aggregate.max_discharge_power_W, 5000u);
+}
+
+// Some BMSes report a little over 100% at the top of charge, which has to count as full too
+TEST_F(MultiBatterySafetyTest, ASocAbove100PercentIsFullAndJustBelowIsNot) {
+  datalayer.battery_settings.soc_scaling_active = false;
+  for (auto [soc, full] : {std::pair<uint16_t, bool>{10200, true}, {9999, false}}) {
+    SCOPED_TRACE(soc);
+    datalayer.battery2.status.real_soc = soc;
+    update_aggregate_values();
+    run_cycle();
+
+    EXPECT_EQ(state(EVENT_BATTERY_FULL) == EVENT_STATE_ACTIVE, full);
+    EXPECT_EQ(datalayer.aggregate.max_charge_power_W, full ? 0u : 5000u);
+    datalayer.battery2.status.real_soc = 5000;  // Clears the full flag for the next row
+    update_aggregate_values();
+    run_cycle();
+    reset_all_events();
+  }
 }
 
 TEST_F(MultiBatterySafetyTest, EmptyInstallationNamesNoPack) {

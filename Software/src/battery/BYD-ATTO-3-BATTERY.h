@@ -111,6 +111,9 @@ class BydAttoBattery : public CanBattery {
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
 
  private:
+#ifdef UNIT_TEST
+  friend struct BydAttoBalancingProbe;  // Steps the balancing cycle in the host tests
+#endif
   BydAtto3HtmlRenderer renderer;
   DATALAYER_BATTERY_TYPE* datalayer_battery;
   DATALAYER_INFO_BYDATTO3* datalayer_bydatto;
@@ -524,6 +527,8 @@ class BydAttoBattery : public CanBattery {
   bool battery_insulation_valid = false;        // Zero is a valid 0x43A fault reading, so track receipt separately
   bool battery_iso_measurement_active = false;  // 0x35E b0 bit0x80
   unsigned long last_35E_ms = 0;                // 0 = 0x35E not yet received (staleness)
+  static const uint32_t ISO_SETTLE_MS = 30000;  // 0x43A lags the monitor coming back on
+  unsigned long iso_inactive_ms = 0;            // Last 0x35E with the monitor off, 0 = never (DM packs send no 0x35E)
   uint16_t battery_hv_bus_voltage_dV = 0;       // 0x35E b3-4 LE, deci-volts
   bool calibrationAH_seeded = false;
 

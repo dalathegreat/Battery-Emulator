@@ -54,6 +54,26 @@ class BmwI3Battery : public CanBattery {
 
   bool supports_reset_DTC() { return true; }
   void reset_DTC() { UserRequestDTCreset = true; }
+  bool supports_read_DTC() { return true; }
+  void read_DTC() { UserRequestDTCread = true; }
+  DATALAYER_BATTERY_DTC_TYPE& dtc_data() { return datalayer_battery->dtc; }
+  // Erase DTC was sent and the DTC read after it has not finished yet (given up after DTC_REREAD_MAX_MS)
+  bool dtc_reread_pending() {
+    return dtc_erase_ms != 0 && (long)(datalayer_battery->dtc.dtc_last_read_millis - dtc_erase_ms) < 0 &&
+           millis() - dtc_erase_ms < DTC_REREAD_MAX_MS;
+  }
+  // DTC 21F0A3 (SME crash flag) was among the failed or confirmed DTCs of the last DTC read. Checked once
+  // after startup without filling the DTC table, and again on every Read DTC.
+  bool crash_flag_active() { return crash_flag; }
+  static constexpr uint32_t DTC_SME_CRASH_FLAG = 0x21F0A3;
+
+  // SOC Calibration button: power to 0 W, contactors open, then the SME recalibrates its SOC from the
+  // cell rest voltage (2E DD 78 01, SOC_REKALIBRIERUNG). Raw SOC 0xDDC4 is read before and after.
+  bool supports_soc_recalibration() { return true; }
+  void start_soc_recalibration() { soc_cal_requested = true; }
+  bool soc_calibration_running() { return soc_cal_step != CAL_IDLE && soc_cal_step < CAL_DONE; }
+  // Progress or outcome of the last SOC calibration, empty when there was none since startup
+  String soc_calibration_text();
 
   // SOC% raw battery value. Might not always reach 100%
   uint16_t SOC_raw() { return (battery_HVBatt_SOC * 10); }
@@ -103,6 +123,28 @@ class BmwI3Battery : public CanBattery {
   uint16_t SOC_havrla() { return soc_havrla_pptt; }
 #endif  // SMALL_FLASH_DEVICE
 
+  // Balancing history the SME keeps while the pack sleeps, read over UDS 0x22 after it wakes.
+  // The response layouts are not documented; they were worked out from reads before and after a balancing.
+  static constexpr uint8_t SYM_DID_COUNT = 3;
+  static constexpr uint8_t SYM_DATA_MAX = 48;
+  struct SymDidRead {
+    uint16_t did;
+    const char* name;
+    uint16_t length;        // payload length the SME announced, without 0x62 and the DID
+    uint8_t stored;         // payload bytes kept in data, at most SYM_DATA_MAX
+    uint8_t nrc;            // negative response code of the last answer, 0 = positive answer
+    unsigned long read_ms;  // millis() of the last answer, 0 = not answered yet
+    uint8_t data[SYM_DATA_MAX];
+    bool asked;  // a request has been sent
+  };
+  const SymDidRead& sym_read(uint8_t index) const { return sym_reads[index]; }
+  uint16_t cell_delta_mV() {
+    return datalayer_battery->status.cell_max_voltage_mV - datalayer_battery->status.cell_min_voltage_mV;
+  }
+
+  // Outcome of the last Start/Stop Balancing session, empty when there was none since startup
+  String balancing_session_text();
+
   // Contactor-engagement watchdog state for the web UI
   const char* get_contactor_watchdog_string();
   uint8_t contactor_recovery_attempt_count() { return cw_recovery_attempts; }
@@ -114,6 +156,107 @@ class BmwI3Battery : public CanBattery {
 
  private:
   bool UserRequestDTCreset = false;
+  bool UserRequestDTCread = false;
+  bool dtc_answer_done = false;
+  bool dtc_for_table = false;   // the running DTC read is the user's, not the crash flag check
+  bool crash_check_due = true;  // one DTC read after startup, only to look for the crash flag
+  bool crash_flag = false;
+  // Erase DTC is followed by a DTC read, DTC_REREAD_DELAY_MS after the erase was sent
+  static constexpr unsigned long DTC_REREAD_DELAY_MS = 2000;
+  static constexpr unsigned long DTC_REREAD_MAX_MS = 20000;
+  unsigned long dtc_erase_ms = 0;  // when the last erase was sent, 0 = none
+  bool dtc_reread_due = false;
+
+  // ISO-TP reassembly of the SME's answers on 0x607 to our requests (tester address 0xF1). The
+  // buffer holds a 19 02 answer with MAX_DTC_COUNT codes; longer answers are counted, not kept.
+  static constexpr uint16_t UDS_RX_MAX = 3 + 4 * DATALAYER_BATTERY_DTC_TYPE::MAX_DTC_COUNT;
+  uint8_t uds_rx[UDS_RX_MAX];
+  uint16_t uds_rx_length = 0;    // length the SME announced
+  uint16_t uds_rx_received = 0;  // bytes received, only the first UDS_RX_MAX are kept
+  bool uds_rx_active = false;    // a multi-frame answer is being collected
+  // The SME answered 7F xx 78 (answer coming). It ignores new requests until the real answer, which
+  // can take up to 5 s, so polling waits for it, at most UDS_PENDING_TIMEOUT_MS.
+  bool uds_rx_pending = false;
+  unsigned long uds_pending_ms = 0;
+  static constexpr unsigned long UDS_PENDING_TIMEOUT_MS = 6000;
+  bool uds_answer_pending(unsigned long currentMillis) {
+    return uds_rx_pending && currentMillis - uds_pending_ms < UDS_PENDING_TIMEOUT_MS;
+  }
+  void start_uds_request(const CAN_frame* request);
+  bool collect_uds_answer(const CAN_frame& rx_frame);
+  void handle_dtc_answer();
+
+  // 0xDFE2 SYMMETRIERBAND is left out: it answers 7F 22 72 after 5 s, also in the extended session.
+  // 0x6516 ST_SYM_MODUS is left out too: it only ever answered 01.
+  SymDidRead sym_reads[SYM_DID_COUNT] = {{0xDDC9, "Last balancing durations"},     // MAX_SYM_DAUER
+                                         {0xDDC6, "Balancings in pack life"},      // HISTO_SYM_DAUER
+                                         {0xDDC8, "Max SOC delta last 5 trips"}};  // SYM_DELTASOC
+  uint8_t sym_index = 0;  // entry of sym_reads being polled while cmdState is SYM_INFO
+  // Read after startup and after offline balancing ends: the history cannot change while the pack runs.
+  // A round where a read got no answer is repeated.
+  bool sym_poll_due = true;
+  unsigned long sym_round_ms = 0;  // millis() when the current round started
+  CAN_frame BMW_6F1_SYM = {.FD = false, .ext_ID = false, .DLC = 5, .ID = 0x6F1, .data = {0x07, 0x03, 0x22, 0x00, 0x00}};
+  void send_sym_request();
+  void handle_sym_response();
+
+  // Last balancing session: the SME time of the newest 0xDDC9 record at Start Balancing. A different
+  // newest record read after Stop Balancing means the pack balanced during the session.
+  enum BalancingSession : uint8_t { SESSION_NONE, SESSION_RUNNING, SESSION_ENDED };
+  BalancingSession balancing_session = SESSION_NONE;
+  bool session_ref_valid = false;
+  uint32_t session_ref_sme_time = 0;
+  unsigned long session_end_ms = 0;
+  // Cell delta at Start Balancing, and from the first min/max answer after Stop Balancing
+  // (the values at Stop are still the ones from before the battery slept). -1 = not measured.
+  int16_t session_start_delta_mV = -1;
+  int16_t session_end_delta_mV = -1;
+  const SymDidRead* last_balancings();  // the 0xDDC9 entry, if it holds at least one record
+
+  // SOC calibration, run from transmit_can(). The steps keep this order: the code compares them.
+  enum SocCalStep : uint8_t {
+    CAL_IDLE,
+    CAL_STOP_POWER,   // power limits 0 W, wait for the current to drop
+    CAL_OPENING,      // 0x10B open, wait for the SME to report open contactors
+    CAL_SETTLE,       // let the voltage settle
+    CAL_READ_BEFORE,  // 22 DD C4
+    CAL_WRITE,        // 2E DD 78 01
+    CAL_WAIT,         // give the SME time to recalibrate
+    CAL_READ_AFTER,   // 22 DD C4
+    CAL_DONE,
+    CAL_FAILED
+  };
+  enum SocCalFailure : uint8_t {
+    CAL_FAIL_NONE,
+    CAL_FAIL_BALANCING,
+    CAL_FAIL_NOT_OPEN,
+    CAL_FAIL_REFUSED,
+    CAL_FAIL_NO_ANSWER,
+    CAL_FAIL_READ
+  };
+  static constexpr unsigned long SOC_CAL_STOP_POWER_MAX_MS = 10000;
+  static constexpr int16_t SOC_CAL_IDLE_CURRENT_DA = 10;  // 1 A
+  static constexpr unsigned long SOC_CAL_OPEN_TIMEOUT_MS = 30000;
+  static constexpr unsigned long SOC_CAL_SETTLE_MS = 5000;
+  static constexpr unsigned long SOC_CAL_WAIT_MS = 30000;
+  volatile bool soc_cal_requested = false;  // set by the button, taken by transmit_can()
+  volatile SocCalStep soc_cal_step = CAL_IDLE;
+  volatile SocCalFailure soc_cal_failure = CAL_FAIL_NONE;
+  uint8_t soc_cal_nrc = 0;      // negative response code behind CAL_FAIL_REFUSED / CAL_FAIL_READ
+  int32_t soc_cal_before = -1;  // dash SOC in 0.01 %, -1 = not read
+  int32_t soc_cal_after = -1;
+  unsigned long soc_cal_step_ms = 0;
+  bool soc_cal_answered = false;     // the SME answered the request of the current SOC_CAL slot
+  uint8_t soc_cal_resume_state = 0;  // CmdState where polling goes on after the SOC_CAL slot
+  bool soc_cal_holds_contactors_open() { return soc_cal_step >= CAL_OPENING && soc_cal_step <= CAL_READ_AFTER; }
+  bool soc_cal_wants_uds() {
+    return soc_cal_step == CAL_READ_BEFORE || soc_cal_step == CAL_WRITE || soc_cal_step == CAL_READ_AFTER;
+  }
+  void soc_cal_set_step(SocCalStep step);
+  void soc_cal_fail(SocCalFailure failure);
+  void run_soc_calibration(unsigned long currentMillis);
+  void handle_soc_cal_answer();
+
   enum BalancingState { NONE, REQUESTED, STARTING, EXECUTING };
   BalancingState UserRequestBalancing = NONE;
   unsigned long UserRequestBalancingMillis = 0;
@@ -216,6 +359,10 @@ class BmwI3Battery : public CanBattery {
     CELL_VOLTAGE_CELLNO,
     CELL_VOLTAGE_CELLNO_LAST,
     CLEAR_DTC,
+    READ_DTC,
+    READ_DTC_WAIT,
+    SYM_INFO,
+    SOC_CAL,  // a SOC calibration request takes one slot, then polling goes on where it was
     OFF
   };
 
@@ -404,6 +551,22 @@ class BmwI3Battery : public CanBattery {
                                                  .DLC = 4,
                                                  .ID = 0x6F1,
                                                  .data = {0x07, 0x30, 0x00, 0x02}};
+  // DTCs failed now or confirmed. Mask FF also lists the SME's whole history (225 codes on a test pack).
+  static constexpr CAN_frame BMW_6F1_READ_DTC = {.FD = false,
+                                                 .ext_ID = false,
+                                                 .DLC = 5,
+                                                 .ID = 0x6F1,
+                                                 .data = {0x07, 0x03, 0x19, 0x02, 0x09}};
+  static constexpr CAN_frame BMW_6F1_SOC_RECAL = {.FD = false,
+                                                  .ext_ID = false,
+                                                  .DLC = 6,
+                                                  .ID = 0x6F1,
+                                                  .data = {0x07, 0x04, 0x2E, 0xDD, 0x78, 0x01}};
+  static constexpr CAN_frame BMW_6F1_SOC_RAW = {.FD = false,
+                                                .ext_ID = false,
+                                                .DLC = 5,
+                                                .ID = 0x6F1,
+                                                .data = {0x07, 0x03, 0x22, 0xDD, 0xC4}};
   static constexpr CAN_frame BMW_6F1_CLEAR_DTC = {.FD = false,
                                                   .ext_ID = false,
                                                   .DLC = 6,
@@ -429,6 +592,8 @@ class BmwI3Battery : public CanBattery {
   static const int BALANCING_CONTACTOR_DELAY_MS = 54000;  // Open contactors ~54s after charge-finished
   static const int BALANCING_CAN_STOP_DELAY_MS = 96000;   // Stop all CAN ~96s after charge-finished (battery sleeps)
   static const int BALANCING_12F_STEPS = 9;
+  // Charging power reported to the battery in 0x3E9 while in charge mode (not balancing)
+  static const uint16_t CHARGING_PWR_REPORTED_W = 2000;
   const unsigned long balancing_12F_times[BALANCING_12F_STEPS] = {0, 625, 1250, 1875, 2500, 3125, 3750, 4375, 5000};
   const uint8_t balancing_12F_values[BALANCING_12F_STEPS] = {0xDD, 0x6D, 0x5D, 0x5C, 0x4C, 0x3C, 0x2C, 0x1C, 0x1A};
 

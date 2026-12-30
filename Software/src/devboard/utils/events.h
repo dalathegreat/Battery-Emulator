@@ -224,6 +224,7 @@
   XX(EVENT_MODBUS_INVERTER_MISSING)          \
   XX(EVENT_MODBUS_INVERTER_DETECTED)         \
   XX(EVENT_NO_ENABLE_DETECTED)               \
+  XX(EVENT_INVERTER_OFF_GRID)                \
   XX(EVENT_ERROR_OPEN_CONTACTOR)             \
   XX(EVENT_UNKNOWN_EVENT_SET)                \
   XX(EVENT_OTA_UPDATE)                       \
@@ -272,6 +273,8 @@
   XX(EVENT_GPIO_CONFLICT)                    \
   XX(EVENT_INVERTER_REBOOT_DECLINED)         \
   XX(EVENT_WEB_403)                          \
+  XX(EVENT_SUPPLY_BATTERY_LOW)               \
+  XX(EVENT_SUPPLY_AC_FAULT)                  \
   XX(EVENT_NOF_EVENTS)
 
 typedef enum { EVENTS_ENUM_TYPE(GENERATE_ENUM) } EVENTS_ENUM_TYPE;
@@ -349,6 +352,10 @@ void ignore_can_errors_for(CAN_Interface interface, uint32_t duration_ms);
 void reset_all_events();          // core_loop only, from another task use request_reset_all_events()
 void request_reset_all_events();  // Use this from any task
 void handle_reset_all_events_request();
+/* Works out the overall event level and the system status again from the active events. For when
+   the level an active event counts at has changed - the offgrid downgrade switching on or off -
+   rather than an event being set or cleared, which do this themselves. */
+void refresh_event_level();
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event);
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event);
