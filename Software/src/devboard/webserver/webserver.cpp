@@ -687,7 +687,7 @@ void init_webserver() {
       "OFFGRIDSKIP",
 #endif  // HW_UNIFIED_S3
 #ifndef SMALL_FLASH_DEVICE
-      "CTINVERT",
+      "DISPHEALTH",    "DISPCELLBAR",  "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
 #ifdef SDCARD
       "SDLOGENABLED",  "CANLOGSD",
