@@ -14,6 +14,7 @@
 #include "../../communication/can/comm_can.h"
 #include "../../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../../communication/equipmentstopbutton/comm_equipmentstopbutton.h"
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
@@ -683,6 +684,9 @@ void init_webserver() {
       "WEBAUTH",       "SLOWCANINV",   "CHGTAPERSOC",  "MEASURECPUTEMP", "SYSLOGEN",    "PERBMSDEFSOC",
       "PERBMSSKIPBAL", "INVOFFGRID",   "CHGESTIMATED", "MQTTHEAP",       "HADISCFWU",   "INVACCREB",
       "LEAFAUTOOFS",   "PARHEADROOM",  "VOLVOINSPECT",
+#ifdef HW_UNIFIED_S3
+      "OFFGRIDSKIP",
+#endif  // HW_UNIFIED_S3
 #ifndef SMALL_FLASH_DEVICE
       "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
@@ -919,11 +923,12 @@ void init_webserver() {
           auto p = request->getParam(boolSetting, true);
           // The comparison default must match what the firmware boots with when the
           // key is unset, or saving that state writes nothing and the page keeps
-          // disagreeing with the firmware. Only four bools boot true: WIFIAPENABLED,
-          // LEAFAUTOOFS, PSUPAUSE and GTWRHD (whose boot fallback is the driver global).
+          // disagreeing with the firmware. Only five bools boot true: WIFIAPENABLED,
+          // LEAFAUTOOFS, OFFGRIDSKIP, PSUPAUSE and GTWRHD (whose boot fallback is the driver global).
           bool default_value = false;
           if (std::string(boolSetting) == std::string("WIFIAPENABLED") ||
               std::string(boolSetting) == std::string("LEAFAUTOOFS") ||
+              std::string(boolSetting) == std::string("OFFGRIDSKIP") ||
               std::string(boolSetting) == std::string("PSUPAUSE")) {
             default_value = true;
           } else if (std::string(boolSetting) == std::string("GTWRHD")) {
@@ -951,6 +956,12 @@ void init_webserver() {
           settings.saveBool("QNHAUTOCAL", false);
         }
 #endif  // SMALL_FLASH_DEVICE
+
+#ifdef HW_UNIFIED_S3
+        // Taken into use without a reboot, so that switching it off while the inverter is off grid
+        // lets what it holds back run again at once, and the offgrid behaviour follow the setting alone.
+        inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
+#endif  // HW_UNIFIED_S3
 
         // The double/triple battery checkboxes are hidden in the UI for integrations
         // that don't implement parallel batteries. Make sure a previously stored
@@ -1782,7 +1793,7 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "<h4 style='color: " + limit_color +
                ";'>Max discharge current: " + String(v.max_discharge_current_dA / 10.0f, 1) + " A";
     if (!stopped) {
-      if (datalayer.battery_settings.remote_settings_limit_discharge) {
+      if (remote_discharge_cap_active()) {
         content += " (Remote)";
       } else if (datalayer.battery_settings.user_settings_limit_discharge) {
         content += " (Manual)";
@@ -2137,11 +2148,12 @@ static bool render_live(CheckedHtml& content) {
     }
     content += "</h4>";
 
-    if (emulator_pause_status == NORMAL) {
-      content += "<h4>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
-    } else {
-      content += "<h4 style='color: red;'>Power status: " + String(get_emulator_pause_status().c_str()) + " </h4>";
+    content += emulator_pause_status == NORMAL ? "<h4>" : "<h4 style='color: red;'>";
+    content += "Power status: " + String(get_emulator_pause_status().c_str());
+    if (inverter_is_off_grid()) {
+      content += " OFF GRID";
     }
+    content += " </h4>";
 
     if (tesla_lfp_soc100_active()) {
       content +=

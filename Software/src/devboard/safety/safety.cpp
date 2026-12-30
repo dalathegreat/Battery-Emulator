@@ -734,9 +734,7 @@ void setBatteryPause(bool pause_battery, bool pause_CAN, EquipmentStop equipment
   emulator_pause_CAN_send_ON = pause_CAN;
 
   if (pause_battery) {
-
     pause_requests++;
-    set_event(EVENT_PAUSE_BEGIN, 1);
     emulator_pause_request_ON = true;
     emulator_pause_status = PAUSING;
     datalayer.battery.status.max_discharge_power_W = 0;

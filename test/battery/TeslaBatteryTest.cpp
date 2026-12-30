@@ -1686,6 +1686,106 @@ TEST_F(TeslaBatteryTest, DetailPageShowsTheMainValuesFirst) {
   user_selected_tesla_lfp_balancing_soc100 = false;
 }
 
+// "Balancing at full charge": frames of an LFP pack from 2022 on 25 Dec 2026
+TEST_F(TeslaBatteryTest, ReadsTheBalancingStateAndTheBleedTime) {
+  const auto& status = datalayer.battery.status;
+  auto update = [&](int seconds) {
+    while (seconds--) {
+      pack_->update_values();
+    }
+  };
+  datalayer_extended.tesla.cac_layout = 0;  // Can be left over from another test
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x04, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_time_s, -1);  // Page numbers are only known for the 2024.8.9+ layout, page 0 tells it
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);  // Another page
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(10);
+  EXPECT_EQ(status.balancing_time_s, 2077);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  update(1);  // No news
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+  update(110);
+  EXPECT_EQ(status.balancing_time_s, -1);
+
+  // Page 36 tells it too, when 0x372 is missing or has an unknown state
+  const CAN_frame bleeding = FrameWith(0x3B2, {0x24, 0x0F, 0x00, 0x0E, 0x00, 0x98, 0x1D, 0x7D});
+  pack_->handle_incoming_can_frame(bleeding);
+  update(120);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
+  pack_->handle_incoming_can_frame(bleeding);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x15, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7D}));
+  update(20);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+}
+
+// 0x333 tells the BMS its charge limit: the SOC max setting, or 100 % for "Balancing at full charge"
+TEST_F(TeslaBatteryTest, BalancingAtFullChargeAllowsTheFullCharge) {
+  datalayer.battery_settings.max_percentage = 8000;
+  user_selected_battery_type = BatteryType::TeslaModel3Y;
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  struct {
+    bool on;
+    uint16_t version, limit_x10;
+  } const all[] = {{true, 1, 1000}, {true, 0, 800}, {false, 1, 800}};
+  for (const auto& one : all) {
+    user_selected_tesla_lfp_balancing_soc100 = one.on;
+    user_selected_tesla_lfp_version = one.version;
+    pack_->update_values();
+    int limit_x10 = -1;
+    for (uint32_t ms = 1000; ms < 2000; ms += 10) {
+      clear_transmitted_frames();
+      pack_->transmit_can(ms);
+      for (const CAN_frame& frame : get_transmitted_frames()) {
+        limit_x10 = frame.ID == 0x333 ? (frame.data.u8[2] | frame.data.u8[3] << 8) & 0x3FF : limit_x10;
+      }
+    }
+    EXPECT_EQ(limit_x10, one.limit_x10);
+  }
+}
+
+// Values and times of 23 Dec: during the self test (state 12) the highest cell read 3720 mV instead of 3608
+TEST_F(TeslaBatteryTest, CellVoltagesOfTheBmsSelfTestAreIgnored) {
+  auto highest_at = [&](uint32_t ms, uint16_t max_mV) {
+    set_millis64(5000000 + ms);
+    pack_->handle_incoming_can_frame(CellMinMax(max_mV / 2, 3568 / 2));
+    const uint8_t low = (max_mV * 10) & 0xFF, high = (max_mV * 10) >> 8;
+    pack_->handle_incoming_can_frame(FrameWith(0x401, {0, 0x2A, low, high, low, high, low, high}));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[0], datalayer.battery.status.cell_max_voltage_mV);
+    return datalayer.battery.status.cell_max_voltage_mV;
+  };
+  auto state_at = [&](uint32_t ms, uint8_t state) {
+    set_millis64(5000000 + ms);
+    pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, state}));
+  };
+  EXPECT_EQ(highest_at(810, 3610), 3610);
+  state_at(1000, 12);
+  EXPECT_EQ(highest_at(1810, 3720), 3610);
+  state_at(2000, 12);
+  state_at(3000, 0);
+  EXPECT_EQ(highest_at(3520, 3698), 3610);
+  EXPECT_EQ(highest_at(5810, 3608), 3608);
+  for (uint32_t s = 20; s < 40; s++) {  // A state that never ends must not hide a real voltage
+    state_at(s * 1000, 12);
+    EXPECT_EQ(highest_at(s * 1000, 3700), s <= 30 ? 3608 : 3700) << s;
+  }
+}
+
 // The remaining capacity is the pack's nominal energy remaining (49.34 kWh, 2467 counts of 0.02 kWh) when plausible,
 // not SOC x nominal full energy (80 % of 61.1 kWh = 48.88 kWh).
 TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedFormat) {
@@ -1846,102 +1946,30 @@ TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   memset(&t, 0, sizeof(t));
 }
 
-// "Balancing at full charge": frames of an LFP pack from 2022 on 25 Dec 2026
-TEST_F(TeslaBatteryTest, ReadsTheBalancingStateAndTheBleedTime) {
-  const auto& status = datalayer.battery.status;
-  auto update = [&](int seconds) {
-    while (seconds--) {
-      pack_->update_values();
-    }
-  };
-  datalayer_extended.tesla.cac_layout = 0;  // Can be left over from another test
-  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
-  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x04, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
-  update(1);
-  EXPECT_EQ(status.balancing_time_s, -1);  // Page numbers are only known for the 2024.8.9+ layout, page 0 tells it
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);  // Another page
-  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
-  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
-  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
-  update(10);
-  EXPECT_EQ(status.balancing_time_s, 2077);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
-  update(1);  // No news
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
-  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
-  update(1);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
-  update(110);
-  EXPECT_EQ(status.balancing_time_s, -1);
-
-  // Page 36 tells it too, when 0x372 is missing or has an unknown state
-  const CAN_frame bleeding = FrameWith(0x3B2, {0x24, 0x0F, 0x00, 0x0E, 0x00, 0x98, 0x1D, 0x7D});
-  pack_->handle_incoming_can_frame(bleeding);
-  update(120);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
-  update(1);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
-  pack_->handle_incoming_can_frame(bleeding);
-  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x15, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
-  update(1);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
-  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
-  update(1);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
-  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7D}));
-  update(20);
-  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+// 0x132 pack current SNA is 0x8000. Before any valid current, current_dA stays 0 instead of -3276.8 A.
+TEST_F(TeslaBatteryTest, CurrentSnaBeforeFirstValidCurrentIsIgnored) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 0);
 }
 
-// 0x333 tells the BMS its charge limit: the SOC max setting, or 100 % for "Balancing at full charge"
-TEST_F(TeslaBatteryTest, BalancingAtFullChargeAllowsTheFullCharge) {
-  datalayer.battery_settings.max_percentage = 8000;
-  user_selected_battery_type = BatteryType::TeslaModel3Y;
-  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
-  struct {
-    bool on;
-    uint16_t version, limit_x10;
-  } const all[] = {{true, 1, 1000}, {true, 0, 800}, {false, 1, 800}};
-  for (const auto& one : all) {
-    user_selected_tesla_lfp_balancing_soc100 = one.on;
-    user_selected_tesla_lfp_version = one.version;
-    pack_->update_values();
-    int limit_x10 = -1;
-    for (uint32_t ms = 1000; ms < 2000; ms += 10) {
-      clear_transmitted_frames();
-      pack_->transmit_can(ms);
-      for (const CAN_frame& frame : get_transmitted_frames()) {
-        limit_x10 = frame.ID == 0x333 ? (frame.data.u8[2] | frame.data.u8[3] << 8) & 0x3FF : limit_x10;
-      }
-    }
-    EXPECT_EQ(limit_x10, one.limit_x10);
-  }
+TEST_F(TeslaBatteryTest, ValidCurrentUpdatesCurrent) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFF5));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -11);
 }
 
-// Values and times of 23 Dec: during the self test (state 12) the highest cell read 3720 mV instead of 3608
-TEST_F(TeslaBatteryTest, CellVoltagesOfTheBmsSelfTestAreIgnored) {
-  auto highest_at = [&](uint32_t ms, uint16_t max_mV) {
-    set_millis64(5000000 + ms);
-    pack_->handle_incoming_can_frame(CellMinMax(max_mV / 2, 3568 / 2));
-    const uint8_t low = (max_mV * 10) & 0xFF, high = (max_mV * 10) >> 8;
-    pack_->handle_incoming_can_frame(FrameWith(0x401, {0, 0x2A, low, high, low, high, low, high}));
-    pack_->update_values();
-    EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[0], datalayer.battery.status.cell_max_voltage_mV);
-    return datalayer.battery.status.cell_max_voltage_mV;
-  };
-  auto state_at = [&](uint32_t ms, uint8_t state) {
-    set_millis64(5000000 + ms);
-    pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, state}));
-  };
-  EXPECT_EQ(highest_at(810, 3610), 3610);
-  state_at(1000, 12);
-  EXPECT_EQ(highest_at(1810, 3720), 3610);
-  state_at(2000, 12);
-  state_at(3000, 0);
-  EXPECT_EQ(highest_at(3520, 3698), 3610);
-  EXPECT_EQ(highest_at(5810, 3608), 3608);
-  for (uint32_t s = 20; s < 40; s++) {  // A state that never ends must not hide a real voltage
-    state_at(s * 1000, 12);
-    EXPECT_EQ(highest_at(s * 1000, 3700), s <= 30 ? 3608 : 3700) << s;
-  }
+// SNA after a valid current keeps the last valid current until a valid one returns.
+TEST_F(TeslaBatteryTest, CurrentSnaAfterValidCurrentKeepsLastValue) {
+  pack_->handle_incoming_can_frame(HvBus(33890, 225));
+  pack_->update_values();
+  ASSERT_EQ(datalayer.battery.status.current_dA, 225);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0x8000));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, 225);
+
+  pack_->handle_incoming_can_frame(HvBus(33890, 0xFFD4));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.current_dA, -44);
 }
