@@ -8,21 +8,15 @@
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 
-// If true, SoC doesn't affect the charge/discharge power, and gets pinned at
-// 1%/98% if the cells aren't empty/full yet (and forced to 0%/100 if they are).
-// This means that cellvoltages alone become the determiner for charge/discharge
-// power and termination.
+// If true, the reported SoC gets pinned at 1%/98% if the cells aren't empty/full
+// yet (and forced to 0%/100% if they are), so that a drifted SoC doesn't stop
+// charge/discharge early. The BMS limits (0x172) still depend on the BMS's own
+// SoC and apply either way.
 #ifdef MGGEN1_DISABLE_SOC_TAPERING
 static constexpr bool DISABLE_SOC_TAPERING = true;
 #else
 static constexpr bool DISABLE_SOC_TAPERING = false;
 #endif
-
-// SoC-based power derating
-
-static constexpr uint16_t DERATE_CHARGE_ABOVE_SOC = 9500;    // in 0.01% units
-static constexpr uint16_t DERATE_DISCHARGE_BELOW_SOC = 500;  // in 0.01% units
-static constexpr uint16_t DISCHARGE_MIN_SOC = 0;
 
 // Cell-voltage-based power derating
 
@@ -36,10 +30,10 @@ static const uint16_t NMC_WORKING_MIN_MV = 3300;
 static const uint16_t LFP_WORKING_MAX_MV = 3500;
 static const uint16_t LFP_WORKING_MIN_MV = 3000;
 
-static constexpr int32_t CHARGE_TAPER_MV = 50;
+static constexpr int32_t CHARGE_TAPER_MV = 100;
 static constexpr int32_t CHARGE_HYSTERESIS_MV = 10;
 
-static constexpr int32_t DISCHARGE_TAPER_MV = 50;
+static constexpr int32_t DISCHARGE_TAPER_MV = 100;
 static constexpr int32_t DISCHARGE_HYSTERESIS_MV = 25;
 
 // Temperature-based power derating
@@ -48,10 +42,13 @@ static constexpr int32_t DISCHARGE_HYSTERESIS_MV = 25;
 static constexpr int32_t MIN_TEMP_NMC_DC = -100;
 static constexpr int32_t MIN_TEMP_LFP_DC = 0;
 static constexpr int32_t MAX_TEMP_DC = 500;
-// Taper down to 0W at min temp with a linear gradient (affects charge only)
-static constexpr int32_t MIN_WATTS_PER_DC = 280;  // gradient is 14kW per 5dC
+// Taper down to 0W at min temp with a linear gradient (affects charge only).
+// The BMS limits aren't enough for LFP: at 50% SoC the ZS LFP map still allows
+// 26kW at 0°C and 14kW at -10°C, and they depend on its SoC, which can drift.
+static constexpr int32_t MIN_WATTS_PER_DC_NMC = 280;  // gradient is 14kW per 5°C
+static constexpr int32_t MIN_WATTS_PER_DC_LFP = 200;  // gradient is 20kW per 10°C
 // Taper down to 0W at max temp with a linear gradient (both charge and discharge)
-static constexpr int32_t MAX_WATTS_PER_DC = 140;  // gradient is 14kW per 10dC
+static constexpr int32_t MAX_WATTS_PER_DC = 140;  // gradient is 14kW per 10°C
 
 // UDS sequence timeouts (in 100ms ticks)
 static constexpr uint16_t MG_UDS_TIMEOUT_SESSION_CONTROL = 10;
@@ -73,35 +70,6 @@ static int32_t battery_linear_taper(int32_t input, int32_t input_min, int32_t in
   } else {
     // Linear interpolation
     return output_min + ((output_max - output_min) * (input - input_min)) / (input_max - input_min);
-  }
-}
-
-/* SoC based charge derating: full max_charge_power up to derate_above_soc (in
-   0.01% units), then a linear taper down to trickle_charge_power at 100%. */
-static uint32_t battery_charge_power_by_soc(uint32_t soc, uint32_t max_charge_power, uint32_t trickle_charge_power,
-                                            uint16_t derate_above_soc) {
-  if (soc <= derate_above_soc) {
-    return max_charge_power;
-  } else if (soc >= 10000) {
-    return trickle_charge_power;
-  } else {
-    // Linear derate
-    return max_charge_power -
-           ((max_charge_power - trickle_charge_power) * (soc - derate_above_soc)) / (10000 - derate_above_soc);
-  }
-}
-
-/* SoC based discharge derating: full max_discharge_power down to
-   derate_below_soc (in 0.01% units), then a linear taper down to 0 at min_soc. */
-static uint32_t battery_discharge_power_by_soc(uint32_t soc, uint32_t max_discharge_power, uint16_t min_soc,
-                                               uint16_t derate_below_soc) {
-  if (soc >= derate_below_soc) {
-    return max_discharge_power;
-  } else if (soc <= min_soc) {
-    return 0;
-  } else {
-    // Linear derate
-    return max_discharge_power - ((max_discharge_power * (derate_below_soc - soc)) / (derate_below_soc - min_soc));
   }
 }
 
@@ -214,19 +182,31 @@ String MgGen1Battery::get_uds_info_html() {
 void MgGen1Battery::update_values() {
 
   // Calculate the remaining capacity.
-  uint32_t remaining =
-      (datalayer_battery->info.total_capacity_Wh * (datalayer_battery->status.real_soc - DISCHARGE_MIN_SOC)) /
-      (10000 - DISCHARGE_MIN_SOC);
+  uint32_t remaining = (datalayer_battery->info.total_capacity_Wh * datalayer_battery->status.real_soc) / 10000;
   if (remaining > 0) {
     datalayer_battery->status.remaining_capacity_Wh = remaining;
   } else {
     datalayer_battery->status.remaining_capacity_Wh = 0;
   }
 
-  // Initial limits are the maximum
+  int32_t max_charge_power_W = 0;
+  int32_t max_discharge_power_W = 0;
 
-  int32_t max_charge_power_W = maxChargePowerW;
-  int32_t max_discharge_power_W = maxDischargePowerW;
+  // BMS-reported power limits (0x172).
+  if (bmsLimitValidTime > 0) {
+    max_charge_power_W = bmsChargeLimitW;
+    max_discharge_power_W = bmsDischargeLimitW;
+    // Decay by one per second
+    bmsLimitValidTime--;
+  }
+
+  // Hard power caps (zero until the pack is identified)
+  if (maxChargePowerW < max_charge_power_W) {
+    max_charge_power_W = maxChargePowerW;
+  }
+  if (maxDischargePowerW < max_discharge_power_W) {
+    max_discharge_power_W = maxDischargePowerW;
+  }
 
   // Cellvoltage-based power derating
 
@@ -235,7 +215,7 @@ void MgGen1Battery::update_values() {
   const uint32_t CELL_VOLTAGE_WORKING_MIN_MV =
       datalayer_battery->info.chemistry == LFP ? LFP_WORKING_MIN_MV : NMC_WORKING_MIN_MV;
 
-  // Taper linearly to zero over a 50mV window, then latch at zero (with
+  // Taper linearly to zero over a 100mV window, then latch at zero (with
   // hysteresis) until the cell voltage recovers past the trip threshold.
   const int32_t cell_max_charge_power_W =
       battery_charge_power_by_cell_max(datalayer_battery->status.cell_max_voltage_mV, CELL_VOLTAGE_WORKING_MAX_MV,
@@ -254,6 +234,8 @@ void MgGen1Battery::update_values() {
   // Temperature-based power derating:
 
   const int32_t MIN_TEMP_DC = datalayer_battery->info.chemistry == LFP ? MIN_TEMP_LFP_DC : MIN_TEMP_NMC_DC;
+  const int32_t MIN_WATTS_PER_DC =
+      datalayer_battery->info.chemistry == LFP ? MIN_WATTS_PER_DC_LFP : MIN_WATTS_PER_DC_NMC;
 
   const int32_t temp_high_max_power_W =
       battery_power_by_high_temp(datalayer_battery->status.temperature_max_dC, MAX_TEMP_DC, MAX_WATTS_PER_DC);
@@ -273,19 +255,10 @@ void MgGen1Battery::update_values() {
     max_charge_power_W = temp_low_max_power_W;
   }
 
-  // SoC-based power derating
-
-  const int32_t soc_max_charge_power_W =
-      battery_charge_power_by_soc(datalayer_battery->status.real_soc, maxChargePowerW, 0, DERATE_CHARGE_ABOVE_SOC);
-
-  const int32_t soc_max_discharge_power_W = battery_discharge_power_by_soc(
-      datalayer_battery->status.real_soc, maxDischargePowerW, DISCHARGE_MIN_SOC, DERATE_DISCHARGE_BELOW_SOC);
-
   // SoC updating with optional pinning
 
   if (DISABLE_SOC_TAPERING) {
     // Pin SoC at 1%/98% if cells aren't empty/full yet.
-    // We ignore the SoC based limiting.
     if (voltageAtCellMin) {
       max_discharge_power_W = 0;  // Extra check for safety
       datalayer_battery->status.real_soc = 0;
@@ -302,14 +275,6 @@ void MgGen1Battery::update_values() {
       datalayer_battery->status.real_soc = soc;
     }
   } else {
-    // Apply SoC limiting
-    if (soc_max_charge_power_W < max_charge_power_W) {
-      max_charge_power_W = soc_max_charge_power_W;
-    }
-    if (soc_max_discharge_power_W < max_discharge_power_W) {
-      max_discharge_power_W = soc_max_discharge_power_W;
-    }
-
     // Note: the cell-voltage helpers above latch the power to zero while
     // tripped, so no extra voltage checks are needed here.
     datalayer_battery->status.real_soc = soc;
@@ -319,10 +284,12 @@ void MgGen1Battery::update_values() {
   datalayer_battery->status.max_discharge_power_W = max_discharge_power_W > 0 ? max_discharge_power_W : 0;
 
   if (++limit_message_counter > 600) {
-    logging.printf("[MG] CHARGE: SoC: %d, Cell: %d, TempH: %d, TempL: %d, Final: %d\n", soc_max_charge_power_W,
-                   cell_max_charge_power_W, temp_high_max_power_W, temp_low_max_power_W, max_charge_power_W);
-    logging.printf("[MG] DISCHARGE: SoC: %d, Cell: %d, TempH: %d, TempL: %d, Final: %d\n", soc_max_discharge_power_W,
-                   cell_max_discharge_power_W, temp_high_max_power_W, temp_low_max_power_W, max_discharge_power_W);
+    logging.printf("[MG] CHARGE: Cell: %d, TempH: %d, TempL: %d, Final: %d\n", cell_max_charge_power_W,
+                   temp_high_max_power_W, temp_low_max_power_W, max_charge_power_W);
+    logging.printf("[MG] DISCHARGE: Cell: %d, TempH: %d, TempL: %d, Final: %d\n", cell_max_discharge_power_W,
+                   temp_high_max_power_W, temp_low_max_power_W, max_discharge_power_W);
+    logging.printf("[MG] BMS limits: charge %d, discharge %d, fresh: %d\n", bmsChargeLimitW, bmsDischargeLimitW,
+                   bmsLimitValidTime);
     limit_message_counter = 0;
   }
 
@@ -353,6 +320,27 @@ void MgGen1Battery::announce_contactor_state(bool state) {
   if (allowed_contactor_closing == nullptr) {
     datalayer.system.status.battery_allows_contactor_closing = state;
   }
+}
+
+/* BMS power limits (0x172). Four big-endian 11-bit fields in 0.2kW units, each
+   pair separated by two flag bits (0 in normal running, 1 in the all-ones
+   startup frames):
+     bits  0-10 discharge, continuous   11-12 flags   13-23 charge, continuous
+     bits 24-34 discharge, peak         35-36 flags   37-47 charge, peak
+   A raw value of 0x7FF is invalid. We use the continuous (lower or equal) pair.
+   In AC charge mode (0x297 = 01/06) continuous discharge drops to 3.0kW.
+   0x171 bits 32-41 carry the peak discharge limit as a current (1A units,
+   = peak discharge W / pack V). */
+bool MgGen1Battery::decode_bms_limits(const uint8_t* d, int32_t* discharge_W, int32_t* charge_W) {
+  const uint16_t discharge = (d[0] << 3) | (d[1] >> 5);
+  const uint8_t flags = (d[1] >> 3) & 0x03;
+  const uint16_t charge = ((d[1] & 0x07) << 8) | d[2];
+  if (discharge == 0x7FF || charge == 0x7FF || flags != 0) {
+    return false;
+  }
+  *discharge_W = discharge * 200;
+  *charge_W = charge * 200;
+  return true;
 }
 
 void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
@@ -391,6 +379,15 @@ void MgGen1Battery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       break;
+    case 0x172: {
+      int32_t discharge_W, charge_W;
+      if (decode_bms_limits(rx_frame.data.u8, &discharge_W, &charge_W)) {
+        bmsDischargeLimitW = discharge_W;
+        bmsChargeLimitW = charge_W;
+        bmsLimitValidTime = BMS_LIMIT_TIMEOUT;
+      }
+      break;
+    }
     case 0x297:
       // Contains battery status in rx_frame.data.u8[1]
       // Presumed mapping:
@@ -591,9 +588,7 @@ void MgGen1Battery::got_battery_type(uint32_t type) {
     datalayer_battery->info.number_of_cells = number_of_cells;
     maxChargePowerW = max_power;
     maxDischargePowerW = max_power;
-    if (datalayer_battery->info.total_capacity_Wh == 0) {
-      datalayer_battery->info.total_capacity_Wh = total_capacity_Wh;
-    }
+    datalayer_battery->info.total_capacity_Wh = total_capacity_Wh;
   };
 
   auto force_lfp = [&]() {
@@ -604,24 +599,24 @@ void MgGen1Battery::got_battery_type(uint32_t type) {
 
   if (type == BATTERY_TYPE_MG_HS_PHEV) {
     logging.println("[MG] Detected MG HS PHEV battery (90s)");
-    setup_battery(type, 90, 14000, 16600);
+    setup_battery(type, 90, 50000, 16600);
   } else if (type == BATTERY_TYPE_MG_ZS_44_NMC) {
     logging.println("[MG] Detected MG ZS EV battery (108s)");
-    setup_battery(type, 108, 14000, 44500);
+    setup_battery(type, 108, 50000, 44500);
   } else if (type == BATTERY_TYPE_MG5_50_LFP) {
     logging.println("[MG] Detected MG5 50kWh LFP (120s)");
-    setup_battery(type, 120, 14000, 50300);
+    setup_battery(type, 120, 50000, 50300);
     // Force the chemistry to LFP (for safety)
     force_lfp();
   } else if (type == BATTERY_TYPE_MG5_52_NMC) {
     logging.println("[MG] Detected MG5 52kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 52000);
+    setup_battery(type, 96, 50000, 52000);
   } else if (type == BATTERY_TYPE_MG5_61_NMC) {
     logging.println("[MG] Detected MG5 61kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 61100);
+    setup_battery(type, 96, 50000, 61100);
   } else if (type == BATTERY_TYPE_MG5_69_NMC) {
     logging.println("[MG] Detected MG5 69.9kWh NMC (96s)");
-    setup_battery(type, 96, 14000, 69900);
+    setup_battery(type, 96, 50000, 69900);
   } else {
     char buf[128];
     print_chars_or_hex(buf, pid_nstc_serial, sizeof(pid_nstc_serial));

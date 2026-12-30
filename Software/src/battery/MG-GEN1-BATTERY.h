@@ -22,6 +22,9 @@ class MgGen1Battery : public UdsCanBattery {
 
   static constexpr const char* Name = "MG Gen1 (HS/ZS/MG5/MarvelR)";
 
+  // Decodes the continuous limits from a 0x172 payload. False if invalid.
+  static bool decode_bms_limits(const uint8_t* data, int32_t* discharge_W, int32_t* charge_W);
+
   String get_uds_info_html() override;
   const char* get_dtc_json_filename() override { return "mg_dtc.json"; }
 
@@ -98,9 +101,14 @@ class MgGen1Battery : public UdsCanBattery {
   unsigned long previousMillis10 = 0;
   unsigned long previousMillis20 = 0;
 
-  // Charge/discharge power limits and derating thresholds.
-  uint16_t maxChargePowerW = 11000;
-  uint16_t maxDischargePowerW = 11000;
+  // Hard caps on charge/discharge power. Zero until the pack is identified.
+  uint16_t maxChargePowerW = 0;
+  uint16_t maxDischargePowerW = 0;
+  // BMS-reported power limits from 0x172, and how many
+  // seconds they remain fresh for.
+  int32_t bmsChargeLimitW = 0;
+  int32_t bmsDischargeLimitW = 0;
+  uint8_t bmsLimitValidTime = 0;
   // Latched flags for hysteresis
   bool voltageAtCellMin = false;
   bool voltageAtCellMax = false;
@@ -130,6 +138,7 @@ class MgGen1Battery : public UdsCanBattery {
   // allow for that.
   static const uint8_t CELL_VOLTAGE_TIMEOUT = 25;  // in seconds
   static const uint8_t VOLTAGE_TIMEOUT = 25;       // in seconds
+  static const uint8_t BMS_LIMIT_TIMEOUT = 5;      // in seconds
 
   // Transmit frames.
   CAN_frame MG_HS_8A = {.FD = false,
