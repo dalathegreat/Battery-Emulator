@@ -67,7 +67,7 @@ class Adafruit_NeoPixel {
  protected:
   uint16_t numLEDs = 1;    ///< Number of LEDs in the chain
   uint8_t numBytes = 3;    ///< Size of 'pixels' buffer below
-  int16_t pin;             ///< Output pin number (-1 if not yet set)
+  int16_t pin = -1;        ///< Output pin number (-1 if not yet set)
   uint8_t* pixels;         ///< Holds LED color values (3 or 4 bytes each)
   uint8_t rOffset = 0b01;  ///< Red index within each 3- or 4-byte pixel
   uint8_t gOffset = 0b00;  ///< Index of green byte
