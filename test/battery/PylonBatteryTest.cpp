@@ -161,6 +161,30 @@ TEST(PylonBatteryTests, DynessCapacityAbove65kWhDoesNotOverflow) {
   delete battery;
 }
 
+// 0x4280 byte 0 / byte 1 = 0xAA: charging / discharging forbidden by the BMS
+TEST(PylonBatteryTests, ForbiddenDirectionGetsNoPower) {
+  auto battery = new PylonBattery();
+  CAN_frame forbidden = {.ext_ID = true, .DLC = 8, .ID = 0x4280, .data = {0xAA, 0x00, 0, 0, 0, 0, 0, 0}};
+
+  decode_limits(battery, 3600, 100, 100);  // 10.0 A each way at 360.0 V -> 3600 W
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 3600u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 3600u);
+
+  battery->handle_incoming_can_frame(forbidden);  // charge forbidden
+  battery->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 3600u);
+
+  forbidden.data.u8[0] = 0x00;
+  forbidden.data.u8[1] = 0xAA;
+  battery->handle_incoming_can_frame(forbidden);  // discharge forbidden
+  battery->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 3600u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
+
+  delete battery;
+}
+
 // --- Kontaktorsteuerung ueber die PCS-Befehle 0x8200 / 0x8210 ------------------
 const std::vector<CAN_frame>& get_transmitted_frames();
 void clear_transmitted_frames();
