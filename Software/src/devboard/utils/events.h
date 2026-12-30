@@ -275,6 +275,7 @@
   XX(EVENT_GPIO_NOT_DEFINED)                 \
   XX(EVENT_GPIO_CONFLICT)                    \
   XX(EVENT_INVERTER_REBOOT_DECLINED)         \
+  XX(EVENT_WEB_403)                          \
   XX(EVENT_BALANCING_CANCELLED)              \
   XX(EVENT_BALANCING_NOT_STARTED)            \
   XX(EVENT_BALANCING_STOPPED_EARLY)          \

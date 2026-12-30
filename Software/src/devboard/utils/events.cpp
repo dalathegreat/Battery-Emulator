@@ -306,6 +306,7 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_BALANCING_CANCELLED].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_BALANCING_NOT_STARTED].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_BALANCING_STOPPED_EARLY].level = EVENT_LEVEL_WARNING;
@@ -670,6 +671,9 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
                  ? "Inverter is running off grid. Battery maintenance skipped until back on grid."
                  : "Inverter is running off grid.";
 #endif  // HW_UNIFIED_S3 || UNIT_TEST
+    case EVENT_WEB_403:
+      return "Forbidden webserver access blocked at least once in the last minute. "
+             "Don't expose this device to the Internet!";
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:
       return "CELL VOLTAGE CRITICALLY LOW! Not possible to continue. Inspect battery!";
     case EVENT_CELL_UNDER_VOLTAGE:
@@ -927,7 +931,9 @@ static void set_event_internal(EVENTS_ENUM_TYPE event, int16_t data, bool latche
     DEBUG_PRINTF("%s (event)\n", get_event_message_string(event).c_str());
   }
 
-  // We should set the event, update event info
+  // We should set the event, update event info. The counter stops at its maximum instead of
+  // wrapping: back at 0 the event would drop off the events page, MQTT and ESP-NOW, which all
+  // skip the events that never occurred.
   if (events.entries[event].occurences < UINT8_MAX) {
     events.entries[event].occurences++;
   }
