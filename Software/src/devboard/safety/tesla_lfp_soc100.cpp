@@ -1,6 +1,7 @@
 #include "tesla_lfp_soc100.h"
 #include <algorithm>
 #include "../../battery/BATTERIES.h"
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../communication/nvm/comm_nvm.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
@@ -73,6 +74,11 @@ static bool unsaved = false;  // The last check or run waits for the clock
 
 bool tesla_lfp_soc100_active() {
   return user_selected_tesla_lfp_balancing_soc100 && tesla_lfp_cells() != 0;
+}
+
+// The house has no other source: always, by the setting, or as long as the inverter reports running off grid
+static bool only_by_hand() {
+  return user_selected_inverter_offgrid || inverter_off_grid_takeover();
 }
 
 static uint16_t cell_delta_mV(const DATALAYER_BATTERY_STATUS_TYPE& status) {
@@ -315,11 +321,15 @@ static uint32_t left_ms(uint32_t hours, uint32_t passed_ms) {
   return hours * HOUR - std::min(hours * HOUR, passed_ms);
 }
 
-// Time until the contactors are closed, however far the balancing is: after the hours the user has set, or 12 hours after
-// the last word of a silent BMS. UINT32_MAX = only when it has ended
+// Time until the contactors are closed, however far the balancing is: at once when the inverter goes off grid, after the
+// hours the user has set, or 12 hours after the last word of a silent BMS. UINT32_MAX = only when it has ended
 static uint32_t closing_in_ms(uint32_t now) {
   const uint32_t hours = user_selected_tesla_lfp_balancing_hours;
-  if (!may_close || !user_selected_tesla_lfp_balancing_resume || (hours == 0 && packs.state_known)) {
+  if (!may_close || !user_selected_tesla_lfp_balancing_resume) {
+    return UINT32_MAX;
+  } else if (only_by_hand()) {
+    return 0;
+  } else if (hours == 0 && packs.state_known) {
     return UINT32_MAX;
   }
   return hours != 0 ? left_ms(hours, now - started_ms) : left_ms(12, now - state_ms);
@@ -437,7 +447,7 @@ void update_tesla_lfp_soc100(uint32_t now) {
         if (packs.soc_pptt >= FULL_CHARGE_PPTT) {
           end_run();  // No check straight after the user has closed them
         }
-      } else if (!manual && !user_selected_inverter_offgrid &&
+      } else if (!manual && !only_by_hand() &&
                  (packs.soc_pptt >= 10000 || (packs.soc_pptt >= 5000 && (packs.cell_limit || packs.pack_limit)))) {
         start_check(now);
       }
@@ -446,7 +456,7 @@ void update_tesla_lfp_soc100(uint32_t now) {
     case State::Pulsing:
       if (open) {
         end_run();
-      } else if (manual || (packs.soc_pptt >= 0 && packs.soc_pptt < check_below * 100)) {
+      } else if (manual || only_by_hand() || (packs.soc_pptt >= 0 && packs.soc_pptt < check_below * 100)) {
         state = State::Armed;
       } else {
         update_check(now);
@@ -462,7 +472,9 @@ void update_tesla_lfp_soc100(uint32_t now) {
       break;
 
     case State::WaitingForPause:
-      if (now - started_ms >= 5000) {
+      if (only_by_hand()) {
+        end_run();
+      } else if (now - started_ms >= 5000) {
         may_close = may_close && !emulator_pause_request_ON;  // The pause of somebody else is not ours to end
         if (!emulator_pause_request_ON) {
           pause_and(EquipmentStop::UNCHANGED);
@@ -481,6 +493,8 @@ void update_tesla_lfp_soc100(uint32_t now) {
         start_balancing(now);
       } else if (!emulator_pause_request_ON) {  // The user wants to use the battery
         end_run();
+      } else if (only_by_hand()) {
+        end_pause();
       } else if (now - started_ms >= 20000 && now - current_ms >= 3000) {
         pause_and(EquipmentStop::STOP);
         start_balancing(now);
@@ -548,7 +562,7 @@ std::string get_tesla_lfp_soc100_status_text() {
   switch (state) {
     case State::WaitingForRearm:
     case State::Armed:
-      if (user_selected_inverter_offgrid) {
+      if (only_by_hand()) {
         return "Balancing: only by hand, inverter is offgrid";
       }
       return std::string(last_not_started            ? "Balancing: did not start last time. Next try"

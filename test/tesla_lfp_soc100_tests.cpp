@@ -6,6 +6,7 @@
 
 #include "../Software/src/battery/BATTERIES.h"
 #include "../Software/src/battery/TEST-FAKE-BATTERY.h"
+#include "../Software/src/communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/datalayer/datalayer_extended.h"
 #include "../Software/src/devboard/safety/safety.h"
@@ -39,6 +40,8 @@ class TeslaLfpSoc100Test : public ::testing::Test {
     user_selected_battery_chemistry = battery_chemistry_enum::NMC;
     user_selected_tesla_lfp_version = 0;
     user_selected_inverter_offgrid = false;
+    inverter_off_grid_keep_battery = true;
+    handle_inverter_off_grid(false);
     emulator_pause_request_ON = false;
     emulator_pause_status = NORMAL;
     set_millis64(0);
@@ -132,6 +135,7 @@ TEST_F(TeslaLfpSoc100Test, FullChargeStartsTheCheck) {
       {"manual balancing", false,
        [&] { datalayer.battery_settings.user_requests_balancing = true, cells(3650, 3600); }},
       {"offgrid", false, [&] { user_selected_inverter_offgrid = true, cells(3650, 3600); }},
+      {"power cut", false, [&] { handle_inverter_off_grid(true), cells(3650, 3600); }},
       {"setting off", false, [&] { user_selected_tesla_lfp_balancing_soc100 = false, cells(3650, 3600); }},
       {"BYD Blade", true, [&] { user_selected_tesla_lfp_version = 3, cells(3650, 3600); }},
       {"other LFP version", false, [&] { user_selected_tesla_lfp_version = 0, cells(3650, 3600); }},
@@ -140,6 +144,7 @@ TEST_F(TeslaLfpSoc100Test, FullChargeStartsTheCheck) {
   };
   for (const Case& one : all) {
     user_selected_inverter_offgrid = false;
+    handle_inverter_off_grid(false);
     SetUp();
     one.change();
     for (int second = 1; second <= 2; second++) {
@@ -745,6 +750,106 @@ TEST_F(TeslaLfpSoc100Test, OffgridItDoesNotStartByItself) {
   run(H);
   EXPECT_EQ(text(), "Balancing: only by hand, inverter is offgrid");
   EXPECT_FALSE(open());
+}
+
+// A power cut, reported by the inverter: the battery stays in use, and the check comes when the grid is back
+TEST_F(TeslaLfpSoc100Test, NoOpeningWhileTheInverterReportsOffGrid) {
+  handle_inverter_off_grid(true);
+  pack->status.real_soc = 10000;
+  cells(3650, 3600);
+  bms(false, 9000);
+  run(2 * H);
+  EXPECT_EQ(text(), "Balancing: only by hand, inverter is offgrid");
+  EXPECT_FALSE(paused() || open());
+  handle_inverter_off_grid(false);
+  run(1);
+  EXPECT_EQ(state(), State::Pulsing);
+
+  handle_inverter_off_grid(true);  // During the check
+  run(1);
+  EXPECT_EQ(state(), State::Armed);
+  handle_inverter_off_grid(false);
+  run(2);
+  bms(false, 8000);
+  run(2 * MIN);
+  EXPECT_TRUE(open());
+
+  for (uint32_t seconds : {47, 60}) {  // Shortly before the opening: before and after the pause
+    prepare();
+    full_charge();
+    bms(false, 9000);
+    run(seconds);
+    EXPECT_EQ(state(), seconds == 60 ? State::WaitingForOpen : State::WaitingForPause);
+    handle_inverter_off_grid(true);
+    run(1);
+    EXPECT_EQ(state(), State::WaitingForRearm);
+    EXPECT_FALSE(paused());
+    run(H);
+    EXPECT_FALSE(paused() || open());
+    handle_inverter_off_grid(false);
+  }
+
+  prepare();  // The pause of somebody else stays on
+  setBatteryPause(true, false);
+  full_charge();
+  bms(false, 9000);
+  run(47);
+  ASSERT_EQ(state(), State::WaitingForPause);
+  handle_inverter_off_grid(true);
+  run(MIN);
+  EXPECT_TRUE(paused());
+  EXPECT_FALSE(open());
+
+  prepare();  // "Keep battery available when inverter goes off grid" switched off: as if it was on grid
+  inverter_off_grid_keep_battery = false;
+  handle_inverter_off_grid(true);
+  balance();
+}
+
+// A power cut while the contactors are open: closed early, but only when the user wants them closed by itself
+TEST_F(TeslaLfpSoc100Test, ClosesEarlyWhenTheInverterGoesOffGrid) {
+  for (bool bleeding : {true, false}) {
+    user_selected_tesla_lfp_balancing_resume = true;
+    prepare();
+    if (bleeding) {
+      balance();
+    } else {  // The BMS has not started, and would rest for 4 hours
+      full_charge();
+      bms(false, 9000);
+      run(15 * MIN);
+      ASSERT_EQ(state(), State::NotStarted);
+    }
+    run(MIN);
+    EXPECT_TRUE(open());
+    handle_inverter_off_grid(true);
+    run(1);
+    EXPECT_EQ(state(), State::Closing);
+    run(7);
+    EXPECT_FALSE(paused() || open());
+    EXPECT_EQ(text(), "Balancing: only by hand, inverter is offgrid");
+    EXPECT_EQ(tesla_lfp_balancing_history.result,
+              bleeding ? TeslaLfpCheckResult::NotFinished : TeslaLfpCheckResult::NotStarted);
+    handle_inverter_off_grid(false);
+    run(H);
+    EXPECT_FALSE(paused() || open()) << "One run per full charge";
+  }
+
+  user_selected_tesla_lfp_balancing_resume = false;
+  prepare();
+  balance();
+  handle_inverter_off_grid(true);
+  run(H);
+  EXPECT_EQ(state(), State::Balancing);
+  EXPECT_TRUE(open());
+  user_selected_tesla_lfp_balancing_resume = true;  // Enabled during the power cut
+  run(8);
+  EXPECT_FALSE(paused() || open());
+
+  prepare();  // Opened by the user
+  setBatteryPause(true, false, EquipmentStop::STOP);
+  bms(true, 9000);
+  run(H);
+  EXPECT_TRUE(open());
 }
 
 TEST_F(TeslaLfpSoc100Test, SwitchedOffWhileOpening) {

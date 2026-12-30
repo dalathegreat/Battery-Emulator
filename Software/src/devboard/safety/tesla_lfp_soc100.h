@@ -16,7 +16,9 @@
 // opens the contactors, and balancing ends by the cell delta or after an hour without bleeding. When the BMS does not even
 // tell if it is bleeding, the contactors are closed 12 hours after its last word.
 //
-// With "Inverter run entirely offgrid" the house has no other source, so only the user opens the contactors.
+// With "Inverter run entirely offgrid" the house has no other source, so only the user opens the contactors. The same while
+// the inverter reports running off grid, see inverter_off_grid_takeover(). Going off grid during a run closes them early, if
+// the user wants them closed by itself.
 
 // Settings with their NVM keys, in use as soon as they are saved
 extern bool user_selected_tesla_lfp_balancing_soc100;       // TESLABAL100
