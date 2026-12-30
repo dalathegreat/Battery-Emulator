@@ -1,4 +1,5 @@
 #include "PYLON-LV-RS485.h"
+#include <strings.h>
 #include "../battery/BATTERIES.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
@@ -96,11 +97,6 @@ void PylonLV485InverterProtocol::receive() {
     } else if (!rx_buffer.empty()) {
       rx_buffer += byte;
       if (byte == '\r') {
-        incoming_message_counter = RS485_HEALTHY;
-        if (!inverter_detected) {
-          inverter_detected = true;
-          set_event(EVENT_MODBUS_INVERTER_DETECTED, 1);
-        }
         // logging.printf("RX: Frame received (%u bytes): %s\n", rx_buffer.length(), rx_buffer.c_str());
         route_frame_request(rx_buffer);
         rx_buffer.clear();
@@ -114,6 +110,18 @@ void PylonLV485InverterProtocol::route_frame_request(const std::string& frame_st
   if (frame_str.length() < 18) {
     // logging.printf("RX: Frame too short (%u bytes)\n", frame_str.length());
     return;
+  }
+
+  // Only a whole request with a valid CHKSUM (the 4 characters before '\r') is the inverter,
+  // not a fragment or line noise
+  size_t checksum_pos = frame_str.length() - 5;
+  std::string expected_checksum = calculate_checksum(frame_str.substr(1, checksum_pos - 1));
+  if (strncasecmp(frame_str.c_str() + checksum_pos, expected_checksum.c_str(), 4) == 0) {
+    incoming_message_counter = RS485_HEALTHY;
+    if (!inverter_detected) {
+      inverter_detected = true;
+      set_event(EVENT_MODBUS_INVERTER_DETECTED, 1);
+    }
   }
 
   // Extract command (CID2) from positions 7-8. These are the real Pylontech
