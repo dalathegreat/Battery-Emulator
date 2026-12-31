@@ -65,6 +65,16 @@ void StellantisProOneBattery::
     datalayer.battery.status.temperature_min_dC = (int16_t)min_temp * 10;
     datalayer.battery.status.temperature_max_dC = (int16_t)max_temp * 10;
   }
+
+  if (contactor_status == CONTACTORS_OFF) {
+    seconds_spent_in_contactors_off++;
+    if (seconds_spent_in_contactors_off > 10) {
+      set_event(EVENT_CONTACTOR_OPEN, true);
+    }
+  } else {  //Contactors ON or precharging, reset the counter and clear the event
+    seconds_spent_in_contactors_off = 0;
+    clear_event(EVENT_CONTACTOR_OPEN);
+  }
 }
 
 template <typename T>
@@ -110,7 +120,12 @@ String StellantisProOneBattery::get_uds_info_html() {
               "<h4>Dis1: " << discharge_power << " dA</h4>"
               "<h4>Dis2: " << peak_discharge_power << " dA</h4>"
               "<h4>Dis3: " << sustained_discharge_power << " dA</h4>"
-              "<h4>Contactor state: " << contactor_status << " (8 off, 9 precharge, 10 on)</h4>"
+              "<h4>Contactor state: "
+              << (contactor_status == 10  ? "<span style='color:#44bb44'>ON</span>"
+                  : contactor_status == 9 ? "Precharge"
+                  : contactor_status == 8 ? "<span style='color:red'>OFF</span>"
+                                          : "Unknown")
+              << "</h4>"
               "<h4>Battery ready: " << (battery_ready ? "yes" : "no") << "</h4>"
               "<h4>Temperature sensors: </h4>"
            "<table style='border-collapse:collapse;font-size:0.85em;margin:auto'>";
