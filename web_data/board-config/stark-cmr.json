@@ -1,0 +1,187 @@
+{
+  "$schema": "./board-config-schema-1.json",
+  "config_version": 1,
+  "board": {
+    "name": "Stark CMR",
+    "pin_layout": "Default (BMS Power pin 23)",
+    "mcu": "esp32",
+    "flash_mb": 8,
+    "revision": "v2",
+    "notes": "For the CMR v2 with 8 MB of flash. The v1 has 4 MB, too little for this firmware. IO16 is not available: the PSRAM in the v2's module is on it, even though this firmware does not use the PSRAM."
+  },
+  "ports": [
+    {
+      "type": "statusled",
+      "name": "Status LED",
+      "enabled": true,
+      "led_count": 5,
+      "max_brightness": 20,
+      "notes": "The status LED, followed by those of precharge, the negative and positive contactors and BMS power on boards with the RGB LED PCB. Boards with plain LEDs for these four ignore the rest of the chain.",
+      "gpio": {
+        "pin": 4
+      }
+    },
+    {
+      "type": "longpress_reset",
+      "name": "Start AP/Wipe Net/Reset button",
+      "enabled": true,
+      "notes": "The FLA button.",
+      "gpio": {
+        "pin": 0
+      }
+    },
+    {
+      "type": "nativecan",
+      "name": "CAN 1 (native)",
+      "enabled": true,
+      "gpio": {
+        "tx": 27,
+        "rx": 26
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_canfd",
+      "name": "SPI (CAN FD)",
+      "enabled": true,
+      "notes": "Shared by the onboard controller and the one on the GPIO header.",
+      "gpio": {
+        "sck": 17,
+        "mosi": 5,
+        "miso": 34
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD 2 (native)",
+      "enabled": true,
+      "notes": "The onboard MCP2518FD.",
+      "interface": 1,
+      "bus": "spi_canfd",
+      "freq_hz": 40000000,
+      "gpio": {
+        "cs": 18,
+        "int": 35
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "MCP2518FD (GPIO add-on)",
+      "enabled": true,
+      "notes": "GPIO header only, no controller fitted from the factory; without one, leave the interface unselected. IO12 straps the flash voltage: a module that pulls CS up keeps the board from booting.",
+      "interface": 2,
+      "bus": "spi_canfd",
+      "gpio": {
+        "cs": 12,
+        "int": 14
+      }
+    },
+    {
+      "type": "rs485",
+      "name": "RS485",
+      "enabled": true,
+      "gpio": {
+        "tx": 22,
+        "rx": 21
+      }
+    },
+    {
+      "type": "contactor_control",
+      "name": "Primary battery contactors",
+      "enabled": true,
+      "gpio": {
+        "positive": 32,
+        "negative": 33,
+        "precharge": 25
+      }
+    },
+    {
+      "type": "contactor_second_battery",
+      "name": "Second battery contactors",
+      "enabled": true,
+      "notes": "On the GPIO header.",
+      "gpio": {
+        "pin": 19
+      }
+    },
+    {
+      "type": "contactor_third_battery",
+      "name": "Third battery contactors",
+      "enabled": true,
+      "notes": "On the GPIO header. The chip pulls IO15 up from reset until the firmware starts, so the relay driver needs a stronger pull-down, or these contactors can close meanwhile.",
+      "gpio": {
+        "pin": 15
+      }
+    },
+    {
+      "type": "bms_power",
+      "name": "BMS power",
+      "enabled": true,
+      "active_low": false,
+      "always_on": true,
+      "reset_hold": false,
+      "notes": "IO23 cannot be latched, so the BMS loses power for a moment when the board restarts. The BMS Power pin 25 layout avoids that.",
+      "gpio": {
+        "pin": 23
+      }
+    },
+    {
+      "type": "e_stop",
+      "name": "Equipment stop",
+      "enabled": true,
+      "notes": "Shares IO2 with the SMA enable input; only one of the two can be enabled. IO2 also has to be low while flashing over USB: press the stop, or unplug it.",
+      "gpio": {
+        "pin": 2
+      }
+    },
+    {
+      "type": "sma_enable",
+      "name": "SMA inverter contactor enable",
+      "enabled": false,
+      "notes": "Shares IO2 with the equipment stop input. For an SMA inverter, disable that port and enable this one.",
+      "gpio": {
+        "pin": 2
+      }
+    },
+    {
+      "type": "precharge_control",
+      "name": "HIA4V1 precharge control",
+      "enabled": false,
+      "notes": "Shares IO19 with the second battery contactors and IO25 with the precharge contactor, so disable those two ports when enabling this one.",
+      "gpio": {
+        "hia4v1": 19,
+        "inverter_disconnect": 25
+      }
+    },
+    {
+      "type": "battery_wakeup",
+      "name": "Battery wake-up",
+      "enabled": false,
+      "notes": "wup1 shares IO25 with the precharge contactor and wup2 shares IO32 with the positive one. Enable only for a battery that needs wake-up, and disable contactor_control.",
+      "gpio": {
+        "wup1": 25,
+        "wup2": 32
+      }
+    },
+    {
+      "type": "i2c",
+      "id": "i2c_header",
+      "name": "I2C (GPIO header)",
+      "enabled": false,
+      "notes": "Carries the precharge DAC; enable the two together. SCL shares IO19 with the second battery contactors and the HIA4V1 output, so neither of those can be enabled with them.",
+      "freq_hz": 400000,
+      "gpio": {
+        "sda": 13,
+        "scl": 19
+      }
+    },
+    {
+      "type": "precharge_dac",
+      "name": "Precharge DAC (Chargebyte CCS)",
+      "enabled": false,
+      "bus": "i2c_header",
+      "notes": "MCP4725 for the Chargebyte CCS battery. Sits on the I2C port, so enable that as well.",
+      "address": "0x61"
+    }
+  ]
+}

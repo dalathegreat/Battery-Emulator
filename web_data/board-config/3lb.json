@@ -1,0 +1,179 @@
+{
+  "$schema": "./board-config-schema-1.json",
+  "config_version": 1,
+  "board": {
+    "name": "3LB",
+    "pin_layout": "Default",
+    "mcu": "esp32",
+    "flash_mb": 16,
+    "revision": "v0.1",
+    "notes": "The pins of the firmware's 3LB HAL, which are those of board v0.1 with its ESP32-WROOM-32E-N16. Board v0.2 has CAN, CAN FD, RS485 and the relays on other pins, so this file does not fit it."
+  },
+  "ports": [
+    {
+      "type": "statusled",
+      "name": "Status LED",
+      "enabled": true,
+      "led_count": 1,
+      "max_brightness": 40,
+      "gpio": {
+        "pin": 4
+      }
+    },
+    {
+      "type": "longpress_reset",
+      "name": "Start AP/Wipe Net/Reset button",
+      "enabled": true,
+      "notes": "The boot button, SW2.",
+      "gpio": {
+        "pin": 0
+      }
+    },
+    {
+      "type": "nativecan",
+      "name": "CAN (native)",
+      "enabled": true,
+      "notes": "The CAN0 terminal.",
+      "gpio": {
+        "tx": 27,
+        "rx": 26
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_canfd",
+      "name": "SPI (CAN FD)",
+      "enabled": true,
+      "notes": "As in the HAL. The published v0.1 layout has the two data lines crossed, with the controllers' SDI on IO39, which cannot be an output; such a board needs them swapped.",
+      "gpio": {
+        "sck": 17,
+        "mosi": 23,
+        "miso": 39
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD (MCP2517FD)",
+      "enabled": true,
+      "notes": "The CAN1 terminal.",
+      "interface": 1,
+      "bus": "spi_canfd",
+      "gpio": {
+        "cs": 21,
+        "int": 34
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_mcp2515",
+      "name": "SPI (MCP2515 add-on)",
+      "enabled": false,
+      "notes": "For the MCP2515 add-on; enable the two together. MISO shares IO34 with the CAN FD controller's INT, so disable that port.",
+      "gpio": {
+        "sck": 12,
+        "mosi": 5,
+        "miso": 34
+      }
+    },
+    {
+      "type": "mcp2515",
+      "name": "CAN (MCP2515 add-on)",
+      "enabled": false,
+      "bus": "spi_mcp2515",
+      "notes": "INT shares IO35 with the equipment stop input, so disable that port when enabling this one.",
+      "gpio": {
+        "cs": 18,
+        "int": 35
+      }
+    },
+    {
+      "type": "rs485",
+      "name": "RS485",
+      "enabled": true,
+      "notes": "MAX13487E, which sets the direction by itself. IO1/3 are the UART0 pins, shared with the serial header, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
+      "gpio": {
+        "tx": 1,
+        "rx": 3
+      }
+    },
+    {
+      "type": "contactor_control",
+      "name": "Primary battery contactors",
+      "enabled": true,
+      "gpio": {
+        "positive": 32,
+        "negative": 33,
+        "precharge": 25
+      }
+    },
+    {
+      "type": "contactor_second_battery",
+      "name": "Second battery contactors",
+      "enabled": true,
+      "gpio": {
+        "pin": 13
+      }
+    },
+    {
+      "type": "bms_power",
+      "name": "BMS power",
+      "enabled": true,
+      "active_low": false,
+      "always_on": false,
+      "reset_hold": false,
+      "gpio": {
+        "pin": 2
+      }
+    },
+    {
+      "type": "e_stop",
+      "name": "Equipment stop",
+      "enabled": true,
+      "notes": "IO35 has no pull resistors in the chip, so the switch needs one outside. On board v0.1 it is also the INT line of the second CAN FD controller, which the HAL leaves out.",
+      "gpio": {
+        "pin": 35
+      }
+    },
+    {
+      "type": "sma_enable",
+      "name": "SMA inverter contactor enable",
+      "enabled": true,
+      "gpio": {
+        "pin": 36
+      }
+    },
+    {
+      "type": "precharge_control",
+      "name": "HIA4V1 precharge control",
+      "enabled": false,
+      "notes": "Reuses the primary contactor pins, so it replaces contactor_control rather than running alongside it.",
+      "gpio": {
+        "hia4v1": 25,
+        "inverter_disconnect": 32
+      }
+    },
+    {
+      "type": "battery_wakeup",
+      "name": "Battery wake-up",
+      "enabled": false,
+      "notes": "Reuses the precharge and positive contactor pins. Enable only for a battery that needs wake-up, and disable contactor_control.",
+      "gpio": {
+        "wup1": 25,
+        "wup2": 32
+      }
+    },
+    {
+      "type": "chademo",
+      "name": "CHAdeMO connector",
+      "enabled": false,
+      "notes": "Takes over the pins of the CAN FD INT line and the equipment stop, so disable mcp2518fd and e_stop when enabling it. No ct pin: the HAL has it on IO25, which cannot be read while Wi-Fi is up.",
+      "gpio": {
+        "pin2": 12,
+        "pin4": 35,
+        "pin7": 34,
+        "pin10": 5,
+        "lock": 18
+      }
+    }
+  ]
+}
