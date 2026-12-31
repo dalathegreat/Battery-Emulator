@@ -65,13 +65,19 @@ jobs:
         mkdir -p images/${{ steps.vars.outputs.tag }}
         cp ../output/*.factory.bin ../output/*.ota.bin images/${{ steps.vars.outputs.tag }}/
         # The board files as they are at this release, next to its images: the
-        # installer offers configs/<tag>/unified_esp32s3/ with the Unified images
-        # of <tag>, each image the files for its flash size. The schema goes
-        # along, unlisted. Releases from before the board files have none.
+        # installer offers configs/<tag>/unified_<chip>/ with the Unified images
+        # of <tag> for that chip, each image the files for its flash size. The
+        # chip is a file's board.mcu; the schema has none, and goes along with
+        # each, unlisted. Releases from before the board files have none.
         if [ -d ../source/web_data/board-config ]; then
-          rm -rf "configs/$TAG/unified_esp32s3"
-          mkdir -p "configs/$TAG/unified_esp32s3"
-          cp ../source/web_data/board-config/*.json "configs/$TAG/unified_esp32s3/"
+          rm -rf "configs/$TAG"/unified_*
+          for file in ../source/web_data/board-config/*.json; do
+            mcu=$(jq -r '.board.mcu // empty' "$file")
+            if [ -n "$mcu" ]; then
+              mkdir -p "configs/$TAG/unified_$mcu"
+              cp "$file" ../source/web_data/board-config/board-config-schema-*.json "configs/$TAG/unified_$mcu/"
+            fi
+          done
         fi
         # Rebuild the static release list read by docs/index.html, so the
         # installer page does not have to query the rate-limited GitHub API.
