@@ -67,7 +67,7 @@
           ]
         },
         "flash_mb": {
-          "description": "Flash size of the board, in MB, e.g. 16 for an ESP32-S3-WROOM-1-N16R8 module.",
+          "description": "Flash size of the board, in MB, e.g. 16 for an ESP32-S3-WROOM-1-N16R8 module. A file is rejected on a board with less.",
           "type": "integer",
           "enum": [
             4,

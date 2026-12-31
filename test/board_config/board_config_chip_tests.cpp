@@ -19,6 +19,7 @@ const char* getCANInterfaceName(CAN_Interface) {
   return "";
 }
 Logging logging;
+ESPClass ESP;
 
 namespace {
 
@@ -51,6 +52,9 @@ class BoardConfigChipTest : public ::testing::Test {
  protected:
   BoardConfig cfg;
   std::vector<ConfigIssue> issues;
+
+  void SetUp() override { set_flash_mb(16); }  // as much as any of the shipped files is for
+  static void set_flash_mb(size_t mb) { ESP.flash_chip_size = mb * 1024 * 1024; }
 
   bool parse_file(const std::string& json) {
     cfg = BoardConfig();
@@ -117,6 +121,24 @@ TEST_F(BoardConfigChipTest, RefusesTheFilesOfAnotherChip) {
     EXPECT_FALSE(parse_file(text)) << name;
     EXPECT_TRUE(error("this firmware runs on " CHIP_MCU)) << name << "\n" << findings();
   }
+}
+
+TEST_F(BoardConfigChipTest, RefusesAFileForMoreFlashThanTheBoardHas) {
+  auto file = [](const std::string& flash) {
+    return R"({"config_version": 1, "board": {"name": "Test board", "mcu": ")" CHIP_MCU R"(")" + flash +
+           R"(}, "ports": [)" + pin_port("statusled", 4) + "]}";
+  };
+  set_flash_mb(8);
+  for (const char* flash : {"", R"(, "flash_mb": 4)", R"(, "flash_mb": 8)"}) {
+    EXPECT_TRUE(parse_file(file(flash))) << flash << "\n" << findings();
+    EXPECT_EQ(findings(), "") << flash;
+  }
+  EXPECT_FALSE(parse_file(file(R"(, "flash_mb": 16)")));
+  EXPECT_TRUE(error("board.flash_mb is 16, this board has 8 MB of flash")) << findings();
+  EXPECT_FALSE(cfg.valid);
+
+  set_flash_mb(0);  // the size could not be told
+  EXPECT_TRUE(parse_file(file(R"(, "flash_mb": 16)"))) << findings();
 }
 
 #ifdef CONFIG_IDF_TARGET_ESP32

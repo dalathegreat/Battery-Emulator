@@ -698,6 +698,15 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     return false;
   }
 
+  const int flash_mb = doc["board"]["flash_mb"] | 0;
+  const int board_flash_mb = ESP.getFlashChipSize() / (1024 * 1024);  // 0 when the flash chip's id does not tell
+  if (board_flash_mb > 0 && flash_mb > board_flash_mb) {
+    issues.push_back({ConfigIssueLevel::Error, "",
+                      "board.flash_mb is " + std::to_string(flash_mb) + ", this board has " +
+                          std::to_string(board_flash_mb) + " MB of flash"});
+    return false;
+  }
+
   JsonArrayConst ports = doc["ports"];
   if (ports.isNull() || ports.size() == 0) {
     issues.push_back({ConfigIssueLevel::Error, "", "No ports defined"});

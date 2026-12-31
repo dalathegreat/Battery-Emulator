@@ -174,11 +174,8 @@ const std::vector<PinWrite>& get_pin_writes();
 
 class ESPClass {
  public:
-  size_t getFlashChipSize() {
-    // This is a placeholder for the actual implementation
-    // that retrieves the flash chip size.
-    return 4 * 1024 * 1024;  // Example: returning 4MB
-  }
+  size_t flash_chip_size = 4 * 1024 * 1024;  // for tests to set
+  size_t getFlashChipSize() { return flash_chip_size; }
 
   uint64_t getEfuseMac() { return 0xAABBCCDDEEFFULL; }
   void restart() {}

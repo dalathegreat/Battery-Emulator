@@ -4,6 +4,8 @@ A board config file describes the IO wiring of one physical board. It lets a sin
 firmware image run on any board of the same CPU architecture, so there is one
 ESP32-S3 build and one ESP32 build rather than one build per board. `board.mcu` says
 which chip a file is for, `esp32s3` or `esp32`; the other chip's firmware refuses it.
+The optional `board.flash_mb` is the board's flash size: a board with less flash refuses
+the file, one with more takes it.
 
 Files here are plain JSON, validated against `board-config-schema-1.json`. Point your
 editor at that schema (the `$schema` key at the top of each file already does this in
@@ -39,7 +41,9 @@ The upload path never destroys a working configuration:
 If a file that was valid at upload time fails to load at boot - a corrupted
 filesystem, or a firmware upgrade that tightened validation - it is moved to
 `/board.invalid.json`, the device falls back to minimal mode, and the file stays
-downloadable so the problem can be seen rather than guessed at.
+downloadable so the problem can be seen rather than guessed at. The same happens to a
+file the web installer wrote to a board with less flash than the file gives, as the
+installer does not know how much the board has.
 
 A factory reset formats the partition, since the configuration does not live in NVS
 and clearing settings alone would leave the board configured.
@@ -289,6 +293,9 @@ the offending pin. Two severities:
 - **warning** - logged, and the port is enabled anyway.
 
 Setting `"strict": true` at the top level promotes every warning to an error.
+
+A file is refused as a whole when it is not valid JSON, or when its `config_version`,
+`board.mcu` or `board.flash_mb` does not fit the firmware and the board it runs on.
 
 A port that leaves out a pin its type requires - one the schema lists as required - is
 rejected with an error such as `wup1 is required`.
