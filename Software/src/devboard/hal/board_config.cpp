@@ -943,9 +943,9 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.wup2 = w2;
 
       } else if (strcmp(type, "chademo") == 0) {
-        gpio_num_t p2 = v.take(name, "pin2", pin_of(gpio, "pin2"), PinRole::Input);
+        gpio_num_t p2 = v.take(name, "pin2", pin_of(gpio, "pin2"), PinRole::Output);
         gpio_num_t p4 = v.take(name, "pin4", pin_of(gpio, "pin4"), PinRole::Input);
-        gpio_num_t p7 = v.take(name, "pin7", pin_of(gpio, "pin7"), PinRole::Output);
+        gpio_num_t p7 = v.take(name, "pin7", pin_of(gpio, "pin7"), PinRole::Input);
         gpio_num_t p10 = v.take(name, "pin10", pin_of(gpio, "pin10"), PinRole::Output);
         gpio_num_t lock = v.take(name, "lock", pin_of(gpio, "lock"), PinRole::Output);
         gpio_num_t ct = v.take(name, "ct", pin_of(gpio, "ct"), PinRole::Input);
