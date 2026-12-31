@@ -7486,8 +7486,8 @@
   },
   {
     "dtc": "P0A0A94",
-    "s_dsc": "HVIL1OpenFit - Unexpected Operation",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL1OpenFlt",
+    "l_dsc": "High voltage interlock 1 (HVIL) open"
   },
   {
     "dtc": "P0A2A11",
@@ -7616,8 +7616,8 @@
   },
   {
     "dtc": "P0A7E22",
-    "s_dsc": "CellTemHighLevel3 - Signal Amplitude > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "CellTemHighLevel3",
+    "l_dsc": "Cell temperature too high, level 3"
   },
   {
     "dtc": "P0A9098",
@@ -7626,33 +7626,33 @@
   },
   {
     "dtc": "P0A9513",
-    "s_dsc": "PackHighVolCircuitOpenFit - Circuit Open",
-    "l_dsc": "nan"
+    "s_dsc": "PackHighVolCircuitOpenFlt",
+    "l_dsc": "High voltage circuit of the pack open (high voltage fuse)"
   },
   {
     "dtc": "P0AA272",
-    "s_dsc": "MainPosRelayOpenFit - Actuator Stuck Open",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosRelayOpenFlt",
+    "l_dsc": "Main positive contactor stuck open"
   },
   {
     "dtc": "P0AA473",
-    "s_dsc": "MainNegRelayWeldFlt - Actuator Stuck Closed",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegRelayWeldFlt",
+    "l_dsc": "Main negative contactor welded (stuck closed)"
   },
   {
     "dtc": "P0AA572",
-    "s_dsc": "MainNegRelayOpenFit - Actuator Stuck Open",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegRelayOpenFlt",
+    "l_dsc": "Main negative contactor stuck open"
   },
   {
     "dtc": "P0AA61A",
-    "s_dsc": "HVRelayCloselsoFlitLevel2 - Circuit Resistance Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVRelayCloseIsoFltLevel2",
+    "l_dsc": "Isolation fault with closed contactors, level 2"
   },
   {
     "dtc": "P0AE372",
-    "s_dsc": "PreChrgRelayOpenFit - Actuator Stuck Open",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgRelayOpenFlt",
+    "l_dsc": "Precharge contactor stuck open"
   },
   {
     "dtc": "P0AED11",
@@ -9046,8 +9046,8 @@
   },
   {
     "dtc": "P118111",
-    "s_dsc": "DisChrgCurHighLevel3 - Circuit Short To Ground",
-    "l_dsc": "nan"
+    "s_dsc": "DisChrgCurHighLevel3",
+    "l_dsc": "Discharge current too high, level 3"
   },
   {
     "dtc": "P118117",
@@ -9076,8 +9076,8 @@
   },
   {
     "dtc": "P118522",
-    "s_dsc": "CellUnbalanceFlt - Signal Amplitude > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "CellUnbalanceFlt",
+    "l_dsc": "Cells out of balance"
   },
   {
     "dtc": "P11861C",
@@ -9161,18 +9161,18 @@
   },
   {
     "dtc": "P118822",
-    "s_dsc": "CellVolHighLevel1 - Signal Amplitude > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolHighLevel1",
+    "l_dsc": "Cell voltage too high, level 1"
   },
   {
     "dtc": "P118964",
-    "s_dsc": "BatteryToGOOpenOrSTGFIit - Signal Plausibility Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BatteryToG0OpenOrSTGFlt",
+    "l_dsc": "Voltage measurement battery to reference point G0: open or short to ground"
   },
   {
     "dtc": "P118966",
-    "s_dsc": "PrimaryCurSensorFlt - Signal Has Too Many Transitions / Events",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurSensorFlt",
+    "l_dsc": "Primary current sensor fault"
   },
   {
     "dtc": "P1192F0",
@@ -9946,13 +9946,13 @@
   },
   {
     "dtc": "P11D729",
-    "s_dsc": "lsoDetectCircuitFit - Signal Invalid",
-    "l_dsc": "nan"
+    "s_dsc": "IsoDetectCircuitFlt",
+    "l_dsc": "Isolation detection circuit fault"
   },
   {
     "dtc": "P11D731",
-    "s_dsc": "SbCTCD_PVPosCnctrStuckOpenFlit - No Signal",
-    "l_dsc": "nan"
+    "s_dsc": "SbCTCD_PVPosCnctrStuckOpenFlt",
+    "l_dsc": "PV positive contactor stuck open"
   },
   {
     "dtc": "P11D9F00",
@@ -10061,278 +10061,278 @@
   },
   {
     "dtc": "P12044B",
-    "s_dsc": "BalCircuitT emHighFit - Over Temperature",
-    "l_dsc": "nan"
+    "s_dsc": "BalCircuitTemHighFlt",
+    "l_dsc": "Balancing circuit temperature too high"
   },
   {
     "dtc": "P120496",
-    "s_dsc": "BalCircuitTemInvalidFlt - Component Internal Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BalCircuitTemInvalidFlt",
+    "l_dsc": "Balancing circuit temperature invalid"
   },
   {
     "dtc": "P120516",
-    "s_dsc": "BMSSupplyVolHighFit - Circuit Voltage Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "BMSSupplyVolHighFlt",
+    "l_dsc": "BMS supply voltage too high"
   },
   {
     "dtc": "P12051C",
-    "s_dsc": "BMSSupplyVolLowFlt - Circuit Voltage Out of Range",
-    "l_dsc": "nan"
+    "s_dsc": "BMSSupplyVolLowFlt",
+    "l_dsc": "BMS supply voltage too low"
   },
   {
     "dtc": "P120987",
-    "s_dsc": "PrimaryCurMeasureMessageLostFit - Missing Message",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurMeasureMessageLostFlt",
+    "l_dsc": "Primary current measurement: message missing"
   },
   {
     "dtc": "P120A1A",
-    "s_dsc": "HVRelayOpenlsoFitLevel2 - Circuit Resistance Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVRelayOpenIsoFltLevel2",
+    "l_dsc": "Isolation fault with open contactors, level 2"
   },
   {
     "dtc": "P120D94",
-    "s_dsc": "BMSUnExpectPowerDownFIlt - Unexpected Operation",
-    "l_dsc": "nan"
+    "s_dsc": "BMSUnExpectPowerDownFlt",
+    "l_dsc": "Unexpected power down of the BMS"
   },
   {
     "dtc": "P121229",
-    "s_dsc": "CellVolSampleWireOpenFlt - Signal Invalid",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolSampleWireOpenFlt",
+    "l_dsc": "Cell voltage sense wire open"
   },
   {
     "dtc": "P121674",
-    "s_dsc": "BalCircuitFlt - Actuator Slipping",
-    "l_dsc": "nan"
+    "s_dsc": "BalCircuitFlt",
+    "l_dsc": "Balancing circuit fault"
   },
   {
     "dtc": "P121C01",
-    "s_dsc": "CellVolHighLevel2 - General Electrical Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolHighLevel2",
+    "l_dsc": "Cell voltage too high, level 2"
   },
   {
     "dtc": "P122001",
-    "s_dsc": "PreChrg Timeout - General Electrical Failure",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgTimeout",
+    "l_dsc": "Precharge timeout"
   },
   {
     "dtc": "P122011",
-    "s_dsc": "PreChrgShortCircuit - Circuit Short To Ground",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgShortCircuit",
+    "l_dsc": "Short circuit during precharge"
   },
   {
     "dtc": "P122019",
-    "s_dsc": "PreChrgCurHigh - Circuit Current Above Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgCurHigh",
+    "l_dsc": "Precharge current too high"
   },
   {
     "dtc": "P122092",
-    "s_dsc": "Precharge_too_much_in_short_time - Performance or Incorrect Operation",
-    "l_dsc": "nan"
+    "s_dsc": "Precharge_too_much_in_short_time",
+    "l_dsc": "Too many precharges in a short time"
   },
   {
     "dtc": "P122184",
-    "s_dsc": "PackSOHLowLevel1 - Signal Below Allowable Range",
-    "l_dsc": "nan"
+    "s_dsc": "PackSOHLowLevel1",
+    "l_dsc": "Pack state of health (SOH) low, level 1"
   },
   {
     "dtc": "P122284",
-    "s_dsc": "PackSOHLowLevel2 - Signal Below Allowable Range",
-    "l_dsc": "nan"
+    "s_dsc": "PackSOHLowLevel2",
+    "l_dsc": "Pack state of health (SOH) low, level 2"
   },
   {
     "dtc": "P12231A",
-    "s_dsc": "HVPosAndHVNeglsoResistanceLowFlt - Circuit Resistance Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVPosAndHVNegIsoResistanceLowFlt",
+    "l_dsc": "Isolation resistance too low at HV positive and HV negative"
   },
   {
     "dtc": "P123A24",
-    "s_dsc": "ThermalRunawayFit - Signal Stuck High",
-    "l_dsc": "nan"
+    "s_dsc": "ThermalRunawayFlt",
+    "l_dsc": "Thermal runaway"
   },
   {
     "dtc": "P123D11",
-    "s_dsc": "HVIL1ShortToVCCEFIt - Circuit Short To Ground",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL1ShortToVCCFlt",
+    "l_dsc": "High voltage interlock 1 (HVIL) short to supply voltage"
   },
   {
     "dtc": "P123D14",
-    "s_dsc": "HVIL2ShortToVCCFIt - Circuit Short To Ground or Open",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL2ShortToVCCFlt",
+    "l_dsc": "High voltage interlock 2 (HVIL) short to supply voltage"
   },
   {
     "dtc": "P123D15",
-    "s_dsc": "HVIL2ShortToGNDFIt - Circuit Short To Battery or Open",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL2ShortToGNDFlt",
+    "l_dsc": "High voltage interlock 2 (HVIL) short to ground"
   },
   {
     "dtc": "P123D16",
-    "s_dsc": "HVIL3OpenF it - Circuit Voltage Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL3OpenFlt",
+    "l_dsc": "High voltage interlock 3 (HVIL) open"
   },
   {
     "dtc": "P123D17",
-    "s_dsc": "HVIL3ShortToVCCEFIt - Circuit Voltage Above Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL3ShortToVCCFlt",
+    "l_dsc": "High voltage interlock 3 (HVIL) short to supply voltage"
   },
   {
     "dtc": "P123D18",
-    "s_dsc": "HVIL3ShortToGNDFIt - Circuit Current Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "HVIL3ShortToGNDFlt",
+    "l_dsc": "High voltage interlock 3 (HVIL) short to ground"
   },
   {
     "dtc": "P124400",
-    "s_dsc": "BMUCMCEZE - No Sub Type Information",
-    "l_dsc": "nan"
+    "s_dsc": "BMUCMCE2E",
+    "l_dsc": "Communication BMU to CMC: end-to-end check (E2E) failed"
   },
   {
     "dtc": "P125098",
-    "s_dsc": "OverTempLvl4Fit - Component or System Over Temperature",
-    "l_dsc": "nan"
+    "s_dsc": "OverTempLvl4Flt",
+    "l_dsc": "Temperature too high, level 4"
   },
   {
     "dtc": "P126000",
-    "s_dsc": "TempSensorValE2EF It - No Sub Type Information",
-    "l_dsc": "nan"
+    "s_dsc": "TempSensorValE2EFlt",
+    "l_dsc": "Temperature sensor value: end-to-end check (E2E) failed"
   },
   {
     "dtc": "P126001",
-    "s_dsc": "KL30VolOutOfRangetoLowFit - General Electrical Failure",
-    "l_dsc": "nan"
+    "s_dsc": "KL30VolOutOfRangetoLowFlt",
+    "l_dsc": "12 V supply (KL30) out of range, too low"
   },
   {
     "dtc": "P126003",
-    "s_dsc": "120422VioduleVolDiffHighFit - FM (Frequency Modulated) / PWM (Pulse Width Modulated) Fai",
-    "l_dsc": "nan"
+    "s_dsc": "ModuleVolDiffHighFlt",
+    "l_dsc": "Voltage difference between modules too high"
   },
   {
     "dtc": "P126004",
-    "s_dsc": "CellVolOverRange - System Internal Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolOverRange",
+    "l_dsc": "Cell voltage over range"
   },
   {
     "dtc": "P126009",
-    "s_dsc": "G1AsDatumPointSPIFIt - Component Failure",
-    "l_dsc": "nan"
+    "s_dsc": "G1AsDatumPointSPIFlt",
+    "l_dsc": "Measurement with reference point G1: SPI communication fault"
   },
   {
     "dtc": "P126010",
-    "s_dsc": "G1AsDatumPointRefVoltOutOfRangeFit - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "G1AsDatumPointRefVoltOutOfRangeFlt",
+    "l_dsc": "Measurement with reference point G1: reference voltage out of range"
   },
   {
     "dtc": "P126011",
-    "s_dsc": "PrimaryCurMeasureMessageCRCFit - Circuit Short To Ground",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurMeasureMessageCRCFlt",
+    "l_dsc": "Primary current measurement: message checksum (CRC) wrong"
   },
   {
     "dtc": "P126012",
-    "s_dsc": "PrimaryCurrMesRCFIt - Circuit Short To Battery",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurrMesRCFlt",
+    "l_dsc": "Primary current measurement: message counter (RC) wrong"
   },
   {
     "dtc": "P126013",
-    "s_dsc": "PrimaryCurrOutOfRange - Circuit Open",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurrOutOfRange",
+    "l_dsc": "Primary current out of range"
   },
   {
     "dtc": "P126014",
-    "s_dsc": "SecondaryCurrOutOfRange - Circuit Short To Ground or Open",
-    "l_dsc": "nan"
+    "s_dsc": "SecondaryCurrOutOfRange",
+    "l_dsc": "Secondary current out of range"
   },
   {
     "dtc": "P126019",
-    "s_dsc": "TempSensorCriticalHighFlt - Circuit Current Above Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "TempSensorCriticalHighFlt",
+    "l_dsc": "Temperature sensor value critically high"
   },
   {
     "dtc": "P126020",
-    "s_dsc": "TempSensorCriticalLowF lit - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "TempSensorCriticalLowFlt",
+    "l_dsc": "Temperature sensor value critically low"
   },
   {
     "dtc": "P126023",
-    "s_dsc": "NTCilmPlausModerateF lt - Signal Stuck Low",
-    "l_dsc": "nan"
+    "s_dsc": "NTCImPlausModerateFlt",
+    "l_dsc": "Temperature sensor (NTC) implausible, moderate"
   },
   {
     "dtc": "P126024",
-    "s_dsc": "McuHwSelfTestFit - Signal Stuck High",
-    "l_dsc": "nan"
+    "s_dsc": "McuHwSelfTestFlt",
+    "l_dsc": "Microcontroller (MCU) hardware self test failed"
   },
   {
     "dtc": "P126025",
-    "s_dsc": "MCUADCFIt - Signal Shape / Waveform Failure",
-    "l_dsc": "nan"
+    "s_dsc": "MCUADCFlt",
+    "l_dsc": "Microcontroller (MCU) analog input (ADC) fault"
   },
   {
     "dtc": "P126030",
-    "s_dsc": "IntWDError - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "IntWDError",
+    "l_dsc": "Internal watchdog error"
   },
   {
     "dtc": "P126031",
-    "s_dsc": "ExtWDError - No Signal",
-    "l_dsc": "nan"
+    "s_dsc": "ExtWDError",
+    "l_dsc": "External watchdog error"
   },
   {
     "dtc": "P126032",
-    "s_dsc": "RegisterError - Signal Low Time < Minimum",
-    "l_dsc": "nan"
+    "s_dsc": "RegisterError",
+    "l_dsc": "Register error"
   },
   {
     "dtc": "P126033",
-    "s_dsc": "MCALFIt - Signal Low Time > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "MCALFlt",
+    "l_dsc": "Microcontroller driver (MCAL) fault"
   },
   {
     "dtc": "P126034",
-    "s_dsc": "SBCSelfTestFit - Signal High Time < Minimum",
-    "l_dsc": "nan"
+    "s_dsc": "SBCSelfTestFlt",
+    "l_dsc": "System basis chip (SBC) self test failed"
   },
   {
     "dtc": "P126035",
-    "s_dsc": "SBCPwrTointFit_Level1 - Signal High Time > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "SBCPwrToIntFlt_Level1",
+    "l_dsc": "System basis chip (SBC) internal power supply fault, level 1"
   },
   {
     "dtc": "P126036",
-    "s_dsc": "SBCPwrTointFit_Level2 - Signal Frequency Too Low",
-    "l_dsc": "nan"
+    "s_dsc": "SBCPwrToIntFlt_Level2",
+    "l_dsc": "System basis chip (SBC) internal power supply fault, level 2"
   },
   {
     "dtc": "P126037",
-    "s_dsc": "SBCPwrToExtFit_Level1 - Signal Frequency Too High",
-    "l_dsc": "nan"
+    "s_dsc": "SBCPwrToExtFlt_Level1",
+    "l_dsc": "System basis chip (SBC) external power supply fault, level 1"
   },
   {
     "dtc": "P126038",
-    "s_dsc": "SBCPwrToExtFit_Level2 - Signal Frequency Incorrect",
-    "l_dsc": "nan"
+    "s_dsc": "SBCPwrToExtFlt_Level2",
+    "l_dsc": "System basis chip (SBC) external power supply fault, level 2"
   },
   {
     "dtc": "P126039",
-    "s_dsc": "MemorylnvalidFlt_Level1 - Signal Has Too Few Pulses",
-    "l_dsc": "nan"
+    "s_dsc": "MemoryInvalidFlt_Level1",
+    "l_dsc": "Memory invalid, level 1"
   },
   {
     "dtc": "P126042",
-    "s_dsc": "BatteryPressureSensorF lt - General Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BatteryPressureSensorFlt",
+    "l_dsc": "Battery pressure sensor fault"
   },
   {
     "dtc": "P126043",
-    "s_dsc": "BPSToOBMSHardwareWakeupFIt - Special Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BPSToBMSHardwareWakeupFlt",
+    "l_dsc": "Hardware wake-up from battery pressure sensor (BPS) to BMS: fault"
   },
   {
     "dtc": "P126044",
-    "s_dsc": "BMSCaliBPSLowPowerParFit - Data Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BMSCaliBPSLowPowerParFlt",
+    "l_dsc": "BMS calibration of the battery pressure sensor (BPS) low power parameters: fault"
   },
   {
     "dtc": "P126045",
-    "s_dsc": "BatteryPressureMessageLost - Program Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "BatteryPressureMessageLost",
+    "l_dsc": "Battery pressure message missing"
   },
   {
     "dtc": "P12BE44",
@@ -10401,293 +10401,293 @@
   },
   {
     "dtc": "P160013",
-    "s_dsc": "RelaySupplyPowerVolHighFlt - Circuit Open",
-    "l_dsc": "nan"
+    "s_dsc": "RelaySupplyPowerVolHighFlt",
+    "l_dsc": "Contactor supply voltage too high"
   },
   {
     "dtc": "P160037",
-    "s_dsc": "PackSOCLow - Signal Frequency Too High",
-    "l_dsc": "nan"
+    "s_dsc": "PackSOCLow",
+    "l_dsc": "Pack state of charge (SOC) low"
   },
   {
     "dtc": "P160038",
-    "s_dsc": "BMS_SystemError_OmmissionOfKL15 - Signal Frequency Incorrect",
-    "l_dsc": "nan"
+    "s_dsc": "BMS_SystemError_OmmissionOfKL15",
+    "l_dsc": "BMS system error: ignition signal (KL15) missing"
   },
   {
     "dtc": "P160061",
-    "s_dsc": "CrashFromHardwirePWMEIt - Signal Calculation Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CrashFromHardwirePWMFlt",
+    "l_dsc": "Crash reported by the crash signal wire (PWM)"
   },
   {
     "dtc": "P160062",
-    "s_dsc": "CrashFromHardwirePWMSlightFit - Signal Compare Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CrashFromHardwirePWMSlightFlt",
+    "l_dsc": "Slight crash reported by the crash signal wire (PWM)"
   },
   {
     "dtc": "P160063",
-    "s_dsc": "GrashPWMShortToVSorOpen - Circuit / Component Protection Time-Out",
-    "l_dsc": "nan"
+    "s_dsc": "CrashPWMShortToVSorOpen",
+    "l_dsc": "Crash signal wire (PWM) open or short to supply voltage"
   },
   {
     "dtc": "P160064",
-    "s_dsc": "CrashPWMShortToGND - Signal Plausibility Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CrashPWMShortToGND",
+    "l_dsc": "Crash signal wire (PWM) short to ground"
   },
   {
     "dtc": "P160066",
-    "s_dsc": "CrashPWMAbnormal - Signal Has Too Many Transitions / Events",
-    "l_dsc": "nan"
+    "s_dsc": "CrashPWMAbnormal",
+    "l_dsc": "Crash signal wire (PWM) abnormal"
   },
   {
     "dtc": "P160103",
-    "s_dsc": "14420@RelayOpenlsoFitLevel1 - FM (Frequency Modulated) / PWM (Pulse Width Modulated) |",
-    "l_dsc": "nan"
+    "s_dsc": "HVRelayOpenIsoFltLevel1",
+    "l_dsc": "Isolation fault with open contactors, level 1"
   },
   {
     "dtc": "P160114",
-    "s_dsc": "CellVolLowLevel1 - Circuit Short To Ground or Open",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolLowLevel1",
+    "l_dsc": "Cell voltage too low, level 1"
   },
   {
     "dtc": "P160115",
-    "s_dsc": "CellVolLowLevel2 - Circuit Short To Battery or Open",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolLowLevel2",
+    "l_dsc": "Cell voltage too low, level 2"
   },
   {
     "dtc": "P160123",
-    "s_dsc": "CellVolHighLevel4 - Signal Stuck Low",
-    "l_dsc": "nan"
+    "s_dsc": "CellVolHighLevel4",
+    "l_dsc": "Cell voltage too high, level 4"
   },
   {
     "dtc": "P160128",
-    "s_dsc": "DisChrgCurHighLevel1 - Signal Bias Level Out of Range / Zero Adjustment Failure",
-    "l_dsc": "nan"
+    "s_dsc": "DisChrgCurHighLevel1",
+    "l_dsc": "Discharge current too high, level 1"
   },
   {
     "dtc": "P160129",
-    "s_dsc": "DisChrgCurHighLevel2 - Signal Invalid",
-    "l_dsc": "nan"
+    "s_dsc": "DisChrgCurHighLevel2",
+    "l_dsc": "Discharge current too high, level 2"
   },
   {
     "dtc": "P160131",
-    "s_dsc": "ChrgCurHighLevel1 - No Signal",
-    "l_dsc": "nan"
+    "s_dsc": "ChrgCurHighLevel1",
+    "l_dsc": "Charge current too high, level 1"
   },
   {
     "dtc": "P160132",
-    "s_dsc": "ChrgCurHighLevel2 - Signal Low Time < Minimum",
-    "l_dsc": "nan"
+    "s_dsc": "ChrgCurHighLevel2",
+    "l_dsc": "Charge current too high, level 2"
   },
   {
     "dtc": "P160133",
-    "s_dsc": "ChrgCurHighLevel3 - Signal Low Time > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "ChrgCurHighLevel3",
+    "l_dsc": "Charge current too high, level 3"
   },
   {
     "dtc": "P160134",
-    "s_dsc": "ReChrgCurHighLevel1 - Signal High Time < Minimum",
-    "l_dsc": "nan"
+    "s_dsc": "ReChrgCurHighLevel1",
+    "l_dsc": "Recharge current too high, level 1"
   },
   {
     "dtc": "P160135",
-    "s_dsc": "ReChrgCurHighLevel2 - Signal High Time > Maximum",
-    "l_dsc": "nan"
+    "s_dsc": "ReChrgCurHighLevel2",
+    "l_dsc": "Recharge current too high, level 2"
   },
   {
     "dtc": "P160136",
-    "s_dsc": "ReChrgCurHighLevel3 - Signal Frequency Too Low",
-    "l_dsc": "nan"
+    "s_dsc": "ReChrgCurHighLevel3",
+    "l_dsc": "Recharge current too high, level 3"
   },
   {
     "dtc": "P160148",
-    "s_dsc": "CellTemHighLevel1 - Supervision Software Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CellTemHighLevel1",
+    "l_dsc": "Cell temperature too high, level 1"
   },
   {
     "dtc": "P160149",
-    "s_dsc": "CellTemHighLevel2 - Internal Electronic Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CellTemHighLevel2",
+    "l_dsc": "Cell temperature too high, level 2"
   },
   {
     "dtc": "P160164",
-    "s_dsc": "PackVolHighLevel1 - Signal Plausibility Failure",
-    "l_dsc": "nan"
+    "s_dsc": "PackVolHighLevel1",
+    "l_dsc": "Pack voltage too high, level 1"
   },
   {
     "dtc": "P160165",
-    "s_dsc": "PackVolHighLevel2 - Signal Has Too Few Transitions / Events",
-    "l_dsc": "nan"
+    "s_dsc": "PackVolHighLevel2",
+    "l_dsc": "Pack voltage too high, level 2"
   },
   {
     "dtc": "P160166",
-    "s_dsc": "PackVolLowLevel1 - Signal Has Too Many Transitions / Events",
-    "l_dsc": "nan"
+    "s_dsc": "PackVolLowLevel1",
+    "l_dsc": "Pack voltage too low, level 1"
   },
   {
     "dtc": "P160167",
-    "s_dsc": "PackVolLowLevel2 - Signal Incorrect After Event",
-    "l_dsc": "nan"
+    "s_dsc": "PackVolLowLevel2",
+    "l_dsc": "Pack voltage too low, level 2"
   },
   {
     "dtc": "P160168",
-    "s_dsc": "MainPosOrPreChrgRelayWeldFlt - Event Information",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosOrPreChrgRelayWeldFlt",
+    "l_dsc": "Main positive or precharge contactor welded (stuck closed)"
   },
   {
     "dtc": "P160169",
-    "s_dsc": "MainNegRelayWeldFIit - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegRelayWeldFlt",
+    "l_dsc": "Main negative contactor welded (stuck closed)"
   },
   {
     "dtc": "P160173",
-    "s_dsc": "MainPosOrMainNegRelayWeldFlt - Actuator Stuck Closed",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosOrMainNegRelayWeldFlt",
+    "l_dsc": "Main positive or main negative contactor welded (stuck closed)"
   },
   {
     "dtc": "P160206",
-    "s_dsc": "MainPositiveContactorCoilCircuit_ShortToGNDFault - Algorithm Based Failure",
-    "l_dsc": "nan"
+    "s_dsc": "MainPositiveContactorCoilCircuit_ShortToGNDFault",
+    "l_dsc": "Main positive contactor coil circuit short to ground"
   },
   {
     "dtc": "P160207",
-    "s_dsc": "MainPositiveContactorCoilCircuit_ShortT oPowerFault - Mechanical Failure",
-    "l_dsc": "nan"
+    "s_dsc": "MainPositiveContactorCoilCircuit_ShortToPowerFault",
+    "l_dsc": "Main positive contactor coil circuit short to supply voltage"
   },
   {
     "dtc": "P160208",
-    "s_dsc": "MainPositiveContactorCoilCircuitOpenFault - Bus Signal / Message Failure",
-    "l_dsc": "nan"
+    "s_dsc": "MainPositiveContactorCoilCircuitOpenFault",
+    "l_dsc": "Main positive contactor coil circuit open"
   },
   {
     "dtc": "P160210",
-    "s_dsc": "ainNegativeContactorCoilCircuitShortToGNDFault - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegativeContactorCoilCircuitShortToGNDFault",
+    "l_dsc": "Main negative contactor coil circuit short to ground"
   },
   {
     "dtc": "P160211",
-    "s_dsc": "MainNegativeContactorCoilCircuitShortT oPowerFault - Circuit Short To Ground",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegativeContactorCoilCircuitShortToPowerFault",
+    "l_dsc": "Main negative contactor coil circuit short to supply voltage"
   },
   {
     "dtc": "P160212",
-    "s_dsc": "MainNegativeContactorCoilCircuitOpenFault - Circuit Short To Battery",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegativeContactorCoilCircuitOpenFault",
+    "l_dsc": "Main negative contactor coil circuit open"
   },
   {
     "dtc": "P160214",
-    "s_dsc": "PrechargeContactorCoilCircuitShortT oGNDFault - Circuit Short To Ground of Open",
-    "l_dsc": "nan"
+    "s_dsc": "PrechargeContactorCoilCircuitShortToGNDFault",
+    "l_dsc": "Precharge contactor coil circuit short to ground"
   },
   {
     "dtc": "P160215",
-    "s_dsc": "PrechargeContactorCoilCircuitShortT PowerFault - Circuit Short To Battery or Open",
-    "l_dsc": "nan"
+    "s_dsc": "PrechargeContactorCoilCircuitShortToPowerFault",
+    "l_dsc": "Precharge contactor coil circuit short to supply voltage"
   },
   {
     "dtc": "P160216",
-    "s_dsc": "PrechargeContactorCoilCircuitOpenFault - Circuit Voltage Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "PrechargeContactorCoilCircuitOpenFault",
+    "l_dsc": "Precharge contactor coil circuit open"
   },
   {
     "dtc": "P160226",
-    "s_dsc": "MainPosCnctrAgeLevel1Fit - Signal Rate of Change Below Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosCnctrAgeLevel1Flt",
+    "l_dsc": "Main positive contactor aged, level 1"
   },
   {
     "dtc": "P160227",
-    "s_dsc": "MainPosCnctrAgeLevel2Fit - Signal Rate of Change Above Threshold",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosCnctrAgeLevel2Flt",
+    "l_dsc": "Main positive contactor aged, level 2"
   },
   {
     "dtc": "P160228",
-    "s_dsc": "MainNegCnctrAgeLevel1Fit - Signal Bias Level Out of Range / Zero Adjustment Failu",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegCnctrAgeLevel1Flt",
+    "l_dsc": "Main negative contactor aged, level 1"
   },
   {
     "dtc": "P160229",
-    "s_dsc": "MainNegCnctrAgeLevel2Flt - Signal Invalid",
-    "l_dsc": "nan"
+    "s_dsc": "MainNegCnctrAgeLevel2Flt",
+    "l_dsc": "Main negative contactor aged, level 2"
   },
   {
     "dtc": "P160230",
-    "s_dsc": "PreChrgCnctrAgeLevel1Fit - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgCnctrAgeLevel1Flt",
+    "l_dsc": "Precharge contactor aged, level 1"
   },
   {
     "dtc": "P160231",
-    "s_dsc": "PreChrgCnctrAgeLevel2Fit - No Signal",
-    "l_dsc": "nan"
+    "s_dsc": "PreChrgCnctrAgeLevel2Flt",
+    "l_dsc": "Precharge contactor aged, level 2"
   },
   {
     "dtc": "P160243",
-    "s_dsc": "GOAsDatumPointSPIFIt - Special Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "G0AsDatumPointSPIFlt",
+    "l_dsc": "Measurement with reference point G0: SPI communication fault"
   },
   {
     "dtc": "P160245",
-    "s_dsc": "GOAsDatumPointRefVoltOutOfRangeFlt - Program Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "G0AsDatumPointRefVoltOutOfRangeFlt",
+    "l_dsc": "Measurement with reference point G0: reference voltage out of range"
   },
   {
     "dtc": "P160254",
-    "s_dsc": "MainPosToGOOpenOrSTGFit - Missing Calibration",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosToG0OpenOrSTGFlt",
+    "l_dsc": "Voltage measurement main positive to reference point G0: open or short to ground"
   },
   {
     "dtc": "P160255",
-    "s_dsc": "MainPosToGOOutOfRangeF it - Not Configured",
-    "l_dsc": "nan"
+    "s_dsc": "MainPosToG0OutOfRangeFlt",
+    "l_dsc": "Voltage measurement main positive to reference point G0: out of range"
   },
   {
     "dtc": "P160291",
-    "s_dsc": "CSUResetFit - Parametric",
-    "l_dsc": "nan"
+    "s_dsc": "CSUResetFlt",
+    "l_dsc": "Current sensor unit (CSU) reset"
   },
   {
     "dtc": "P160307",
-    "s_dsc": "CurMeasureMessageLostFit - Mechanical Failure",
-    "l_dsc": "nan"
+    "s_dsc": "CurMeasureMessageLostFlt",
+    "l_dsc": "Current measurement: message missing"
   },
   {
     "dtc": "P160310",
-    "s_dsc": "CurMeasureMessageCRCFIt - ISO/SAE Reserved",
-    "l_dsc": "nan"
+    "s_dsc": "CurMeasureMessageCRCFlt",
+    "l_dsc": "Current measurement: message checksum (CRC) wrong"
   },
   {
     "dtc": "P160312",
-    "s_dsc": "CurrMesRCFIt - Circuit Short To Battery",
-    "l_dsc": "nan"
+    "s_dsc": "CurrMesRCFlt",
+    "l_dsc": "Current measurement: message counter (RC) wrong"
   },
   {
     "dtc": "P160342",
-    "s_dsc": "RTCChipAbnormalF lt - General Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "RTCChipAbnormalFlt",
+    "l_dsc": "Real time clock chip (RTC) abnormal"
   },
   {
     "dtc": "P160343",
-    "s_dsc": "TempSoftwareReminderOfDueDate - Special Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "TempSoftwareReminderOfDueDate",
+    "l_dsc": "Temporary software: reminder of the expiry date"
   },
   {
     "dtc": "P160344",
-    "s_dsc": "TempSoftwareExpirationFlt - Data Memory Failure",
-    "l_dsc": "nan"
+    "s_dsc": "TempSoftwareExpirationFlt",
+    "l_dsc": "Temporary software expired"
   },
   {
     "dtc": "P160363",
-    "s_dsc": "ThermalRunawyDetectionCircuitOpnFlt - Circuit / Component Protection Time-Out",
-    "l_dsc": "nan"
+    "s_dsc": "ThermalRunawyDetectionCircuitOpnFlt",
+    "l_dsc": "Thermal runaway detection circuit open"
   },
   {
     "dtc": "P160524",
-    "s_dsc": "PrimaryCurSensorZeroDriftHighFIit - Signal Stuck High",
-    "l_dsc": "nan"
+    "s_dsc": "PrimaryCurSensorZeroDriftHighFlt",
+    "l_dsc": "Primary current sensor: zero drift too high"
   },
   {
     "dtc": "P160532",
-    "s_dsc": "SecondaryCurSensorZeroDriftHighFit - Signal Low Time < Minimum",
-    "l_dsc": "nan"
+    "s_dsc": "SecondaryCurSensorZeroDriftHighFlt",
+    "l_dsc": "Secondary current sensor: zero drift too high"
   },
   {
     "dtc": "P19F016",
@@ -11926,13 +11926,13 @@
   },
   {
     "dtc": "U025582",
-    "s_dsc": "ACANComF It - Alive / Sequence Counter Incorrect / Not Updated",
-    "l_dsc": "nan"
+    "s_dsc": "ACANComFlt",
+    "l_dsc": "A-CAN communication fault"
   },
   {
     "dtc": "U025583",
-    "s_dsc": "VCUComFIt",
-    "l_dsc": "nan"
+    "s_dsc": "VCUComFlt",
+    "l_dsc": "Communication fault with the vehicle control unit (VCU)"
   },
   {
     "dtc": "U025E81",
@@ -12546,23 +12546,23 @@
   },
   {
     "dtc": "U120088",
-    "s_dsc": "ACANBusOffFlt - Bus off",
-    "l_dsc": "nan"
+    "s_dsc": "ACANBusOffFlt",
+    "l_dsc": "A-CAN bus off"
   },
   {
     "dtc": "U120308",
-    "s_dsc": "SCANCom Fit - Bus Signal / Message Failure",
-    "l_dsc": "nan"
+    "s_dsc": "SCANComFlt",
+    "l_dsc": "S-CAN communication fault"
   },
   {
     "dtc": "U120388",
-    "s_dsc": "SCANBusOffF It - Bus off",
-    "l_dsc": "nan"
+    "s_dsc": "SCANBusOffFlt",
+    "l_dsc": "S-CAN bus off"
   },
   {
     "dtc": "U120886",
-    "s_dsc": "VCUComChecKFit - Signal Invalid",
-    "l_dsc": "nan"
+    "s_dsc": "VCUComCheckFlt",
+    "l_dsc": "Communication check with the vehicle control unit (VCU) failed"
   },
   {
     "dtc": "U125D81",
