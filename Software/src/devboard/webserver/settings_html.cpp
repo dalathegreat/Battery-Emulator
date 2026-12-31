@@ -356,8 +356,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
 #endif
   }
   if (var == "BATTCOMM") {
-    return options_for_enum((comm_interface)settings.getUInt("BATTCOMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("BATTCOMM"), name_for_comm_interface);
   }
   if (var == "HWCFGCSS") {
 #ifdef HW_UNIFIED
@@ -455,8 +454,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
 #endif
   }
   if (var == "INVCOMM") {
-    return options_for_enum((comm_interface)settings.getUInt("INVCOMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("INVCOMM"), name_for_comm_interface);
   }
 #ifndef SMALL_FLASH_DEVICE
   if (var == "CHGTYPE") {
@@ -464,8 +462,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                                       name_for_charger_type, ChargerType::None);
   }
   if (var == "CHGCOMM") {
-    return options_for_enum((comm_interface)settings.getUInt("CHGCOMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("CHGCOMM"), name_for_comm_interface);
   }
 #endif  // SMALL_FLASH_DEVICE
 
@@ -480,8 +477,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "SHUNTCOMM") {
-    return options_for_enum((comm_interface)settings.getUInt("SHUNTCOMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("SHUNTCOMM"), name_for_comm_interface);
   }
 
 #ifndef SMALL_FLASH_DEVICE
@@ -525,13 +521,11 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "BATT2COMM") {
-    return options_for_enum((comm_interface)settings.getUInt("BATT2COMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("BATT2COMM"), name_for_comm_interface);
   }
 
   if (var == "BATT3COMM") {
-    return options_for_enum((comm_interface)settings.getUInt("BATT3COMM", (int)comm_interface::CanNative),
-                            name_for_comm_interface);
+    return options_for_enum(settings.getInterface("BATT3COMM"), name_for_comm_interface);
   }
 
   // The GTW keys must render with the same fallbacks init_stored_settings()

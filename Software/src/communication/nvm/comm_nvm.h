@@ -129,6 +129,19 @@ class BatteryEmulatorSettingsStore {
     }
   }
 
+  // The interface a setting such as BATTCOMM picks.
+  comm_interface getInterface(const char* name) {
+    const auto saved = (comm_interface)getUInt(name, (int)comm_interface::CanNative);
+#ifdef HW_UNIFIED
+    // The Stark CMR's own firmware calls its onboard MCP2518FD the native CAN FD
+    // interface. A board config has it as an mcp2518fd port, on interface 1.
+    if (saved == comm_interface::CanFdNative) {
+      return comm_interface::CanFdAddonMcp2518;
+    }
+#endif
+    return saved;
+  }
+
   // Parses an IP string; returns 0.0.0.0 when missing/malformed (fromString leaves partial bytes on failure).
   IPAddress getIP(const char* name) {
     IPAddress ip;
