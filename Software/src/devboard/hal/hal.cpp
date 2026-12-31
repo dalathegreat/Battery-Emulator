@@ -34,7 +34,7 @@
 
 Esp32Hal* esp32hal = nullptr;
 
-#if defined(HW_UNIFIED)
+#if defined(HW_UNIFIED) && defined(CONFIG_IDF_TARGET_ESP32S3)
 // Takes IO19 and IO20 off the USB port right away. A port the settings leave unused never sets its pins up,
 // and USB would go on holding IO20 high. gpio_config() turns off both the USB pads and that pull-up.
 static void release_usb_pins() {
@@ -51,9 +51,11 @@ void init_hal() {
   // a pin. When there is no file, every accessor returns GPIO_NUM_NC and the
   // firmware comes up in minimal mode.
   init_board_config();
+#ifdef CONFIG_IDF_TARGET_ESP32S3
   if (board_config.usb_pins_claimed) {
     release_usb_pins();
   }
+#endif
   esp32hal = new UnifiedHal();
   park_spi_chip_selects();
 #elif defined(HW_LILYGO)
