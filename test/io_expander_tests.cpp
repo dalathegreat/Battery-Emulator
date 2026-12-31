@@ -760,6 +760,8 @@ class ExpanderContactorTest : public IoExpanderTest {
     config.contactors = bit(A(0)) | bit(B(1)) | bit(B(2));
     esp32hal = &hal;
     init_events();
+    periodic_bms_reset = false;  // This board has no BMS power pin, which either of these would take
+    remote_bms_reset = false;
     contactor_control_enabled = true;
     contactorStatus = DISCONNECTED;
     emulator_pause_status = NORMAL;
