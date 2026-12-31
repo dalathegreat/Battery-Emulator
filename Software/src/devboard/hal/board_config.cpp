@@ -70,34 +70,9 @@ const char* strapping_reason(int pin) {
 
 // ── GPIO expanders ───────────────────────────────────────────────────────────
 
-// The pins that may be on a GPIO expander instead of on the ESP32, by port. An
-// expander switches or reads a pin a moment later than the ESP32 does its own,
-// which is no matter for these, but rules out bus, serial, PWM, ADC and LED data
-// lines. The int of a CAN controller would not do either, so with that on an
-// expander its driver polls the controller instead, see comm_can.cpp.
-struct ExpanderPinRoles {
-  const char* type;
-  const char* pins[3];
-};
-const ExpanderPinRoles kExpanderPins[] = {
-    {"contactor_control", {"positive", "negative", "precharge"}},
-    {"contactor_second_battery", {"pin"}},
-    {"contactor_third_battery", {"pin"}},
-    {"bms_power", {"pin"}},
-    {"sma_enable", {"pin", "led"}},
-    {"inverter_off_grid", {"pin"}},
-    {"nativecan", {"se"}},
-    {"mcp2515", {"int"}},
-    {"mcp2518fd", {"int"}},
-    {"rs485", {"en", "se", "pin_5v_en"}},
-    {"e_stop", {"pin"}},
-    {"battery_wakeup", {"wup1", "wup2"}},
-    {"powersupply_ac_ok", {"pin"}},
-    {"powersupply_bat_low", {"pin"}},
-};
-
-bool may_be_on_expander(const char* type, const char* role) {
-  for (const auto& port : kExpanderPins) {
+// Whether a pin of a port may be on this type of expander.
+bool may_be_on_expander(const ExpanderModel& model, const char* type, const char* role) {
+  for (const auto& port : model.pin_roles) {
     if (strcmp(port.type, type) == 0) {
       return std::any_of(std::begin(port.pins), std::end(port.pins),
                          [role](const char* pin) { return pin && strcmp(pin, role) == 0; });
@@ -371,8 +346,8 @@ void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char
         empty = false;
         int pin = -1;
         const int bit = expander_pin_bit(model, kv.value() | "");
-        if (!may_be_on_expander(type, role)) {
-          v.error(name, std::string(role) + " of " + type + " cannot be on a GPIO expander");
+        if (!may_be_on_expander(model, type, role)) {
+          v.error(name, std::string(role) + " of " + type + " cannot be on a GPIO expander of type " + model.type);
         } else if (pin_of(pins.gpio, role) >= 0 || on_expander(pins, role)) {
           v.error(name, std::string(role) + " is given twice");
         } else if (bit < 0) {

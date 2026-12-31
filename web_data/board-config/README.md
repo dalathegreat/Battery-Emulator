@@ -245,14 +245,15 @@ A port lists its pins on an expander under `mcp23017_io`, by the names they have
 
 The hardware page shows such a pin as `precharge: expander_1 B1`.
 
-Whether a pin becomes an input or an output is up to the port that uses it. The pins that
-may be on an expander are in `kExpanderPins` in `board_config.cpp`, and the same in the
-schema: every pin of `contactor_control`, `contactor_second_battery`,
+Whether a pin becomes an input or an output is up to the port that uses it. Which pins may
+be on an expander is up to its type, since one chip or bus is faster than another: each
+type has a list of its own in `io_expander.h`, and the same one in the schema. An
+`mcp23017` takes every pin of `contactor_control`, `contactor_second_battery`,
 `contactor_third_battery`, `bms_power`, `sma_enable`, `inverter_off_grid`, `e_stop`,
 `battery_wakeup`, `powersupply_ac_ok` and `powersupply_bat_low`, the `se` of `nativecan`,
 the `en`, `se` and `pin_5v_en` of `rs485`, and the `int` of `mcp2515` and `mcp2518fd`.
 Bus, serial, PWM, ADC and LED data lines are not among them, as they need the ESP32-S3's
-hardware or its speed: an expander switches and reads its pins a moment later.
+hardware or its speed: an MCP23017 switches and reads its pins a moment later.
 
 With an `interrupt_pin`, wired to the chip's INTA or INTB, the expander reports every
 change of an input, rising and falling. Several expanders may share that pin. Without it,
@@ -288,7 +289,8 @@ What differs from the ESP32-S3's own pins:
   control opens all others too, until the next reboot.
 
 Drivers reach these pins through `io_pins.h`, and how to add another expander chip is
-described in `io_expander.h`. A new type brings its own `<type>_io` and `<type>_id` keys.
+described in `io_expander.h`. A new type brings its own `<type>_io` and `<type>_id` keys,
+and its own list of pins.
 
 ### Buses
 
@@ -385,7 +387,7 @@ not leave download mode cannot be recovered through the web UI.
 |---|---|
 | `mcp23017_io` without `mcp23017_id` or without pins, or `mcp23017_id` anywhere else | error |
 | An `mcp23017_id` that is not the id of an enabled and valid `mcp23017` port | error |
-| A pin that may not be on an expander, or one given both there and in `gpio` | error |
+| A pin that may not be on that type of expander, or one given both there and in `gpio` | error |
 | Any pin of an expander used twice | error |
 | `A7` or `B7` read as an input | error |
 | `pull` at `down`, by itself or by default | error |

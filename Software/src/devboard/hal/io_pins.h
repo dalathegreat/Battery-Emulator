@@ -8,8 +8,8 @@
    in place of pinMode(), digitalWrite() and digitalRead(), and do not have to know where a pin is: one on an
    expander has a gpio_num_t like any other, with a number beyond the ESP32's own.
 
-   Which pins of which ports may be on an expander is up to kExpanderPins in board_config.cpp. Only the Unified
-   firmware has expanders. For the other boards these are the Arduino functions. */
+   Which pins of which ports may be on an expander is up to its type: see pin_roles in io_expander.h. Only the
+   Unified firmware has expanders. For the other boards these are the Arduino functions. */
 
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
 

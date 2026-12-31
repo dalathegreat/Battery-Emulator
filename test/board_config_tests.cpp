@@ -114,37 +114,63 @@ TEST_F(BoardConfigTest, EveryShippedFileLoadsWithoutErrors) {
   EXPECT_GT(files, 5) << "in " << kConfigDir;
 }
 
-// Editors check files against the schema, and the firmware against kExpanderPins, so both have to allow the same.
+// Editors check files against the schema, and the firmware against the pin_roles of each type of expander, so both
+// have to allow the same.
 TEST_F(BoardConfigTest, TheSchemaAllowsTheSamePinsOnExpanders) {
   JsonDocument schema;
   ASSERT_FALSE(deserializeJson(schema, read_file(kConfigDir + "/board-config-schema-1.json")));
-  std::map<std::string, std::set<std::string>> in_schema;
-  for (JsonPairConst definition : schema["definitions"].as<JsonObjectConst>()) {
-    const std::string name = definition.key().c_str();
-    JsonVariantConst io = definition.value()["properties"]["mcp23017_io"];
-    if (name.rfind("port_", 0) != 0 || io.isNull()) {
-      continue;
-    }
-    if (!io["$ref"].isNull()) {
-      const std::string ref = io["$ref"] | "";
-      io = schema["definitions"][ref.substr(ref.rfind('/') + 1)];
-    }
-    for (JsonVariantConst role : io["propertyNames"]["enum"].as<JsonArrayConst>()) {
-      if (strcmp(role | "", "mcp23017_id") != 0) {
-        in_schema[name.substr(5)].insert(role | "");
+  for (const ExpanderModel& model : EXPANDER_MODELS) {
+    std::map<std::string, std::set<std::string>> in_schema;
+    for (JsonPairConst definition : schema["definitions"].as<JsonObjectConst>()) {
+      const std::string name = definition.key().c_str();
+      JsonVariantConst io = definition.value()["properties"][std::string(model.type) + "_io"];
+      if (name.rfind("port_", 0) != 0 || io.isNull()) {
+        continue;
+      }
+      if (!io["$ref"].isNull()) {
+        const std::string ref = io["$ref"] | "";
+        io = schema["definitions"][ref.substr(ref.rfind('/') + 1)];
+      }
+      for (JsonVariantConst role : io["propertyNames"]["enum"].as<JsonArrayConst>()) {
+        if (std::string(model.type) + "_id" != (role | "")) {
+          in_schema[name.substr(5)].insert(role | "");
+        }
       }
     }
-  }
 
-  std::map<std::string, std::set<std::string>> in_firmware;
-  for (const auto& port : kExpanderPins) {
-    for (const char* pin : port.pins) {
-      if (pin) {
-        in_firmware[port.type].insert(pin);
+    std::map<std::string, std::set<std::string>> in_firmware;
+    for (const auto& port : model.pin_roles) {
+      for (const char* pin : port.pins) {
+        if (pin) {
+          in_firmware[port.type].insert(pin);
+        }
       }
     }
+    EXPECT_EQ(in_firmware, in_schema) << model.type;
   }
-  EXPECT_EQ(in_firmware, in_schema);
+}
+
+// One chip or bus is faster than another, so a type of expander may take more pins than the MCP23017, or fewer.
+TEST_F(BoardConfigTest, EachTypeOfExpanderTakesItsOwnPins) {
+  const ExpanderPinRoles fast_roles[] = {{"mcp2515", {"int"}}, {"precharge_control", {"hia4v1"}}};
+  const ExpanderPinRoles slow_roles[] = {{"sma_enable", {"led"}}};
+  const ExpanderModel fast = {"fast", "A", 0, false, 0, 0, fast_roles, nullptr};
+  const ExpanderModel slow = {"slow", "A", 0, false, 0, 0, slow_roles, nullptr};
+  const ExpanderModel none = {"none", "A", 0, false, 0, 0, {}, nullptr};
+  const ExpanderModel& mcp23017 = *find_expander_model("mcp23017");
+
+  EXPECT_TRUE(may_be_on_expander(fast, "precharge_control", "hia4v1"));
+  EXPECT_FALSE(may_be_on_expander(mcp23017, "precharge_control", "hia4v1"));
+  EXPECT_FALSE(may_be_on_expander(slow, "precharge_control", "hia4v1"));
+
+  EXPECT_TRUE(may_be_on_expander(fast, "mcp2515", "int"));
+  EXPECT_TRUE(may_be_on_expander(mcp23017, "mcp2515", "int"));
+  EXPECT_FALSE(may_be_on_expander(slow, "mcp2515", "int"));
+
+  EXPECT_TRUE(may_be_on_expander(slow, "sma_enable", "led"));
+  EXPECT_FALSE(may_be_on_expander(slow, "sma_enable", "pin")) << "the other pin of the same port";
+  EXPECT_FALSE(may_be_on_expander(fast, "sma_enable", "led"));
+  EXPECT_FALSE(may_be_on_expander(none, "sma_enable", "led"));
 }
 
 // ── Pins on an expander ──────────────────────────────────────────────────────
@@ -372,19 +398,19 @@ const RejectedPort kRejectedPorts[] = {
     {"MisspelledPin",
      R"({"type": "contactor_control", "enabled": true, "gpio": {"positive": 3, "negative": 4, "precharge": 5},
          "mcp23017_io": {"mcp23017_id": "expander_1", "precharg": "B1"}})",
-     "precharg of contactor_control cannot be on a GPIO expander"},
+     "precharg of contactor_control cannot be on a GPIO expander of type mcp23017"},
     {"CanData",
      R"({"type": "nativecan", "enabled": true, "gpio": {"rx": 5},
          "mcp23017_io": {"mcp23017_id": "expander_1", "tx": "B1"}})",
-     "tx of nativecan cannot be on a GPIO expander"},
+     "tx of nativecan cannot be on a GPIO expander of type mcp23017"},
     {"BusLines",
      R"({"type": "i2c", "id": "i2c_2", "enabled": true, "gpio": {"sda": 5},
          "mcp23017_io": {"mcp23017_id": "expander_1", "scl": "B1"}})",
-     "scl of i2c cannot be on a GPIO expander"},
+     "scl of i2c cannot be on a GPIO expander of type mcp23017"},
     {"PwmOutput",
      R"({"type": "precharge_control", "enabled": true, "gpio": {"inverter_disconnect": 5},
          "mcp23017_io": {"mcp23017_id": "expander_1", "hia4v1": "B1"}})",
-     "hia4v1 of precharge_control cannot be on a GPIO expander"},
+     "hia4v1 of precharge_control cannot be on a GPIO expander of type mcp23017"},
 };
 INSTANTIATE_TEST_SUITE_P(BoardConfig, RejectedPortTest, ::testing::ValuesIn(kRejectedPorts),
                          [](const auto& info) { return info.param.name; });
@@ -515,7 +541,7 @@ TEST_F(BoardConfigTest, AnInterruptPinIsCheckedLikeAnyInput) {
   parse({kI2c, kExpander,
          R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 33,
              "mcp23017_io": {"mcp23017_id": "expander_1", "interrupt_pin": "A0"}})"});
-  EXPECT_TRUE(error("interrupt_pin of mcp23017 cannot be on a GPIO expander")) << findings();
+  EXPECT_TRUE(error("interrupt_pin of mcp23017 cannot be on a GPIO expander of type mcp23017")) << findings();
 }
 
 TEST_F(BoardConfigTest, ExpandersCanShareAResetPin) {
@@ -541,7 +567,7 @@ TEST_F(BoardConfigTest, AResetPinIsCheckedLikeAnyOutput) {
   EXPECT_TRUE(error("interrupt_pin: IO5 is already used by mcp23017 reset_pin")) << findings();
   parse({kI2c, kExpander, R"({"type": "mcp23017", "enabled": true, "id": "x", "bus": "i2c_1", "address": 33,
                               "mcp23017_io": {"mcp23017_id": "expander_1", "reset_pin": "A0"}})"});
-  EXPECT_TRUE(error("reset_pin of mcp23017 cannot be on a GPIO expander")) << findings();
+  EXPECT_TRUE(error("reset_pin of mcp23017 cannot be on a GPIO expander of type mcp23017")) << findings();
 }
 
 TEST_F(BoardConfigTest, TheBmsPowerIsOnlyHeldIfTheResetPinCanBe) {

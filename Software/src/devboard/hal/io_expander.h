@@ -6,8 +6,10 @@
 
    To add a chip, on I2C, SPI or anything else:
    - derive its driver from ExpanderChip and give it a row in EXPANDER_MODELS. From that row the board config
-     parser takes ports of the new type, and pins from them as <type>_io on the ports in its kExpanderPins;
+     parser takes ports of the new type, and pins from them as <type>_io on other ports;
    - a chip that is not on I2C also needs its bus looked up there, in read_expander();
+   - list in the row's pin_roles what the chip and its bus are fast enough for. A pin that is in no other type's
+     list also needs its driver to reach it through io_pins.h, which has no PWM so far;
    - add the type to known_port_types(), the board config schema and its README, and the wiki. */
 
 #if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
@@ -16,6 +18,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <vector>
 #include "io_pins.h"
@@ -26,6 +29,12 @@ class ExpanderChip;
 // Make the driver of a chip, on the bus the config names.
 ExpanderChip* create_mcp23017(const IoExpanderConfig& config);
 
+// The pins of a port type, by their names in its gpio, that may be on an expander instead of on the ESP32.
+struct ExpanderPinRoles {
+  const char* type;
+  const char* pins[3];
+};
+
 // What the board config parser has to know of a chip.
 struct ExpanderModel {
   const char* type;      // its port type
@@ -34,14 +43,35 @@ struct ExpanderModel {
   bool pull_down;        // whether its inputs have a pull-down, next to the pull-up they all have
   uint8_t first_address;
   uint8_t last_address;
+  std::span<const ExpanderPinRoles> pin_roles;  // the pins of other ports that may be on it
   ExpanderChip* (*create)(const IoExpanderConfig& config);
+};
+
+// An MCP23017 switches or reads a pin a moment later than the ESP32 does its own, which is no matter for these, but
+// rules out bus, serial, PWM, ADC and LED data lines. The int of a CAN controller would not do either, so with that
+// on an expander its driver polls the controller instead, see comm_can.cpp.
+inline constexpr ExpanderPinRoles MCP23017_PIN_ROLES[] = {
+    {"contactor_control", {"positive", "negative", "precharge"}},
+    {"contactor_second_battery", {"pin"}},
+    {"contactor_third_battery", {"pin"}},
+    {"bms_power", {"pin"}},
+    {"sma_enable", {"pin", "led"}},
+    {"inverter_off_grid", {"pin"}},
+    {"nativecan", {"se"}},
+    {"mcp2515", {"int"}},
+    {"mcp2518fd", {"int"}},
+    {"rs485", {"en", "se", "pin_5v_en"}},
+    {"e_stop", {"pin"}},
+    {"battery_wakeup", {"wup1", "wup2"}},
+    {"powersupply_ac_ok", {"pin"}},
+    {"powersupply_bat_low", {"pin"}},
 };
 
 inline constexpr ExpanderModel EXPANDER_MODELS[] = {
     // A7 and B7: a level that changes while it is being read can corrupt SDA, so since 2022 the datasheet has
     // them as outputs only. While no port uses them they stay inputs all the same, as driving them could switch
     // what is wired there, and exchange() repeats a read that looks off.
-    {"mcp23017", "AB", 0x8080, false, 0x20, 0x27, create_mcp23017},
+    {"mcp23017", "AB", 0x8080, false, 0x20, 0x27, MCP23017_PIN_ROLES, create_mcp23017},
 };
 
 inline const ExpanderModel* find_expander_model(const char* type) {
