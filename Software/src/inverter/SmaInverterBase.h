@@ -5,7 +5,7 @@
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/utils/system_clock.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../devboard/hal/board_config.h"
 #endif
 #include "CanInverterProtocol.h"
@@ -14,7 +14,7 @@ class SmaInverterBase : public CanInverterProtocol {
  public:
   SmaInverterBase() { contactorEnablePin = esp32hal->INVERTER_CONTACTOR_ENABLE_PIN(); }
   bool allows_contactor_closing() override {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     return digitalRead(contactorEnablePin) == (board_config.sma_enable_active_low ? 0 : 1);
 #else
     return digitalRead(contactorEnablePin) == 1;
@@ -30,7 +30,7 @@ class SmaInverterBase : public CanInverterProtocol {
     if (!esp32hal->alloc_pins("SMA inverter", contactorEnablePin)) {
       return false;
     }
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     pinMode(contactorEnablePin, board_config.sma_enable_pull);
 #else
     pinMode(contactorEnablePin, INPUT);

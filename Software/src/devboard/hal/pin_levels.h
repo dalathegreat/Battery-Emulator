@@ -10,7 +10,7 @@
 // An active-low output that carries PWM has the signal inverted in hardware
 // instead, with APPLY_PWM_POLARITY() once the pin is attached to its channel,
 // so a duty keeps meaning the same on time either way.
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "board_config.h"
 #define OUTPUT_LEVEL(pin, level) board_config.output_level((pin), (level))
 #define APPLY_PWM_POLARITY(pin) ledcOutputInvert((pin), board_config.output_level((pin), HIGH) == LOW)

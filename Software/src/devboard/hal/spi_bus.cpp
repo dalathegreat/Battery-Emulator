@@ -1,6 +1,6 @@
 #include "spi_bus.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "board_config.h"
 #include "driver/gpio.h"
@@ -31,4 +31,4 @@ void park_spi_chip_selects() {
   }
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

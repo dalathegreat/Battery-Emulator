@@ -1,6 +1,6 @@
 #include "hardware_html.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <LittleFS.h>
 #include <utility>
@@ -223,4 +223,4 @@ String hardware_processor(const String& var) {
   return content;
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

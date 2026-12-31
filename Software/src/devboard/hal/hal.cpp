@@ -7,7 +7,7 @@
 // definition: a free function in a header included there is a function
 // definition inside a function body, which C++ does not allow, and any type
 // declared there becomes local to init_hal() rather than global.
-#if defined(HW_UNIFIED_S3)
+#if defined(HW_UNIFIED)
 #include "board_config.h"
 #include "driver/gpio.h"
 #include "hw_unified.h"
@@ -34,7 +34,7 @@
 
 Esp32Hal* esp32hal = nullptr;
 
-#if defined(HW_UNIFIED_S3)
+#if defined(HW_UNIFIED)
 // Takes IO19 and IO20 off the USB port right away. A port the settings leave unused never sets its pins up,
 // and USB would go on holding IO20 high. gpio_config() turns off both the USB pads and that pull-up.
 static void release_usb_pins() {
@@ -46,7 +46,7 @@ static void release_usb_pins() {
 #endif
 
 void init_hal() {
-#if defined(HW_UNIFIED_S3)
+#if defined(HW_UNIFIED)
   // Reads and validates the stored board config before anything asks the HAL for
   // a pin. When there is no file, every accessor returns GPIO_NUM_NC and the
   // firmware comes up in minimal mode.

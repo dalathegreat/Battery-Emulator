@@ -1,7 +1,7 @@
 #ifndef HARDWARE_HTML_H
 #define HARDWARE_HTML_H
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include "index_html.h"
@@ -12,5 +12,5 @@ extern const char hardware_html[];
 
 String hardware_processor(const String& var);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // HARDWARE_HTML_H

@@ -94,7 +94,7 @@ String options_for_enum(TEnum selected, Func name_for_type) {
   return options;
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // Like options_for_enum_with_none(), with the ports the board config does not
 // enable on the integrations that need them, in a data-needs attribute, for the
 // note PORT_NOTE_SCRIPT shows under the list while one of them is selected.
@@ -347,7 +347,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   // get any additional escaping.
 
   if (var == "BATTTYPE") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     return options_for_board((BatteryType)settings.getUInt("BATTTYPE", (int)BatteryType::None), name_for_battery_type,
                              BatteryType::None);
 #else
@@ -360,7 +360,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                             name_for_comm_interface);
   }
   if (var == "HWCFGCSS") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // Battery, inverter, charger and integration settings all describe hardware
     // the emulator cannot reach until a board config names its pins. Hiding them
     // in CSS keeps one copy of the form rather than a second cut-down template.
@@ -374,7 +374,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "IFACEFILTER") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // Offer only the interfaces the selected battery or inverter can use: the
     // RS485 transceiver for RS485 and Modbus drivers, the CAN buses for the rest.
     // Runs in the browser so it follows the dropdown before anything is saved.
@@ -416,7 +416,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "HWCFGBTN") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     return "<button onclick=\"window.location.href='/hardware'\">Hardware configuration</button>";
 #else
     return "";
@@ -424,7 +424,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "HWCFGNOTICE") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     if (!board_config.valid) {
       return "<div>"
              "<p>No hardware configuration is loaded, only the network and web interface settings are shown. "
@@ -445,7 +445,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
                             name_for_chemistry);
   }
   if (var == "INVTYPE") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     return options_for_board((InverterProtocolType)settings.getUInt("INVTYPE", (int)InverterProtocolType::None),
                              name_for_inverter_type, InverterProtocolType::None);
 #else
@@ -637,7 +637,7 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   return html_escape(raw_settings_processor(var, settings));
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // Puts the name the board config gave a bus in front of the generic description,
 // "CAN_1 (CAN)", so the interface card reads like the dropdowns. Anything with no
 // configured port behind it (a battery that brings its own, an ADC sensor) is
@@ -657,7 +657,7 @@ static String board_named(const char* generic) {
 static const char* board_named(const char* generic) {
   return generic;
 }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& settings) {
   // All of these returned values are raw un-escaped UTF-8 strings.
@@ -871,21 +871,21 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("PERBMSSKIPBAL") ? "checked" : "";
   }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   if (var == "PSUPAUSE") {
     return settings.getBool("PSUPAUSE", true) ? "checked" : "";  // On unless switched off
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   if (var == "REMBMSRESET") {
     return settings.getBool("REMBMSRESET") ? "checked" : "";
   }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   if (var == "OFFGRIDSKIP") {
     return settings.getBool("OFFGRIDSKIP", true) ? "checked" : "";  // On unless switched off
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   if (var == "EXTPRECHARGE") {
     return settings.getBool("EXTPRECHARGE") ? "checked" : "";
@@ -1201,7 +1201,7 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "BMS_RESET_CLASS") {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // Neither reset method does anything without a bms_power port to cut.
     if (!board_config.has_bms_power()) {
       return "hidden";
@@ -1459,7 +1459,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 }
 #endif  // SMALL_FLASH_DEVICE
 
-#ifdef HW_UNIFIED_S3  // The inverter's off grid input is a Unified firmware port
+#ifdef HW_UNIFIED  // The inverter's off grid input is a Unified firmware port
 #define OFFGRIDSKIP_SETTING \
   R"rawliteral(
         <label>Keep battery available when inverter goes off grid: </label>
@@ -1467,7 +1467,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
   )rawliteral"
 #else
 #define OFFGRIDSKIP_SETTING ""
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #ifdef HW_LILYGO2CAN
 #define GPIOOPT1_SETTING \
@@ -1541,7 +1541,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
 #define GPIOOPT6_SETTING ""
 #endif
 
-#ifdef HW_UNIFIED_S3  // The power supply alarm inputs are Unified firmware ports
+#ifdef HW_UNIFIED  // The power supply alarm inputs are Unified firmware ports
 #define PSUPAUSE_SETTING \
   R"rawliteral(
     <label>Pause operation when power supply battery is low: </label>
@@ -1771,7 +1771,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </div>
   )rawliteral"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // While the selected battery or inverter needs ports the board config does not
 // enable (the data-needs attribute options_for_board() gives its option), a note
 // under its list names them, with a link to the Hardware configuration page. It

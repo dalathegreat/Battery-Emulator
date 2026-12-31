@@ -24,7 +24,7 @@
 #include "../../lib/bblanchon-ArduinoJson/ArduinoJson.h"
 #include "../../shunt/QNHCK2-16.h"
 #include "../../shunt/Shunt.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include <LittleFS.h>
 #include "../../communication/psu_monitor/comm_psu_monitor.h"
 #endif
@@ -289,7 +289,7 @@ void canReplayTask(void* param) {
   vTaskDelete(NULL);
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // Accumulates one uploaded board configuration. Uploads are handled one chunk at
 // a time and one at a time overall, so a single buffer is enough; it is capped
 // so that a large file cannot exhaust the heap before we reject it.
@@ -316,7 +316,7 @@ static struct BoardConfigUpload {
     buffer.append(reinterpret_cast<const char*>(data), len);
   }
 } board_upload;
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 /* A percentage typed into the settings page, such as "80.5", in integer-percent x 100 and rounded
    to the 0.1 % steps the page shows and the settings are saved in. False for an empty or
@@ -678,7 +678,7 @@ void init_webserver() {
     BatteryEmulatorSettingsStore settings;
     settings.clearAll();
     erase_phy_cal_data();
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     erase_board_config();
 #endif
     LOG_SET_NEXT_SEVERITY(5);  // notice
@@ -695,18 +695,18 @@ void init_webserver() {
       "WEBAUTH",       "SLOWCANINV",   "CHGTAPERSOC",  "MEASURECPUTEMP", "SYSLOGEN",    "PERBMSDEFSOC",
       "PERBMSSKIPBAL", "INVOFFGRID",   "CHGESTIMATED", "MQTTHEAP",       "HADISCFWU",   "INVACCREB",
       "LEAFAUTOOFS",   "PARHEADROOM",  "VOLVOINSPECT",
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       "OFFGRIDSKIP",
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #ifndef SMALL_FLASH_DEVICE
       "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
 #ifdef SDCARD
       "SDLOGENABLED",  "CANLOGSD",
 #endif  // SDCARD
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       "PSUPAUSE",
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
   };
 
   const char* uintSettingNames[] = {
@@ -951,11 +951,11 @@ void init_webserver() {
           }
         }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
         // Taken into use without a reboot, so that switching it off during an outage lets the
         // battery be used again at once, with no restart while running on the backup battery.
         psu_pause_on_battery_low = settings.getBool("PSUPAUSE", true);
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #ifndef SMALL_FLASH_DEVICE
         // The QNHCK2-16's automatic calibration is on unless switched off, and only the off
@@ -968,11 +968,11 @@ void init_webserver() {
         }
 #endif  // SMALL_FLASH_DEVICE
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
         // Taken into use without a reboot, so that switching it off while the inverter is off grid
         // lets what it holds back run again at once, and the offgrid behaviour follow the setting alone.
         inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
         // The double/triple battery checkboxes are hidden in the UI for integrations
         // that don't implement parallel batteries. Make sure a previously stored
@@ -1455,7 +1455,7 @@ void init_webserver() {
                       [](AsyncWebServerRequest* request) { request->send(200, "text/plain", "Debug: all OK."); });
 
   // Route to handle reboot command
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Hardware configuration page
   def_route_with_auth("/hardware", server, HTTP_GET, [](AsyncWebServerRequest* request) {
     request->send(200, "text/html", hardware_html, hardware_processor);
@@ -1550,7 +1550,7 @@ void init_webserver() {
           board_upload.issues.push_back({ConfigIssueLevel::Error, "", "Could not write the file to flash"});
         }
       });
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   def_route_with_auth("/reboot", server, HTTP_GET, [](AsyncWebServerRequest* request) {
     request->send(200, "text/plain", "Rebooting server...");
@@ -1942,11 +1942,11 @@ static bool render_live(CheckedHtml& content) {
 #ifdef HW_WAVESHARE
     content += " running on Waveshare ESP32-S3-RS485-CAN";
 #endif  // HW_WAVESHARE
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // esp32hal->name() reports the board the configuration names, or
     // "Unconfigured hardware" when nothing has been loaded yet.
     content += " running on " + html_escape(esp32hal->name());
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
     if (datalayer.system.info.CPU_measurement_enabled) {
       content += " @ " + String(datalayer.system.info.CPU_temperature, 1) + " &deg;C";
     }
@@ -2012,14 +2012,14 @@ static bool render_live(CheckedHtml& content) {
     // Close the block
     content += "</div>";
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // Without a board config there is no battery, inverter, charger or contactor
     // to report on, so the first card is the whole live part until one loads. The
     // buttons are chosen by send_main_page(), since they sit in the fixed part.
     if (!board_config.valid) {
       return content.good();
     }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #ifndef SMALL_FLASH_DEVICE
     const bool charger_in_use = charger != nullptr;
@@ -2244,7 +2244,7 @@ static bool render_live(CheckedHtml& content) {
       }
     }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // Whichever of the two alarm inputs the board config enables, colored like the contactor state:
     // where the power comes from first, then the backup battery's state
     const PsuSignals& psu = psu_signals();
@@ -2260,7 +2260,7 @@ static bool render_live(CheckedHtml& content) {
       }
       content += "</h4>";
     }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
     if (clock_valid) {
       // As Unix seconds, which the page script shows as "2026-11-18 08:08:21 UTC" and keeps ticking
@@ -2344,7 +2344,7 @@ h4{margin:.6em 0;line-height:1.2}
 
 static const char main_page_buttons[] =
     R"html(</div><button id='P0' hidden onclick="if(confirm('Are you sure you want to pause charging and discharging? This will set the maximum charge and discharge values to zero, preventing any further power flow.')) { PauseBattery(true); }">Pause charge/discharge</button><button id='P1' hidden onclick='PauseBattery(false)'>Resume charge/discharge</button> <button onclick="location='/update'">Perform OTA update</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/advanced'">More Battery/Cell Info</button> <button onclick="location='/canreplay'">CAN tools</button> )html";
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 /* Stands in for main_page_buttons (and the log button) while no board config is loaded. Only
    what makes sense without hardware: configuring it, network settings, OTA and a reboot.
    Whether a config is loaded only changes across a reboot, which reloads the page, so this is
@@ -2353,7 +2353,7 @@ static const char main_page_buttons[] =
    two <i> give it the P0/P1 it looks up, since the Pause pair is not sent at all. */
 static const char main_page_buttons_unconfigured[] =
     R"html(</div><style>#P0,#P1,#E0,#E1{display:none!important}</style><i id='P0'></i><i id='P1'></i><button onclick="location='/hardware'">Hardware configuration</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/update'">Perform OTA update</button> )html";
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 static const char main_page_log_button[] = "<button onclick=\"location='/log'\">Log</button> ";
 static const char main_page_more_buttons[] =
     "<button onclick='Events()'>Events</button> <button onclick='askReboot()'>Reboot Emulator</button> ";
@@ -2540,11 +2540,11 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
     } else {
       add_part(page, main_page_low_memory);
     }
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     if (!board_config.valid) {
       add_part(page, main_page_buttons_unconfigured);
     } else
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
     {
       add_part(page, main_page_buttons);
       if (datalayer.system.info.web_logging_active

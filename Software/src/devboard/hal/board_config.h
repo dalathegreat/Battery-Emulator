@@ -1,7 +1,7 @@
 #ifndef _BOARD_CONFIG_H_
 #define _BOARD_CONFIG_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include <soc/gpio_num.h>
@@ -288,5 +288,5 @@ void erase_board_config();
 // in which case the previous configuration is still the active one.
 bool store_board_config(const char* json, size_t length);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _BOARD_CONFIG_H_

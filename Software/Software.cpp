@@ -47,7 +47,7 @@
 #include "src/inverter/INVERTERS.h"
 
 #if !defined(HW_LILYGO) && !defined(HW_LILYGO2CAN) && !defined(HW_STARK) && !defined(HW_3LB) && !defined(HW_BECOM) && \
-    !defined(HW_WAVESHARE) && !defined(HW_DEVKIT) && !defined(HW_DFROBOT_EDGE101) && !defined(HW_UNIFIED_S3)
+    !defined(HW_WAVESHARE) && !defined(HW_DEVKIT) && !defined(HW_DFROBOT_EDGE101) && !defined(HW_UNIFIED)
 #error You must select a target hardware!
 #endif
 
@@ -89,7 +89,7 @@ void register_transmitter(Transmitter* transmitter) {
 
 // Initialization functions
 void init_serial() {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   if (board_config.usb_pins_claimed) {
     return;  // Serial is the USB port, and starting it would take IO19 and IO20 back
   }
@@ -99,7 +99,7 @@ void init_serial() {
   // availableForWrite() report ring-buffer space rather than raw FIFO space.
   Serial.setTxBufferSize(1024);
   Serial.begin(115200);
-#if (HW_LILYGO2CAN || HW_BECOM || HW_WAVESHARE || HW_UNIFIED_S3)
+#if (HW_LILYGO2CAN || HW_BECOM || HW_WAVESHARE || HW_UNIFIED)
   // Wait up to 100ms for Serial to be available. On the ESP32S3 Serial is
   // provided by the USB controller, so will only work if the board is connected
   // to a computer.
@@ -157,7 +157,7 @@ void logging_loop(void*) {
   bool sd_initialized = false;
 
   init_logging_buffers();
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Without an sdcard port in the board config there is no card to set up,
   // which is no fault, so the SD init failure event stays down.
   sd_initialized = esp32hal->SD_CS_PIN() != GPIO_NUM_NC && init_sdcard();
@@ -596,14 +596,14 @@ void core_loop(void*) {
       }
       previousMillis10ms = currentMillis;
       START_TIME_MEASUREMENT(10ms);
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       // Ahead of handle_contactors(), whose BMS reset schedule reads it
       monitor_inverter_off_grid();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
       monitor_equipment_stop_button();
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       monitor_psu();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
       if (precharge_control_enabled) {
@@ -756,7 +756,7 @@ void setup() {
   }
 #endif  // SDCARD
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Minimal mode: with no board config there are no pins to drive, and every init
   // below would allocate pins the configuration never named. Skipping the block
   // keeps one clear log line instead of a screenful of GPIO_NOT_DEFINED events.
@@ -799,22 +799,22 @@ void setup() {
 
     setup_shunt();
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     init_inverter_off_grid();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
     // Init CAN only after any CAN receivers have had a chance to register.
     init_CAN();
 
     init_equipment_stop_button();
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     init_psu_monitor();
   } else {
     logging.println("No hardware configuration loaded - upload one from the web UI to enable the rest");
   }
 #endif
 
-#ifndef HW_UNIFIED_S3
+#ifndef HW_UNIFIED
   // BOOT button at runtime is used as an input for various things
   pinMode(0, INPUT_PULLUP);
 #endif

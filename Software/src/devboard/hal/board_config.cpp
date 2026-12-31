@@ -1,6 +1,6 @@
 #include "board_config.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -1224,4 +1224,4 @@ void init_board_config() {
   }
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

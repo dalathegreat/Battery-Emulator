@@ -29,12 +29,12 @@ void handle_psu_signals(const PsuSignals& signals);
 // The signals handle_psu_signals() was last given, for the main page, MQTT and ESP-NOW.
 const PsuSignals& psu_signals();
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // Claims and sets up the inputs the board config enables. Call once the config has loaded.
 void init_psu_monitor();
 
 // Reads and debounces the inputs, then handles them. Call every 10 ms.
 void monitor_psu();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #endif  // _COMM_PSU_MONITOR_H_

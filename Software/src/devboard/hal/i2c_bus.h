@@ -1,7 +1,7 @@
 #ifndef _I2C_BUS_H_
 #define _I2C_BUS_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <soc/gpio_num.h>
 #include "driver/i2c_master.h"
@@ -13,5 +13,5 @@
 // bus cannot be set up.
 i2c_master_bus_handle_t shared_i2c_bus(gpio_num_t sda, gpio_num_t scl);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _I2C_BUS_H_

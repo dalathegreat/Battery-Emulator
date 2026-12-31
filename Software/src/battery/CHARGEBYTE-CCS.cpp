@@ -4,7 +4,7 @@
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/pin_levels.h"
 #include "../shunt/Shunt.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../devboard/hal/board_config.h"
 #include "../devboard/hal/i2c_bus.h"
 #endif
@@ -242,7 +242,7 @@ void ChargebyteCCSBattery::setup() {
   datalayer.battery.status.temperature_min_dC = 200;
   datalayer.battery.status.temperature_max_dC = 200;
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Where the DAC is wired is the board's business, so the board config says,
   // and the DAC may share its I2C header with the display. Without it the
   // precharge voltage simply stays uncontrolled, as setPrechargeVoltage() checks.
@@ -270,11 +270,11 @@ void ChargebyteCCSBattery::setup() {
     logging.println("[CME-CCS] Failed initializing I2C bus for DAC");
     return;
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       .device_address = board_config.precharge_dac_address,
       .scl_speed_hz = board_config.precharge_dac_i2c_hz,
 #else

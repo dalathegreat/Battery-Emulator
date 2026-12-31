@@ -1,6 +1,6 @@
 #include "i2c_bus.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "../utils/logging.h"
 #include "hal.h"
@@ -57,4 +57,4 @@ i2c_master_bus_handle_t shared_i2c_bus(gpio_num_t sda, gpio_num_t scl) {
   return handle;
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

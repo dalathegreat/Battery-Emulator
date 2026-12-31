@@ -8,7 +8,7 @@
 #include "../../datalayer/datalayer.h"
 #include "../hal/hal.h"
 #include "../hal/i2c_bus.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../hal/board_config.h"
 #endif
 #include "../network/network_status.h"
@@ -152,7 +152,7 @@ static void clear() {
   }
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // The display's address: the one the board config gives, if a display answers
 // there, or else the first of 0x3C and 0x3D that answers, as the other boards
 // look. 0, having logged where it looked, when none does.
@@ -183,7 +183,7 @@ void init_display() {
     return;
   }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // The board config may put other I2C devices on the display's pins, so the
   // display joins the bus they share instead of claiming the pins for its own.
   bus_handle = shared_i2c_bus(display_sda, display_scl);
@@ -215,9 +215,9 @@ void init_display() {
     logging.printf("Failed to create I2C bus for Display\n");
     return;
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   const uint16_t addr = find_display_address();
   if (addr == 0) {
     return;  // find_display_address() logged where it looked
@@ -236,7 +236,7 @@ void init_display() {
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
       .device_address = addr,
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       .scl_speed_hz = board_config.display_i2c_hz,
 #else
       .scl_speed_hz = I2C_MASTER_FREQ_HZ,
@@ -259,7 +259,7 @@ void init_display() {
     logging.printf("Failed to initialize I2C Display\n");
     return;
   }
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   if (board_config.display_rotate_180) {
     // Undoes the init sequence's mirroring in both directions, which turns the
     // picture round for a panel mounted upside down.

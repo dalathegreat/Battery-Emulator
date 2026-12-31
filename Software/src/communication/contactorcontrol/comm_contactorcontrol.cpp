@@ -188,7 +188,7 @@ bool init_contactors(bool cold_start) {
        (hold_pins_across_reset()), and it is driven on again at once.
        The unified image waits with the pin undriven: a board may be wired to power the BMS by default, and
        switching it off for the wait would cut a BMS that is already running. */
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     const uint32_t uptime_ms = millis();
     if (cold_start && uptime_ms < BMS_POWER_COLD_START_MS) {
       delay(BMS_POWER_COLD_START_MS - uptime_ms);
