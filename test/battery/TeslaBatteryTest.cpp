@@ -374,18 +374,20 @@ TEST_F(TeslaBatteryTest, CellCountAndChassisSelectTheVoltageWindow) {
 }
 
 // State 4 is CLOSED, state 1 is OPEN, state 5 is WELDED. With contactor
-// control off, the bus is live only while the BMS says closed. State 5
-// latches the welded-contactor event, and the following OPEN leaves that
-// latch up. With contactor control on, the board owns dc_bus_live: a BMS
-// CLOSED frame leaves a dead bus dead, and a BMS OPEN frame leaves a live
-// bus live. Welded still latches on that path, and the bus stays as the
-// board left it. clear_event does not drop a latch, so that last pass
-// starts from a clear event list.
+// control off, the bus is live only while the BMS says closed. The welded
+// state is debounced: it must persist for WELD_DEBOUNCE_CYCLES consecutive
+// 1 Hz update_values() samples (3) before EVENT_CONTACTOR_WELDED is raised,
+// and the event is non-latched, so a later non-welded state clears it. This
+// avoids a false, sticky weld fault when a Tesla HVP momentarily reports
+// WELDED while a pack closes onto an already-energised DC bus (e.g. a
+// pre-charged inverter DC link, or parallel packs on a shared busbar).
+// With contactor control on, the board owns dc_bus_live: a BMS CLOSED frame
+// leaves a dead bus dead, and a BMS OPEN frame leaves a live bus live.
 //
 // setup() lets the inverter close this pack. The flag starts false.
 // Isolation is on this same frame, 10 kOhm per bit. Raw 0 publishes 0 kOhm
 // and still marks the reading available. Raw 16 publishes 160 kOhm.
-TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
+TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndDebouncesAWeld) {
   datalayer.system.status.battery_allows_contactor_closing = false;
   pack_->setup();
   EXPECT_TRUE(datalayer.system.status.battery_allows_contactor_closing);
@@ -401,15 +403,28 @@ TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
   EXPECT_TRUE(datalayer.system.status.dc_bus_live);
   EXPECT_EQ(datalayer.battery.status.insulation_resistance_kOhm, 160);
 
+  // A single welded sample is debounced away: the bus reads dead (not state
+  // 4) but no weld event is raised yet.
   pack_->handle_incoming_can_frame(BmsStatus(5));
   pack_->update_values();
   EXPECT_FALSE(datalayer.system.status.dc_bus_live);
-  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
+  EXPECT_NE(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE);
+  EXPECT_NE(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
 
+  // Two more consecutive welded samples (WELD_DEBOUNCE_CYCLES == 3 total)
+  // raise it, as a non-latched (active, not latched) event.
+  pack_->handle_incoming_can_frame(BmsStatus(5));
+  pack_->update_values();
+  pack_->handle_incoming_can_frame(BmsStatus(5));
+  pack_->update_values();
+  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE);
+
+  // A following non-welded state self-clears the event and resets the
+  // debounce counter.
   pack_->handle_incoming_can_frame(BmsStatus(1));
   pack_->update_values();
   EXPECT_FALSE(datalayer.system.status.dc_bus_live);
-  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
+  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_INACTIVE);
 
   contactor_control_enabled = true;
   datalayer.system.status.dc_bus_live = false;
@@ -422,12 +437,18 @@ TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
   pack_->update_values();
   EXPECT_TRUE(datalayer.system.status.dc_bus_live);
 
+  // After a reset the debounce applies again: three consecutive welded
+  // samples re-raise it, and the board keeps owning the bus.
   reset_all_events();
   datalayer.system.status.dc_bus_live = true;
   pack_->handle_incoming_can_frame(BmsStatus(5));
   pack_->update_values();
+  pack_->handle_incoming_can_frame(BmsStatus(5));
+  pack_->update_values();
+  pack_->handle_incoming_can_frame(BmsStatus(5));
+  pack_->update_values();
   EXPECT_TRUE(datalayer.system.status.dc_bus_live);
-  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
+  EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE);
 }
 
 // Still-alive, an opened HVIL, the pyro window, and the 12 V rail. 0x001 is
