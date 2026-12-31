@@ -89,7 +89,7 @@ class BoardConfigTest : public ::testing::Test {
 
 // Pins by the names the file gives them
 gpio_num_t on_expander_1(const char* pin) {
-  return static_cast<gpio_num_t>(expander_pin(0, expander_pin_bit(EXPANDER_MODELS[0], pin)));
+  return static_cast<gpio_num_t>(expander_pin(0, expander_pin_bit(*find_expander_model("mcp23017"), pin)));
 }
 gpio_num_t on_expander_2(const char* pin) {
   return static_cast<gpio_num_t>(on_expander_1(pin) + EXPANDER_PIN_COUNT);
@@ -154,9 +154,9 @@ TEST_F(BoardConfigTest, TheSchemaAllowsTheSamePinsOnExpanders) {
 TEST_F(BoardConfigTest, EachTypeOfExpanderTakesItsOwnPins) {
   const ExpanderPinRoles fast_roles[] = {{"mcp2515", {"int"}}, {"precharge_control", {"hia4v1"}}};
   const ExpanderPinRoles slow_roles[] = {{"sma_enable", {"led"}}};
-  const ExpanderModel fast = {"fast", "A", 0, false, 0, 0, fast_roles, nullptr};
-  const ExpanderModel slow = {"slow", "A", 0, false, 0, 0, slow_roles, nullptr};
-  const ExpanderModel none = {"none", "A", 0, false, 0, 0, {}, nullptr};
+  const ExpanderModel fast = {.type = "fast", .pin_roles = fast_roles};
+  const ExpanderModel slow = {.type = "slow", .pin_roles = slow_roles};
+  const ExpanderModel none = {.type = "none"};
   const ExpanderModel& mcp23017 = *find_expander_model("mcp23017");
 
   EXPECT_TRUE(may_be_on_expander(fast, "precharge_control", "hia4v1"));
@@ -171,6 +171,67 @@ TEST_F(BoardConfigTest, EachTypeOfExpanderTakesItsOwnPins) {
   EXPECT_FALSE(may_be_on_expander(slow, "sma_enable", "pin")) << "the other pin of the same port";
   EXPECT_FALSE(may_be_on_expander(fast, "sma_enable", "led"));
   EXPECT_FALSE(may_be_on_expander(none, "sma_enable", "led"));
+}
+
+// Not every chip has its pins in banks with letters.
+TEST_F(BoardConfigTest, PinsGoByBankAndNumberOrByNumberAlone) {
+  const ExpanderModel& mcp23017 = *find_expander_model("mcp23017");
+  EXPECT_EQ(expander_pin_name(mcp23017, 0), "A0");
+  EXPECT_EQ(expander_pin_name(mcp23017, 15), "B7");
+  EXPECT_EQ(expander_pin_bit(mcp23017, "A0"), 0);
+  EXPECT_EQ(expander_pin_bit(mcp23017, "B7"), 15);
+  EXPECT_EQ(expander_pin_bit(mcp23017, "C0"), -1);
+  EXPECT_EQ(expander_pin_bit(mcp23017, "0"), -1);
+
+  const ExpanderModel numbered = {.type = "numbered", .bank_size = 16};
+  EXPECT_EQ(expander_pin_name(numbered, 0), "0");
+  EXPECT_EQ(expander_pin_name(numbered, 15), "15");
+  EXPECT_EQ(expander_pin_bit(numbered, "0"), 0);
+  EXPECT_EQ(expander_pin_bit(numbered, "15"), 15);
+  EXPECT_EQ(expander_pin_bit(numbered, "16"), -1);
+  EXPECT_EQ(expander_pin_bit(numbered, "A0"), -1);
+  EXPECT_EQ(expander_pin_bit(numbered, ""), -1);
+
+  const ExpanderModel smaller = {.type = "smaller", .bank_size = 4};
+  EXPECT_EQ(expander_pin_bit(smaller, "3"), 3);
+  EXPECT_EQ(expander_pin_bit(smaller, "4"), -1);
+
+  const ExpanderModel larger = {.type = "larger", .bank_size = 24};
+  EXPECT_EQ(expander_pin_bit(larger, "16"), -1) << "an expander can have 16 pins";
+}
+
+// A made-up type that has little in common with the MCP23017: a shift register, with outputs only, which go by their
+// number, and without an I2C address.
+TEST_F(BoardConfigTest, AShiftRegisterCanBeAnExpander) {
+  const ExpanderPinRoles roles[] = {{"bms_power", {"pin"}}, {"e_stop", {"pin"}}};
+  const ExpanderModel models[] = {{.type = "shifter", .output_only = 0xFF, .pin_roles = roles}};
+  Validator v(issues, false, cfg.expanders);
+  JsonDocument port;
+  for (const char* id : {"first", "second"}) {
+    port["id"] = id;
+    ASSERT_TRUE(read_expander(cfg, {}, port.as<JsonObjectConst>(), {}, id, models[0], v, issues)) << findings();
+  }
+
+  auto pin_given_as = [&](const std::string& pin) {
+    EXPECT_FALSE(deserializeJson(port, R"({"shifter_io": {"shifter_id": "second", "pin": )" + pin + "}}"));
+    PortPins pins;
+    read_expander_pins(cfg, port.as<JsonObjectConst>(), "bms_power", "BMS", pins, v, models);
+    return pin_of(pins, "pin");
+  };
+  EXPECT_EQ(pin_given_as("0"), expander_pin(1, 0));
+  EXPECT_EQ(pin_given_as("7"), expander_pin(1, 7));
+  EXPECT_EQ(pin_given_as("\"7\""), expander_pin(1, 7));
+  EXPECT_EQ(v.take("BMS", "pin", expander_pin(1, 7), PinRole::Output), expander_pin(1, 7));
+  EXPECT_TRUE(issues.empty()) << findings();
+
+  for (const char* none : {"8", "-1", "1.5", "\"A0\"", "\"\"", "true", "null", "{}"}) {
+    issues.clear();
+    EXPECT_EQ(pin_given_as(none), -1) << none;
+    EXPECT_TRUE(error("pin must be a pin of the shifter, such as 0")) << findings();
+  }
+
+  EXPECT_EQ(v.take("Stop", "pin", expander_pin(1, 3), PinRole::Input), GPIO_NUM_NC);
+  EXPECT_TRUE(error("pin: second 3 can only be an output of the shifter")) << findings();
 }
 
 // ── Pins on an expander ──────────────────────────────────────────────────────
@@ -201,6 +262,12 @@ TEST_F(BoardConfigTest, APortTakesPinsFromTheEsp32AndFromAnExpander) {
   EXPECT_FALSE(expander.open_drain_interrupt);
   EXPECT_EQ(expander.contactors, 1 << 9) << "B1 is the only contactor on it";
   EXPECT_EQ(cfg.rows[1].pins, "interrupt_pin: IO5, id: expander_1, bus id: i2c_1");
+}
+
+TEST_F(BoardConfigTest, ThePageShowsAPinOfAnExpanderAsTheFileGivesIt) {
+  parse({kI2c, kExpander, R"({"type": "bms_power", "enabled": true,
+             "mcp23017_io": {"mcp23017_id": "expander_1", "pin": 1}})"});
+  EXPECT_EQ(cfg.rows[2].pins, "expander_1 1") << "also a number, which is no pin of this one";
 }
 
 TEST_F(BoardConfigTest, APortGathersPinsFromSeveralExpanders) {

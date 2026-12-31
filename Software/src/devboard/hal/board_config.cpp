@@ -82,19 +82,26 @@ bool may_be_on_expander(const ExpanderModel& model, const char* type, const char
 }
 
 // An expander's pins go by the letter of their bank and a digit: with banks A and
-// B, bit 0 is A0 and bit 15 is B7.
+// B, bit 0 is A0 and bit 15 is B7. Without banks they go by their number alone.
 std::string expander_pin_name(const ExpanderModel& model, int bit) {
-  return model.banks[bit / 8] + std::to_string(bit % 8);
+  const std::string number = std::to_string(bit % model.bank_size);
+  return *model.banks ? model.banks[bit / model.bank_size] + number : number;
 }
 
 // The bit of a pin by its name, or -1 for what is none.
-int expander_pin_bit(const ExpanderModel& model, const char* name) {
-  for (int bit = 0; bit < EXPANDER_PIN_COUNT && model.banks[bit / 8]; bit++) {
+int expander_pin_bit(const ExpanderModel& model, const std::string& name) {
+  const int count = model.bank_size * std::max<int>(1, strlen(model.banks));
+  for (int bit = 0; bit < std::min(count, EXPANDER_PIN_COUNT); bit++) {
     if (expander_pin_name(model, bit) == name) {
       return bit;
     }
   }
   return -1;
+}
+
+// The name of a pin as a file gives it: "B1", or 5 on an expander without banks.
+std::string expander_pin_text(JsonVariantConst pin) {
+  return pin.is<int>() ? std::to_string(pin.as<int>()) : std::string(pin | "");
 }
 
 // ── Validation state ─────────────────────────────────────────────────────────
@@ -308,7 +315,7 @@ std::vector<JsonObjectConst> expander_entries(JsonVariantConst io) {
 // Reads the pins a port takes from GPIO expanders, for each type of expander:
 //   "mcp23017_io": {"mcp23017_id": "expander_1", "precharge": "B1"}
 void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char* type, const char* name,
-                        PortPins& pins, Validator& v) {
+                        PortPins& pins, Validator& v, std::span<const ExpanderModel> models = EXPANDER_MODELS) {
   // The numbers these pins go by are none that a file can give as a pin of the ESP32
   for (JsonPairConst kv : pins.gpio) {
     const int pin = kv.value() | -1;
@@ -318,7 +325,7 @@ void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char
     }
   }
 
-  for (const ExpanderModel& model : EXPANDER_MODELS) {
+  for (const ExpanderModel& model : models) {
     const std::string io_key = std::string(model.type) + "_io";
     const std::string id_key = std::string(model.type) + "_id";
     if (!port[id_key].isNull()) {
@@ -345,14 +352,15 @@ void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char
         }
         empty = false;
         int pin = -1;
-        const int bit = expander_pin_bit(model, kv.value() | "");
+        const int bit = expander_pin_bit(model, expander_pin_text(kv.value()));
         if (!may_be_on_expander(model, type, role)) {
           v.error(name, std::string(role) + " of " + type + " cannot be on a GPIO expander of type " + model.type);
         } else if (pin_of(pins.gpio, role) >= 0 || on_expander(pins, role)) {
           v.error(name, std::string(role) + " is given twice");
         } else if (bit < 0) {
-          v.error(name, std::string(role) + " must be a pin of the " + model.type + ", such as \"" +
-                            expander_pin_name(model, 0) + "\"");
+          const std::string quote = *model.banks ? "\"" : "";
+          v.error(name, std::string(role) + " must be a pin of the " + model.type + ", such as " + quote +
+                            expander_pin_name(model, 0) + quote);
         } else if (found) {
           pin = expander_pin(index, bit);
         }
@@ -444,7 +452,7 @@ std::string describe_port(JsonObjectConst port) {
       const std::string expander = entry[id_key] | "";
       for (JsonPairConst kv : entry) {
         if (id_key != kv.key().c_str()) {
-          places.push_back({kv.key().c_str(), expander + " " + (kv.value() | "")});
+          places.push_back({kv.key().c_str(), expander + " " + expander_pin_text(kv.value())});
         }
       }
     }
@@ -609,24 +617,18 @@ std::string missing_bus(const std::string& id, const char* kind) {
   return "bus \"" + id + "\" is not the id of an enabled " + kind + " port";
 }
 
-// Reads the port of a GPIO expander, whose pins other ports then name by its id.
-bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObjectConst port, const PortPins& gpio,
-                   const char* name, const ExpanderModel& model, Validator& v, std::vector<ConfigIssue>& issues) {
-  IoExpanderConfig expander;
-  expander.model = &model;
-  expander.id = port["id"] | "";
-  if (!valid_bus_id(expander.id.c_str())) {
-    v.error(name, std::string("id is required, in letters, digits, _ and -: ports name it in ") + model.type + "_id");
-  }
-
+// Reads the I2C bus a GPIO expander is on, and its address there.
+bool read_i2c_connection(const BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObjectConst port,
+                         const char* name, IoExpanderConfig& expander, Validator& v, std::vector<ConfigIssue>& issues) {
+  const ExpanderModel& model = *expander.model;
   const int address = read_i2c_address(port, 0, name, issues);
   if (address < 0) {
     return false;
   }
-  if (address < model.first_address || address > model.last_address) {
+  if (address < model.first_i2c_address || address > model.last_i2c_address) {
     char text[80];
     snprintf(text, sizeof(text), "address must be 0x%02X-0x%02X, as the address pins of the %s are wired",
-             model.first_address, model.last_address, model.type);
+             model.first_i2c_address, model.last_i2c_address, model.type);
     v.error(name, text);
   }
   expander.address = address;
@@ -640,6 +642,28 @@ bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObje
   expander.sda = on->pins[0];
   expander.scl = on->pins[1];
   expander.i2c_hz = on->hz;
+  for (const IoExpanderConfig& other : cfg.expanders) {
+    if (other.sda == expander.sda && other.address == expander.address) {
+      v.error(name, "address is the same as that of " + other.id + ", on the same bus");
+    }
+  }
+  return true;
+}
+
+// Reads the port of a GPIO expander, whose pins other ports then name by its id.
+bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObjectConst port, const PortPins& gpio,
+                   const char* name, const ExpanderModel& model, Validator& v, std::vector<ConfigIssue>& issues) {
+  IoExpanderConfig expander;
+  expander.model = &model;
+  expander.id = port["id"] | "";
+  if (!valid_bus_id(expander.id.c_str())) {
+    v.error(name, std::string("id is required, in letters, digits, _ and -: ports name it in ") + model.type + "_id");
+  }
+
+  // For a chip that is not on I2C, what it is wired to has to be looked up here instead
+  if (model.first_i2c_address != 0 && !read_i2c_connection(cfg, buses, port, name, expander, v, issues)) {
+    return false;
+  }
 
   // One interrupt pin can serve several expanders. They must not drive it against each other then, so all of them
   // only pull it low.
@@ -649,9 +673,6 @@ bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObje
   const int interrupt_pin = pin_of(gpio, "interrupt_pin");
   const int reset_pin = pin_of(gpio, "reset_pin");
   for (IoExpanderConfig& other : cfg.expanders) {
-    if (other.sda == expander.sda && other.address == expander.address) {
-      v.error(name, "address is the same as that of " + other.id + ", on the same bus");
-    }
     if (interrupt_pin >= 0 && other.interrupt_pin == interrupt_pin) {
       sharing.push_back(&other);
       all_open_drain &= other.open_drain_interrupt;

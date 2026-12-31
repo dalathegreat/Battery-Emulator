@@ -615,6 +615,65 @@ TEST_F(IoExpanderTest, ReleasesItsOutputsBeforeARestart) {
   EXPECT_FALSE(expander->take_reset()) << "it was asked to";
 }
 
+// ── A chip without inputs that cannot be read ────────────────────────────────────────────────────────────────
+
+// The driver of such a chip, a shift register, does what io_expander.h asks of it
+class ShiftRegister : public ExpanderChip {
+ public:
+  uint16_t pins = 0xA5;  // What it drives. Nobody knows that before the first write
+
+  explicit ShiftRegister(const IoExpanderConfig& config) : active_low(config.active_low) {}
+
+  bool write_all(const ExpanderPins& wanted) override {
+    last = wanted;
+    written = true;
+    pins = (wanted.outputs & wanted.levels) | (~wanted.outputs & active_low);
+    return true;
+  }
+  bool write_levels(uint16_t levels) override {
+    ExpanderPins wanted = last;
+    wanted.levels = levels;
+    return write_all(wanted);
+  }
+  bool read(ExpanderPins& found, bool& intact, uint16_t& levels) override {
+    found = last;
+    intact = written;
+    levels = pins;
+    return true;
+  }
+
+ private:
+  const uint16_t active_low;
+  ExpanderPins last;
+  bool written = false;
+};
+
+TEST(ShiftRegisterTest, ItsPinsAreOffUntilTheyAreUsedAndOnceTheyAreReleased) {
+  IoExpanderConfig config;
+  config.active_low = 0x04;
+  ShiftRegister chip(config);
+  IoExpander expander(chip, config);
+  EXPECT_TRUE(expander.begin());
+  EXPECT_EQ(chip.pins, 0x04) << "all off, whatever they were";
+
+  expander.set_output(0);
+  expander.set_output(2);
+  EXPECT_TRUE(expander.service());
+  EXPECT_EQ(chip.pins, 0x04) << "off until the first write()";
+
+  expander.write(0, true);
+  expander.write(2, false);
+  EXPECT_FALSE(expander.settled(0));
+  EXPECT_TRUE(expander.service());
+  EXPECT_TRUE(expander.settled(0));
+  EXPECT_EQ(chip.pins, 0x01) << "both on";
+
+  expander.release_all(false);
+  EXPECT_TRUE(expander.service());
+  EXPECT_TRUE(expander.released());
+  EXPECT_EQ(chip.pins, 0x04) << "all off again";
+}
+
 // ── Events ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 std::string message(EVENTS_ENUM_TYPE event) {

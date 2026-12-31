@@ -7,7 +7,8 @@
    To add a chip, on I2C, SPI or anything else:
    - derive its driver from ExpanderChip and give it a row in EXPANDER_MODELS. From that row the board config
      parser takes ports of the new type, and pins from them as <type>_io on other ports;
-   - a chip that is not on I2C also needs its bus looked up there, in read_expander();
+   - a chip that is not on I2C also needs what it is wired to looked up there, in read_expander(), and the pins it
+     cannot do without in kRequiredPins;
    - list in the row's pin_roles what the chip and its bus are fast enough for. A pin that is in no other type's
      list also needs its driver to reach it through io_pins.h, which has no PWM so far;
    - add the type to known_port_types(), the board config schema and its README, and the wiki. */
@@ -37,14 +38,15 @@ struct ExpanderPinRoles {
 
 // What the board config parser has to know of a chip.
 struct ExpanderModel {
-  const char* type;      // its port type
-  const char* banks;     // the letters of its pins, 8 pins to each: "AB" for A0-A7 and B0-B7
-  uint16_t output_only;  // the pins that cannot be inputs, one bit each
-  bool pull_down;        // whether its inputs have a pull-down, next to the pull-up they all have
-  uint8_t first_address;
-  uint8_t last_address;
+  const char* type;               // its port type
+  const char* banks = "";         // the letters of its banks: "AB" for A0-A7 and B0-B7. Without any, pins are numbers
+  uint8_t bank_size = 8;          // the pins in a bank, or on the chip without banks. An expander has 16 at most
+  uint16_t output_only = 0;       // the pins that cannot be inputs, one bit each
+  bool pull_down = false;         // whether its inputs have a pull-down, next to the pull-up they all have
+  uint8_t first_i2c_address = 0;  // of those it can have. 0 for a chip that is not on I2C
+  uint8_t last_i2c_address = 0;
   std::span<const ExpanderPinRoles> pin_roles;  // the pins of other ports that may be on it
-  ExpanderChip* (*create)(const IoExpanderConfig& config);
+  ExpanderChip* (*create)(const IoExpanderConfig& config) = nullptr;
 };
 
 // An MCP23017 switches or reads a pin a moment later than the ESP32 does its own, which is no matter for these, but
@@ -68,10 +70,19 @@ inline constexpr ExpanderPinRoles MCP23017_PIN_ROLES[] = {
 };
 
 inline constexpr ExpanderModel EXPANDER_MODELS[] = {
-    // A7 and B7: a level that changes while it is being read can corrupt SDA, so since 2022 the datasheet has
-    // them as outputs only. While no port uses them they stay inputs all the same, as driving them could switch
-    // what is wired there, and exchange() repeats a read that looks off.
-    {"mcp23017", "AB", 0x8080, false, 0x20, 0x27, MCP23017_PIN_ROLES, create_mcp23017},
+    {
+        .type = "mcp23017",
+        .banks = "AB",
+        .bank_size = 8,
+        // A7 and B7: a level that changes while it is being read can corrupt SDA, so since 2022 the datasheet has
+        // them as outputs only. While no port uses them they stay inputs all the same, as driving them could switch
+        // what is wired there, and exchange() repeats a read that looks off.
+        .output_only = 0x8080,
+        .first_i2c_address = 0x20,
+        .last_i2c_address = 0x27,
+        .pin_roles = MCP23017_PIN_ROLES,
+        .create = create_mcp23017,
+    },
 };
 
 inline const ExpanderModel* find_expander_model(const char* type) {
@@ -101,7 +112,8 @@ struct IoExpanderConfig {
   uint16_t held = 0;        // outputs that stay as they are across a restart of the ESP32
 };
 
-// What the pins of an expander do, one bit each. Those that are not outputs are inputs.
+// What the pins of an expander do, one bit each. Those that are not outputs are inputs. On a chip without inputs its
+// driver has to keep them off instead: low, or high for those in IoExpanderConfig::active_low.
 struct ExpanderPins {
   uint16_t outputs = 0;
   uint16_t levels = 0;    // of the outputs
@@ -123,6 +135,8 @@ class ExpanderChip {
 
   // Reads back what the chip is set to, and the level on each pin, which also releases its interrupt line. intact
   // is false when any other setting is not as write_all() leaves it.
+  // For a chip that cannot be read, its driver gives what it wrote last, with intact false until it did. The firmware
+  // does not notice then when the chip is gone or was reset, and cannot hold its outputs across a restart.
   virtual bool read(ExpanderPins& pins, bool& intact, uint16_t& levels) = 0;
 };
 
