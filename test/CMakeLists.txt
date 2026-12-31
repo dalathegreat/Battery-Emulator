@@ -79,6 +79,8 @@ include_directories(../Software)
 
 file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 list(FILTER TEST_SOURCES EXCLUDE REGEX "/build/")
+# Built on their own, see below
+list(FILTER TEST_SOURCES EXCLUDE REGEX "/board_config/")
 
 # The firmware sources stay an explicit, curated list, and must. It is not
 # "every file under Software/src" - it is the subset that links in a host build.
@@ -228,3 +230,17 @@ target_compile_definitions(tests PRIVATE
 )
 
 gtest_discover_tests(tests)
+
+# The Unified firmware's board config parser goes by the pins of the chip it is
+# built for. Its tests are built for each chip a Unified image exists for.
+foreach(chip ESP32 ESP32S3)
+    string(TOLOWER ${chip} mcu)
+    add_executable(board_config_${mcu}_tests board_config/board_config_chip_tests.cpp)
+    target_link_libraries(board_config_${mcu}_tests libgtest)
+    target_compile_definitions(board_config_${mcu}_tests PRIVATE
+        HW_UNIFIED
+        CONFIG_IDF_TARGET_${chip}
+        BOARD_CONFIG_DIR="${CMAKE_SOURCE_DIR}/../web_data/board-config"
+    )
+    gtest_discover_tests(board_config_${mcu}_tests TEST_PREFIX "${mcu}.")
+endforeach()
