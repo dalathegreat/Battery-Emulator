@@ -3,6 +3,7 @@
 #ifdef HW_UNIFIED
 
 #include <LittleFS.h>
+#include <esp_mac.h>  // esp_read_mac(), MACSTR
 #include <utility>
 #include <vector>
 #include "../../battery/BATTERIES.h"
@@ -47,6 +48,18 @@ std::vector<std::pair<comm_interface, const char*>> interface_users() {
     add(getCANInterfaceName(charger->interface()), "Charger");
   }
   return users;
+}
+
+// Worded as esptool does. The flash size is the flash chip's, not the image's.
+String chip_description() {
+  const unsigned revision = ESP.getChipRevision();  // 100 * major + minor
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char text[128];
+  snprintf(text, sizeof(text), "%s (revision&nbsp;v%u.%u), Flash&nbsp;size:&nbsp;%uMB, MAC:&nbsp;" MACSTR,
+           ESP.getChipModel(), revision / 100, revision % 100,
+           static_cast<unsigned>(ESP.getFlashChipSize() / (1024 * 1024)), MAC2STR(mac));
+  return text;
 }
 
 }  // namespace
@@ -100,6 +113,8 @@ String hardware_processor(const String& var) {
   // knows, as not configured. Driven by what the parser recorded and the types
   // it knows, so a port type can never be missing from this table.
   content += "<div class='card'>";
+  content += "<small>" + chip_description() + "</small>";
+  content += "<hr style='border:0;border-top:1px solid #505E67;margin:10px 0'>";
   if (cfg.valid) {
     content += "<h3 style='margin-bottom:2px'>" + html_escape(cfg.title().c_str()) + "</h3>";
     if (!cfg.revision.empty()) {
