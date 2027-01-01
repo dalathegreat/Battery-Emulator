@@ -9,6 +9,8 @@
 #include "../../battery/BMW-I3-BATTERY.h"
 #endif  // SMALL_FLASH_DEVICE
 #include "../../communication/contactorcontrol/comm_contactorcontrol.h"
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
+#include "../../communication/psu_monitor/comm_psu_monitor.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
@@ -32,7 +34,7 @@ std::string ha_autodiscovery_topic = "homeassistant";
 bool mqtt_transmit_all_cellvoltages = false;
 bool mqtt_publish_heap_metrics = false;
 uint16_t mqtt_timeout_ms = 2000;
-uint16_t mqtt_publish_interval_ms = 5000;
+uint32_t mqtt_publish_interval_ms = 5000;
 
 const int mqtt_port_default = 0;
 const char* mqtt_server_default = "";
@@ -53,7 +55,7 @@ MyTimer publish_global_timer(0);  // Will be configured with mqtt_publish_interv
 MyTimer check_global_timer(800);  // check timmer - low-priority MQTT checks, where responsiveness is not critical.
 
 // Cell voltage and balancing payloads are large (~1-2 KB per battery) but slow-moving, so
-// they are published on a fixed 60 s cadence, independent of mqtt_publish_interval_ms.
+// they are published every 60 s, or with every cycle if mqtt_publish_interval_ms is longer.
 // cell_data_due starts true so the first payload goes out on the first publish cycle, and
 // is only cleared once a full voltage+balancing round was published successfully.
 #define MQTT_CELL_DATA_INTERVAL_MS 60000
@@ -499,6 +501,12 @@ static String generateSelectAutoConfigTopic(const char* entity_id) {
   return String(ha_autodiscovery_topic.c_str()) + "/select/" + topic_name + "/" + String(entity_id) + "/config";
 }
 #endif  // SMALL_FLASH_DEVICE
+
+#ifdef HW_UNIFIED_S3
+static String generateBinarySensorAutoConfigTopic(const char* entity_id) {
+  return String(ha_autodiscovery_topic.c_str()) + "/binary_sensor/" + topic_name + "/" + String(entity_id) + "/config";
+}
+#endif  // HW_UNIFIED_S3
 
 static String generateSensorDefaultEntityId(const String& object_id) {
   return "sensor." + object_id;
@@ -952,6 +960,31 @@ static bool publish_sensor_discovery(const SensorConfig& config, const char* id_
   return ok;
 }
 
+#ifdef HW_UNIFIED_S3
+/* The power supply's alarm inputs as Home Assistant binary sensors, read from "ON"/"OFF" on
+   battery #1's "/info" topic. The device class gives the wording and the icon: "power" is on
+   while AC mains is present, "battery" is on while the backup battery is low. They describe the
+   emulator's own supply, so they are diagnostic entities like the other emulator-level ones. */
+static bool publish_binary_sensor_discovery(const char* entity_id, const char* name, const char* device_class) {
+  char value_template[96];
+  snprintf(value_template, sizeof(value_template), "{{ value_json.%s | default(none) }}", entity_id);
+
+  JsonDocument& doc = shared_doc;
+  doc["name"] = name;
+  doc["state_topic"] = info_topics[0];
+  doc["unique_id"] = topic_name + "_" + String(entity_id);
+  doc["default_entity_id"] = "binary_sensor." + default_entity_id_prefix + String(entity_id);
+  doc["value_template"] = value_template;
+  doc["device_class"] = device_class;
+  doc["entity_category"] = "diagnostic";
+  set_common_discovery_attributes(doc);
+  serializeJson(doc, mqtt_msg, MQTT_MSG_BUFFER_SIZE);
+  bool ok = mqtt_publish(generateBinarySensorAutoConfigTopic(entity_id).c_str(), mqtt_msg, true);
+  doc.clear();
+  return ok;
+}
+#endif  // HW_UNIFIED_S3
+
 static bool publish_common_info(void) {
 
   if (ha_autodiscovery_enabled && !ha_common_info_published) {
@@ -996,6 +1029,16 @@ static bool publish_common_info(void) {
         return false;
       }
     }
+#ifdef HW_UNIFIED_S3
+    // The power supply's alarm inputs, each only when the board config enables its port
+    const PsuSignals& psu = psu_signals();
+    if (psu.has_ac_ok && !publish_binary_sensor_discovery("powersupply_ac_ok", "Power Supply AC", "power")) {
+      return false;
+    }
+    if (psu.has_bat_low && !publish_binary_sensor_discovery("powersupply_bat_low", "Power Supply Battery", "battery")) {
+      return false;
+    }
+#endif  // HW_UNIFIED_S3
     ha_common_info_published = true;
 
   } else {
@@ -1030,6 +1073,17 @@ static bool publish_common_info(void) {
       }
       doc["emulator_uptime"] = millis64() / 1000;
       doc["espnow_running"] = espnow_is_running() ? 1 : 0;
+#ifdef HW_UNIFIED_S3
+      // The power supply's alarm inputs, each only when the board config enables its port. "ON"
+      // and "OFF", as the binary sensors take them: AC mains present, backup battery low.
+      const PsuSignals& psu = psu_signals();
+      if (psu.has_ac_ok) {
+        doc["powersupply_ac_ok"] = psu.ac_ok ? "ON" : "OFF";
+      }
+      if (psu.has_bat_low) {
+        doc["powersupply_bat_low"] = psu.bat_low ? "ON" : "OFF";
+      }
+#endif  // HW_UNIFIED_S3
 
       // Internal-RAM heap diagnostics. Same sources and fragmentation formula as the ESPHome
       // debug component, so the values are directly comparable with an ESPHome node's.
@@ -1377,8 +1431,15 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
 
   if (remote_bms_reset) {
     if (strcmp(topic, button_command_topics[BTN_BMSRESET].c_str()) == 0) {
-      logging.println("MQTT: Triggering BMS reset");
-      start_bms_reset();
+      // While the inverter runs off grid the reset would take the backed up loads down with the
+      // battery. One started by hand on the settings page still runs.
+      if (inverter_off_grid_takeover()) {
+        LOG_SET_NEXT_SEVERITY(5);  // notice
+        logging.println("MQTT: BMS reset skipped, inverter is off grid");
+      } else {
+        logging.println("MQTT: Triggering BMS reset");
+        start_bms_reset();
+      }
     }
   }
 
@@ -1391,8 +1452,13 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
   }
 
   if (strcmp(topic, button_command_topics[BTN_RESTART].c_str()) == 0) {
-    hold_pins_across_reset();
-    graceful_restart();
+    if (inverter_off_grid_takeover()) {
+      LOG_SET_NEXT_SEVERITY(5);  // notice
+      logging.println("MQTT: restart skipped, inverter is off grid");
+    } else {
+      hold_pins_across_reset();
+      graceful_restart();
+    }
   }
 
   if (strcmp(topic, button_command_topics[BTN_STOP].c_str()) == 0) {
