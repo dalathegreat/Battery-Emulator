@@ -21,6 +21,8 @@ class VoltageSyncTest : public ::testing::Test {
     datalayer.battery.status.voltage_dV = 3750;
     datalayer.battery2.status.voltage_dV = 3750;
     datalayer.battery3.status.voltage_dV = 3750;
+    datalayer.battery2.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+    datalayer.battery3.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
     check_parallel_battery_safety(2);
     check_parallel_battery_safety(3);
     // Reset datalayer to known state: no pack has decoded a voltage yet
@@ -147,6 +149,32 @@ TEST_F(VoltageSyncTest, Battery1FaultDisengagesBattery2) {
 
   check_parallel_battery_safety(2);
   EXPECT_FALSE(datalayer.system.status.battery2_allowed_contactor_closing);
+}
+
+// Test: a pack that has gone quiet can't rejoin on its last known voltage, but isn't disengaged for it
+TEST_F(VoltageSyncTest, SilentBatteryCannotRejoin) {
+  for (uint8_t number : {2, 3}) {
+    auto& pack = number == 2 ? datalayer.battery2 : datalayer.battery3;
+    bool& allowed = number == 2 ? datalayer.system.status.battery2_allowed_contactor_closing
+                                : datalayer.system.status.battery3_allowed_contactor_closing;
+    datalayer.battery.status.voltage_dV = pack.status.voltage_dV = 3750;
+    check_parallel_battery_safety(number);
+    ASSERT_TRUE(allowed);
+
+    pack.status.CAN_battery_still_alive = CAN_STILL_ALIVE - 10;
+    check_parallel_battery_safety(number);
+    EXPECT_TRUE(allowed);  // Already joined
+
+    datalayer.system.status.system_status = FAULT;
+    check_parallel_battery_safety(number);
+    datalayer.system.status.system_status = ACTIVE;
+    check_parallel_battery_safety(number);
+    EXPECT_FALSE(allowed);
+
+    pack.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // Heard from again
+    check_parallel_battery_safety(number);
+    EXPECT_TRUE(allowed);
+  }
 }
 
 // Test: Zero voltage skips the check entirely (no crash, no state change)

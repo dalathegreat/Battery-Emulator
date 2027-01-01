@@ -19,7 +19,7 @@
 
 // Request stepping (and check the error flags) this often anyway, in case an INT
 // edge was missed
-#define MCP2518FD_LITE_POLL_TIMEOUT_MS 1000
+#define MCP2518FD_LITE_POLL_TIMEOUT_MS 100  // DEBUG: normally 1000
 
 // Host-side ring buffer sizes in bytes, must be a power of two.
 // Transmit buffer: 14 max-length frames or 64 classic frames
@@ -100,6 +100,22 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   uint32_t _f_osc = 0;
   uint8_t _run_mode = 0;  // Normal FD or internal loopback
   uint8_t _clko_div = 3;
+  MCP2518FD_Lite_Speed _speed = {};  // For reinitialising
+  uint32_t _config_sum = 0;          // configSum() as configured
+
+  // DEBUG: evidence for why the chip loses its configuration
+  struct DbgStatus {
+    uint32_t us, sta, ua;  // When, and the FIFOSTA and FIFOUA that were read
+  };
+  volatile bool _dbg_fifo_ovf = false, _dbg_ring_ovf = false;
+  DbgStatus _dbg_ovf = {}, _dbg_bad = {};  // Last overflow, last impossible status
+  volatile uint32_t _dbg_bad_count = 0;
+  uint32_t _dbg_bad_seen = 0, _dbg_rx = 0, _dbg_tx = 0, _dbg_resets = 0;
+  uint32_t _dbg_ok_ms = 0, _dbg_status_ms = 0;
+  uint32_t _dbg_now[9] = {}, _dbg_cfg[9] = {};  // configSum()'s registers: last read, as configured
+  bool _dbg_reinit_failed = false;
+  void dbgReport();
+  void dbgDiagnose(uint32_t cicon);
 
   volatile bool _paused = false;
   volatile bool _stepping_disabled = false;  // A task is reconfiguring the chip
@@ -159,7 +175,7 @@ class MCP2518FD_Lite : public AsyncSpiDevice {
   uint32_t detectOscillator();
   bool applySpeed(const MCP2518FD_Lite_Speed& speed);
   void checkErrors();
-
+  uint32_t configSum();
 
   MCP2518FD_Lite(const MCP2518FD_Lite&) = delete;
   MCP2518FD_Lite& operator=(const MCP2518FD_Lite&) = delete;
