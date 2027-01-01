@@ -285,6 +285,9 @@ struct DATALAYER_BATTERY_SETTINGS_TYPE {
   bool user_settings_limit_charge = false;
   bool remote_settings_limit_discharge = false;
   bool remote_settings_limit_charge = false;
+  /** Set by the SOC charge taper while it lowers the charge limit below what the BMS, the safety
+   * layer or a current cap left. Cleared every cycle otherwise */
+  bool charge_taper_limit_charge = false;
   bool inverter_limits_discharge = false;
   bool inverter_limits_charge = false;
   /** Tesla specific settings that are edited on the fly when manually forcing a balance charge for LFP chemistry */
