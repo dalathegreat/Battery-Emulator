@@ -8,7 +8,10 @@
 #include "../../inverter/INVERTERS.h"
 #include "../inverter_off_grid/comm_inverter_off_grid.h"
 #ifndef UNIT_TEST
+#include <esp_attr.h>     // RTC_NOINIT_ATTR
 #include "driver/gpio.h"  // gpio_hold_en / gpio_hold_dis / gpio_deep_sleep_hold_en
+#else
+#define RTC_NOINIT_ATTR
 #endif
 #include <Arduino.h>
 
@@ -54,6 +57,7 @@ uint32_t bms_power_on_ms = 0;
   PRECHARGE_COMPLETED_TIME_MS  // Battery 2/3 coils are held at full duty for this long before being economized
 #define BMS_POWER_COLD_START_MS \
   100  // After a cold start the BMS power comes on no earlier than this, see init_contactors()
+#define CONTACTOR_DROP_OUT_MS 200  // Restart: time for the contactors to open while their pins are still driven
 static uint32_t prechargeStartTime = 0;
 uint32_t negativeStartTime = 0;
 uint32_t prechargeCompletedTime = 0;
@@ -104,7 +108,16 @@ bool bms_power_is_active() {
 
 const char* contactors = "Contactors";
 
+// Kept across a restart, for init_contactors() to report. After a power cycle it holds anything but the magic value
+static RTC_NOINIT_ATTR uint32_t opened_under_load;
+const uint32_t OPENED_UNDER_LOAD_MAGIC = 0x4F50454E;
+
 bool init_contactors(bool cold_start) {
+  if (opened_under_load == OPENED_UNDER_LOAD_MAGIC) {
+    set_event(EVENT_ERROR_OPEN_CONTACTOR, 2);
+  }
+  opened_under_load = 0;
+
   // Init contactor pins
   if (contactor_control_enabled) {
     auto posPin = esp32hal->POSITIVE_CONTACTOR_PIN();
@@ -530,6 +543,35 @@ void handle_contactors_battery3() {
       (contactorStatus == COMPLETED) && datalayer.system.status.battery3_allowed_contactor_closing &&
           (datalayer.system.status.contactors_battery3_engaged || battery_lets_contactors_close(battery3)),
       datalayer.system.status.contactors_battery3_engaged, pull_in_start, "JOIN Battery 3", "LEAVE Battery 3");
+}
+
+void open_contactors_before_restart() {
+  // Not for NC contactors: a reset that lets go of the pins would close them again, without a precharge
+  if (!contactor_control_enabled || contactor_control_inverted_logic) {
+    return;
+  }
+
+  if (contactorStatus == COMPLETED && emulator_pause_status != PAUSED) {
+    LOG_SET_NEXT_SEVERITY(4);  // warning
+    logging.printf("Contactors: Restart wait timed out, opening under load\n");
+    opened_under_load = OPENED_UNDER_LOAD_MAGIC;
+  }
+
+  dbg_contactors("OPEN (restart)");
+  contactorStatus = DISCONNECTED;
+  set(esp32hal->PRECHARGE_PIN(), OFF);
+  set(esp32hal->NEGATIVE_CONTACTOR_PIN(), OFF, PWM_OFF_DUTY);
+  set(esp32hal->POSITIVE_CONTACTOR_PIN(), OFF, PWM_OFF_DUTY);
+
+  // These two open theirs as soon as the main ones are not COMPLETED
+  if (contactor_control_enabled_double_battery) {
+    handle_contactors_battery2();
+  }
+  if (contactor_control_enabled_triple_battery) {
+    handle_contactors_battery3();
+  }
+
+  delay(CONTACTOR_DROP_OUT_MS);
 }
 
 /* PERIODIC_BMS_RESET - Once every configured interval (24h or 48h) we remove power from the BMS_power pin for 30 seconds.
