@@ -28,6 +28,7 @@
 #include <LittleFS.h>
 #include "../../communication/psu_monitor/comm_psu_monitor.h"
 #endif
+#include "../dallas_temp/dallas_temp.h"
 #include "../espnow/espnow.h"
 #include "../hal/board_config.h"
 #include "../mqtt/mqtt.h"
@@ -2147,6 +2148,21 @@ static bool render_live(CheckedHtml& content) {
       content += " OFF GRID";
     }
     content += " </h4>";
+
+#ifdef HW_UNIFIED_S3
+    // The temperature sensors of the board config, one per line
+    if (!dallas_temps().empty()) {
+      const char* separator = "<h4>";
+      for (const DallasTemp* sensor : dallas_temps()) {
+        float celsius;
+        content += separator;
+        content += html_escape(sensor->name()) + ": ";
+        content += sensor->temperature(celsius) ? String(celsius, 1) + " &deg;C" : String("Unknown");
+        separator = "<br>";
+      }
+      content += "</h4>";
+    }
+#endif  // HW_UNIFIED_S3
 
     content += "<h4>Emulator allows contactor closing: ";
     if (datalayer.system.status.system_status == FAULT) {

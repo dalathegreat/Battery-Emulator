@@ -202,6 +202,28 @@ TEST_F(BydModbusFaultTest, OpenContactorIsReportedAsTheMainSwitchTripped) {
   EXPECT_EQ(inverter.mbPV[1006], 1);   // A warning, so a Fault1
 }
 
+// The emulator's own temperature sensors and their bus. The emulator is the BCU of the emulated battery
+TEST_F(BydModbusFaultTest, OneWireErrorsAreBcuHardwareFailures) {
+  ASSERT_TRUE(clock_set_utc(1794299900));
+  set_event_latched(EVENT_ONEWIRE_BUS_ERROR, 4);
+  set_event_latched(EVENT_DALLAS_TEMP_ERROR, 2);
+  inverter.update_values();
+
+  EXPECT_EQ(inverter.mbPV[1004], 1);
+  EXPECT_EQ(inverter.mbPV[1005], 47);  // BYD2-47 "Internal hardware failure at the battery control unit (BCU)"
+  EXPECT_EQ(inverter.mbPV[1006], 1);   // A warning, so a Fault1
+  EXPECT_EQ(inverter.mbPV[1007], 4);
+  EXPECT_EQ(inverter.mbPV[1014], 2);
+  EXPECT_EQ(inverter.mbPV[1015], 47);
+  EXPECT_EQ(inverter.mbPV[1016], 1);
+  EXPECT_EQ(inverter.mbPV[1017], 2);
+
+  // Raised again at the next reading that fails, which is no new fault
+  set_event_latched(EVENT_DALLAS_TEMP_ERROR, 2);
+  inverter.update_values();
+  EXPECT_EQ(inverter.mbPV[1024], 0);
+}
+
 TEST_F(BydModbusFaultTest, ColdPackAndWeldedContactorAreReported) {
   ASSERT_TRUE(clock_set_utc(1794299900));
   set_event(EVENT_BATTERY_COLD, 0, 2);
