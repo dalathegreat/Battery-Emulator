@@ -3,6 +3,9 @@
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"  //For More Battery Info page
 #include "../devboard/utils/events.h"
+#include "ECMP-ODOMETER.h"
+#include "ECMP-READOUT.h"
+#include "ECMP-SOH.h"
 
 /* TODO:
 This integration is still ongoing. The same integration can be used on multiple variants of the Stellantis platforms
@@ -34,7 +37,11 @@ void EcmpBattery::update_values() {
   if (!MysteryVan) {  //Normal eCMP platform
     datalayer_battery->status.real_soc = battery_soc * 10;
 
-    //datalayer_battery->status.soh_pptt; //TODO: Find SOH%
+    // Experimental SOH: publish only a validated D860 reading, never cell-1/average.
+    if (soh_d860_valid) {
+      datalayer_battery->status.soh_pptt = ecmp_soh::to_pptt(soh_d860_raw);
+      datalayer_battery->status.soh_available = true;
+    }
 
     datalayer_battery->status.voltage_dV = battery_voltage * 10;
 
@@ -477,6 +484,67 @@ String EcmpBattery::get_uds_info_html() {
 
     // Footer message
     content << "<h4>Remember to press Open Contactors from main menu before running the diagnostic commands below:</h4>";
+
+    // Extra readouts appended after the original project's fields.
+    content << "<h4>SOH (BMS D860): " << (soh_d860_valid ?
+        String(ecmp_soh::to_pptt(soh_d860_raw) / 100.0, 2) + " %" : String("N/A")) << "</h4>";
+    content << "<h4>BMS distance (D42E): " << (lifetime_valid ?
+        String(lifetime_distance_raw) + " km" : String("N/A")) << "</h4>";
+    content << "<h4>Lifetime energy out (D42E): " << (lifetime_valid ?
+        String(lifetime_energy_out_raw / 16.0, 2) + " kWh" : String("N/A")) << "</h4>";
+    content << "<h4>Lifetime energy in (D42E): " << (!lifetime_valid ? String("N/A") :
+        (lifetime_energy_in_raw == 0 ? String("N/A (BMS reports zero)") :
+         String(lifetime_energy_in_raw / 16.0, 2) + " kWh")) << "</h4>";
+    content << "<h4>Remaining energy (BMS D865): " << (bms_energy_valid ?
+        String(pid_battery_energy / 64.0, 2) + " kWh" : String("N/A")) << "</h4>";
+
+    content << "<h4>D860 RAW: ";
+    if (soh_d860_valid) {
+      for (uint8_t i = 0; i < 3; ++i) {
+        if (soh_d860_payload[i] < 16) content << "0";
+        content << String(soh_d860_payload[i], HEX) << " ";
+      }
+      content << "; value: " << String(soh_d860_raw) << "; uncapped SOH: " << String(soh_d860_raw / 16.0, 4) << " %; age: "
+              << String((millis() - soh_d860_received_ms) / 1000) << " s";
+    } else {
+      content << "N/A";
+    }
+    content << "; rejected: " << String(soh_d860_rejected) << "</h4>";
+
+    content << "<h4>D42E RAW (hex): ";
+    for (uint16_t i = 0; i < std::min<uint16_t>(lifetime_last_length, sizeof(lifetime_last_payload)); ++i) {
+      if (lifetime_last_payload[i] < 16) content << "0";
+      content << String(lifetime_last_payload[i], HEX) << " ";
+    }
+    content << "; length: " << String(lifetime_last_length) << "; accepted: " << String(lifetime_samples)
+            << "; rejected: " << String(lifetime_rejected) << "</h4>";
+    content << "<h4>D42E RAW words 0 / 1 / 2: ";
+    if (lifetime_valid) {
+      content << String(lifetime_energy_in_raw) << " / " << String(lifetime_energy_out_raw)
+              << " / " << String(lifetime_distance_raw) << "; age: "
+              << String((millis() - lifetime_received_ms) / 1000) << " s";
+    } else {
+      content << "N/A";
+    }
+    content << "</h4>";
+
+    content << "<h4>D865 RAW (hex): ";
+    for (uint16_t i = 0; i < std::min<uint16_t>(bms_energy_last_length, sizeof(bms_energy_last_payload)); ++i) {
+      if (bms_energy_last_payload[i] < 16) content << "0";
+      content << String(bms_energy_last_payload[i], HEX) << " ";
+    }
+    content << "; length: " << String(bms_energy_last_length) << "; rejected: "
+            << String(bms_energy_rejected);
+    if (bms_energy_valid) content << "; value: " << String(pid_battery_energy) << "; age: "
+                                << String((millis() - bms_energy_received_ms) / 1000) << " s";
+    content << "</h4>";
+
+    content << "<h4>D49C RAW (not historical mileage; affected by emulated CAN 0x552): ";
+    for (uint16_t i = 0; i < std::min<uint16_t>(odometer_last_length, sizeof(odometer_last_payload)); ++i) {
+      if (odometer_last_payload[i] < 16) content << "0";
+      content << String(odometer_last_payload[i], HEX) << " ";
+    }
+    content << "; length: " << String(odometer_last_length) << "</h4>";
 
     // Clean up macros
     #undef H4_COND
@@ -940,6 +1008,31 @@ uint16_t EcmpBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* da
   // the big-endian PID value (up to 4 bytes), `data` points at the raw value
   // bytes (without the SID/DID header). Return 0 to continue the scan list.
   switch (pid) {
+    case PID_LIFETIME_TEST:
+      lifetime_last_length = length;
+      memcpy(lifetime_last_payload, data, std::min<uint16_t>(length, sizeof(lifetime_last_payload)));
+      lifetime_last_response_ms = millis();
+      if (ecmp_odometer::decode_d42e(data, length, lifetime_energy_in_raw,
+                                    lifetime_energy_out_raw, lifetime_distance_raw)) {
+        lifetime_valid = true;
+        lifetime_received_ms = millis();
+        ++lifetime_samples;
+      } else {
+        ++lifetime_rejected;
+      }
+      break;
+    case PID_ODOMETER_TEST:
+      odometer_last_length = length;
+      memcpy(odometer_last_payload, data, std::min<uint16_t>(length, sizeof(odometer_last_payload)));
+      odometer_last_response_ms = millis();
+      if (ecmp_odometer::decode(data, length, odometer_raw)) {
+        odometer_valid = true;
+        odometer_received_ms = millis();
+        ++odometer_samples;
+      } else {
+        ++odometer_rejected;
+      }
+      break;
     case PID_WELD_CHECK:
       pid_welding_detection = value;  //00 all good
       break;
@@ -1023,6 +1116,14 @@ uint16_t EcmpBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* da
       break;
     case PID_ENERGY_CAPACITY:
       pid_energy_capacity = value;
+      // Keep the upstream MysteryVan energy interpretation separate during this test.
+      if (ecmp_soh::decode_d860(data, length, soh_d860_raw)) {
+        memcpy(soh_d860_payload, data, 3);
+        soh_d860_valid = true;
+        soh_d860_received_ms = millis();
+      } else {
+        ++soh_d860_rejected;
+      }
       break;
     case PID_HIGH_CELL_NUM:
       pid_highest_cell_voltage_num = value;
@@ -1054,7 +1155,14 @@ uint16_t EcmpBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* da
       pid_low_cell_voltage = value;
       break;
     case PID_BATTERY_ENERGY:
-      pid_battery_energy = value;
+      bms_energy_last_length = length;
+      memcpy(bms_energy_last_payload, data, std::min<uint16_t>(length, sizeof(bms_energy_last_payload)));
+      if (ecmp_readout::decode_energy(data, length, pid_battery_energy)) {
+        bms_energy_valid = true;
+        bms_energy_received_ms = millis();
+      } else {
+        ++bms_energy_rejected;
+      }
       break;
     case PID_CELLBALANCE_STATUS:  //Multiframe 20 bytes
       // All values appear 0x00 in every single log
@@ -1099,6 +1207,15 @@ uint16_t EcmpBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t* da
       }
       break;
 case PID_ALL_CELL_SOH: {  // Multiframe
+  // Reject partial arrays and invalid/sentinel entries; retain the last complete sample.
+  if (length != sizeof(cell_soh)) {
+    break;
+  }
+  for (uint16_t i = 0; i < 108; ++i) {
+    if (!ecmp_soh::valid_raw((uint16_t(data[2 * i]) << 8) | data[2 * i + 1])) {
+      return 0;
+    }
+  }
   uint16_t num_cells = length / 2;
   if (num_cells > 108) {
     num_cells = 108;  // never write past array size
@@ -1124,6 +1241,8 @@ case PID_ALL_CELL_SOH: {  // Multiframe
   min_cell_soh = min_val;
   max_cell_soh = max_val;
   avg_cell_soh = sum / num_cells;
+  soh_cell_count = num_cells;
+  soh_cells_received_ms = millis();
   break;
 }
     case PID_AUX_FUSE_STATE:
@@ -1533,6 +1652,7 @@ void EcmpBattery::transmit_can(unsigned long currentMillis) {
 }
 
 void EcmpBattery::setup(void) {  // Performs one time setup at startup
+  datalayer_battery->status.soh_available = false;
   strncpy(datalayer.system.info.battery_protocol, Name, 63);
   datalayer.system.info.battery_protocol[63] = '\0';
   datalayer_battery->info.number_of_cells = 108;
@@ -1615,6 +1735,8 @@ void EcmpBattery::setup(void) {  // Performs one time setup at startup
       PID_VEHICLE_SPEED,
       PID_TIME_SPENT_OVER_55C,
       PID_CONTACTOR_CLOSING_COUNTER,
+      PID_ODOMETER_TEST,
+      PID_LIFETIME_TEST,
       PID_DATE_OF_MANUFACTURE,
   };
   set_pid_scan_list(pid_scan_list, sizeof(pid_scan_list) / sizeof(pid_scan_list[0]));
