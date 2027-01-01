@@ -9,7 +9,12 @@ volatile CAN_Configuration can_config = {.battery = CAN_Interface::CAN_NATIVE,
                                          .charger = CAN_Interface::CAN_NATIVE,
                                          .shunt = CAN_Interface::CAN_NATIVE};
 
-void delay(unsigned long ms) {}
+void (*delay_hook)(unsigned long ms) = nullptr;
+void delay(unsigned long ms) {
+  if (delay_hook) {
+    delay_hook(ms);
+  }
+}
 void delayMicroseconds(unsigned long us) {}
 int digitalRead(uint8_t pin) {
   return 0;
@@ -33,7 +38,12 @@ void digitalWrite(uint8_t pin, uint8_t val) {
 unsigned long micros() {
   return 0;
 }
-void pinMode(uint8_t pin, uint8_t mode) {}
+void (*pin_mode_hook)(uint8_t pin, uint8_t mode) = nullptr;
+void pinMode(uint8_t pin, uint8_t mode) {
+  if (pin_mode_hook) {
+    pin_mode_hook(pin, mode);
+  }
+}
 
 int max(int a, int b) {
   return (a > b) ? a : b;
@@ -76,4 +86,5 @@ bool ledcWriteTone(uint8_t pin, uint32_t freq) {
   return true;
 }
 
+void (*restart_hook)() = nullptr;
 ESPClass ESP;

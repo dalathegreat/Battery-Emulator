@@ -9,6 +9,7 @@
 // declared there becomes local to init_hal() rather than global.
 #if defined(HW_UNIFIED_S3)
 #include "board_config.h"
+#include "driver/gpio.h"
 #include "hw_unified.h"
 #include "spi_bus.h"
 #elif defined(HW_LILYGO)
@@ -33,12 +34,26 @@
 
 Esp32Hal* esp32hal = nullptr;
 
+#if defined(HW_UNIFIED_S3)
+// Takes IO19 and IO20 off the USB port right away. A port the settings leave unused never sets its pins up,
+// and USB would go on holding IO20 high. gpio_config() turns off both the USB pads and that pull-up.
+static void release_usb_pins() {
+  gpio_config_t config = {};
+  config.pin_bit_mask = (1ULL << GPIO_NUM_19) | (1ULL << GPIO_NUM_20);
+  config.mode = GPIO_MODE_DISABLE;
+  gpio_config(&config);
+}
+#endif
+
 void init_hal() {
 #if defined(HW_UNIFIED_S3)
   // Reads and validates the stored board config before anything asks the HAL for
   // a pin. When there is no file, every accessor returns GPIO_NUM_NC and the
   // firmware comes up in minimal mode.
   init_board_config();
+  if (board_config.usb_pins_claimed) {
+    release_usb_pins();
+  }
   esp32hal = new UnifiedHal();
   park_spi_chip_selects();
 #elif defined(HW_LILYGO)

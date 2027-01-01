@@ -91,6 +91,7 @@ inline const T& max(const T& a, const T& b) {
   return (a > b) ? a : b;
 }
 void pinMode(uint8_t pin, uint8_t mode);
+extern void (*pin_mode_hook)(uint8_t pin, uint8_t mode);  // Test-only: called by pinMode() when set
 void digitalWrite(uint8_t pin, uint8_t val);
 int digitalRead(uint8_t pin);
 inline int analogRead(uint8_t pin) {
@@ -138,6 +139,7 @@ uint32_t millis();
 void set_millis64(uint64_t time);
 
 void delay(unsigned long ms);
+extern void (*delay_hook)(unsigned long ms);  // Test-only: called by delay() when set
 void delayMicroseconds(unsigned long us);
 int max(int a, int b);
 
@@ -171,6 +173,8 @@ struct PinWrite {
 void clear_pin_writes();
 const std::vector<PinWrite>& get_pin_writes();
 
+extern void (*restart_hook)();  // Test-only: called by ESP.restart() when set
+
 class ESPClass {
  public:
   size_t getFlashChipSize() {
@@ -180,7 +184,11 @@ class ESPClass {
   }
 
   uint64_t getEfuseMac() { return 0xAABBCCDDEEFFULL; }
-  void restart() {}
+  void restart() {
+    if (restart_hook) {
+      restart_hook();
+    }
+  }
 };
 
 extern ESPClass ESP;
