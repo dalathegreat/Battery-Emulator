@@ -16,6 +16,13 @@ class DataLayerResetListener : public ::testing::EmptyTestEventListener {
  public:
   void OnTestStart(const ::testing::TestInfo& /*test_info*/) override {
     datalayer = DataLayer();
+
+    // A test can end while the battery is paused, for example in the middle of a
+    // BMS reset. Before the events, as reset_all_events() raises EVENT_PAUSE_BEGIN
+    // again for as long as a pause is requested.
+    emulator_pause_request_ON = false;
+    emulator_pause_CAN_send_ON = false;
+    emulator_pause_status = NORMAL;
     reset_all_events();
 
     // Every instance holds pointers into the datalayer we just replaced, so
