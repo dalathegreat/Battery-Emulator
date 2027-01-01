@@ -407,19 +407,6 @@ TEST_F(IoExpanderTest, WithAnInterruptLineItsInputsAreNotPolled) {
   EXPECT_EQ(expander->due_in(true), 5u) << "an input that never rests must not take up the bus";
 }
 
-TEST_F(IoExpanderTest, ItsInterruptLineMattersWithInputsOnly) {
-  begin();
-  io_pin_mode(A(0), INPUT);
-  EXPECT_FALSE(expander->watches_line()) << "there is none";
-
-  config.interrupt_pin = GPIO_NUM_5;
-  begin();
-  io_pin_mode(A(0), OUTPUT);
-  EXPECT_FALSE(expander->watches_line());
-  io_pin_mode(A(1), INPUT);
-  EXPECT_TRUE(expander->watches_line());
-}
-
 TEST_F(IoExpanderTest, IsRetriedSoonAndLaterLessOften) {
   begin();
   io_pin_mode(A(0), OUTPUT);

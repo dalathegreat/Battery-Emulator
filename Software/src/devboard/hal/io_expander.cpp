@@ -330,14 +330,6 @@ static void serve(IoExpander& expander) {
   }
 }
 
-// An ESP32 can miss edges on the INT lines of the CAN controllers while another pin of the same group, IO0-31 or
-// IO32-39, has an interrupt too (erratum GPIO-3.14). So the task looks at the line there, every INTERRUPT_GAP ms.
-#ifdef CONFIG_IDF_TARGET_ESP32
-static constexpr bool LINE_INTERRUPTS = false;
-#else
-static constexpr bool LINE_INTERRUPTS = true;
-#endif
-
 static void IRAM_ATTR on_interrupt_line() {
   BaseType_t woken = pdFALSE;
   vTaskNotifyGiveFromISR(expander_task, &woken);
@@ -356,9 +348,6 @@ static void run_io_expanders(void*) {
         expander->service();
       }
       wait_ms = std::min(wait_ms, due);
-      if (!LINE_INTERRUPTS && expander->watches_line()) {
-        wait_ms = std::min(wait_ms, INTERRUPT_GAP);
-      }
     }
   }
 }
@@ -402,9 +391,7 @@ void start_io_expanders() {
   for (const IoExpander* expander : io_expanders()) {
     if (expander->interrupt_pin() != GPIO_NUM_NC) {
       pinMode(expander->interrupt_pin(), INPUT_PULLUP);
-      if (LINE_INTERRUPTS) {
-        attachInterrupt(expander->interrupt_pin(), on_interrupt_line, FALLING);
-      }
+      attachInterrupt(expander->interrupt_pin(), on_interrupt_line, FALLING);
     }
   }
   if (esp_register_shutdown_handler(release_before_restart) != ESP_OK) {

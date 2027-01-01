@@ -277,11 +277,9 @@ the speed of the board's own pins: an MCP23017 switches and reads its pins a mom
 
 With an `interrupt_pin`, wired to the chip's INTA or INTB, the expander reports every
 change of an input, rising and falling. Several expanders may share that pin. Without it,
-the firmware polls the inputs every 50 ms. On the ESP32 the firmware looks at that pin
-every 5 ms, as an interrupt on it could cost the CAN controllers some of theirs (erratum
-GPIO-3.14). `open_drain_interrupt` makes INTA and INTB open-drain outputs, for an MCP23017
-powered from more than 3.3 V, which takes a pull-up to 3.3 V. Expanders that share an
-`interrupt_pin` always run it this way.
+the firmware polls the inputs every 50 ms. `open_drain_interrupt` makes INTA and INTB
+open-drain outputs, for an MCP23017 powered from more than 3.3 V, which takes a pull-up to
+3.3 V. Expanders that share an `interrupt_pin` always run it this way.
 
 A `reset_pin`, wired to the chip's RESET, goes high right after boot, before the firmware
 talks to the expander, and stays high. Several expanders may share it. A pull-down
