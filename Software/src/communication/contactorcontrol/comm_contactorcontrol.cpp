@@ -329,7 +329,7 @@ static void run_contactors() {
       timeSpentInFaultedMode = 0;
     }
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has GPIO expanders
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)  // Only the Unified firmware has GPIO expanders
     // An expander that lost power or was reset has let go of the contactors on it. They may only close
     // in their sequence, and what made it happen can do so again, so this latches like a fault does.
     for (gpio_num_t pin : {posPin, negPin, prechargePin, esp32hal->SECOND_BATTERY_CONTACTORS_PIN(),
@@ -340,7 +340,7 @@ static void run_contactors() {
         contactorStatus = SHUTDOWN_REQUESTED;
       }
     }
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
     //handle contactor control SHUTDOWN_REQUESTED. Logged on entry only: the fault counter keeps
     //counting while latched, so this condition stays true on every following pass
@@ -827,7 +827,7 @@ static bool should_hold_pin(gpio_num_t pin) {
 }
 
 void hold_pins_across_reset() {
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   hold_io_expander_outputs();  // Those need no latch, as an expander does not restart with the ESP32
 #endif
   const auto pins = esp32hal->reset_hold_pins();

@@ -11,7 +11,7 @@
    Which pins of which ports may be on an expander is up to its type: see pin_roles in io_expander.h. Only the
    Unified firmware has expanders. For the other boards these are the Arduino functions. */
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 /* The numbers of the pins on expanders, 16 for each. They start beyond the ESP32's pins and beyond what the
    Arduino core gives a meaning of its own, such as RGB_BUILTIN, and end before GPIO_NUM_NC in a uint8_t. */
@@ -72,6 +72,6 @@ constexpr bool io_take_dropped(int) {
   return false;
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
 #endif  // _IO_PINS_H_

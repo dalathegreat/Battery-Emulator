@@ -1,7 +1,7 @@
 #include "io_expander.h"
 
 // The expanders exist in the Unified firmware only. The host tests build all but the task that talks to them.
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include "../utils/events.h"
 #include "driver/gpio.h"
@@ -228,7 +228,7 @@ static IoExpander* expander_with(int pin) {
   return io_on_expander(pin) && index < io_expanders().size() ? io_expanders()[index] : nullptr;
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 static void serve(IoExpander& expander);
 #else
 static void serve(IoExpander& expander) {
@@ -305,9 +305,9 @@ void monitor_io_expanders() {
   }
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <algorithm>
 #include "../../system_settings.h"
@@ -409,4 +409,4 @@ void hold_io_expander_outputs() {
   }
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

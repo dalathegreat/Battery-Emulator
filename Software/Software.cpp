@@ -606,10 +606,10 @@ void core_loop(void*) {
 #endif  // HW_UNIFIED
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       // After handle_contactors(), which raises the event itself when a reset opened contactors
       monitor_io_expanders();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
       if (precharge_control_enabled) {
         handle_precharge_control(currentMillis);  //Drive the hia4v1 via PWM
       }

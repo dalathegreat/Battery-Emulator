@@ -11,7 +11,7 @@
 
 /* Host tests for the board config parser of the Unified firmware. It is built right into this file, with its
    internals in reach and the rest of the test build left as the LilyGo one that it is. */
-#define HW_UNIFIED_S3
+#define HW_UNIFIED
 #include "../Software/src/devboard/hal/board_config.cpp"
 
 // The parser only passes on how to make an expander's driver, which io_expander_tests.cpp covers.

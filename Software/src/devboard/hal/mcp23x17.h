@@ -1,7 +1,7 @@
 #ifndef _MCP23X17_H_
 #define _MCP23X17_H_
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include "driver/i2c_master.h"
 #include "io_expander.h"
@@ -39,6 +39,6 @@ class Mcp23017 : public Mcp23x17 {
   const int timeout_ms;
 };
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
 #endif  // _MCP23X17_H_

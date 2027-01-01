@@ -13,7 +13,7 @@
      list also needs its driver to reach it through io_pins.h, which has no PWM so far;
    - add the type to known_port_types(), the board config schema and its README, and the wiki. */
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include <soc/gpio_num.h>
 #include <atomic>
@@ -225,9 +225,9 @@ const char* io_expander_id(size_t index);
 // the latter itself when it opened contactors.
 void monitor_io_expanders();
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 // Sets up the expanders of the board config, before anything uses their pins, and releases the outputs that are
 // still on from before a restart, as the ESP32 does with its own when it resets.
@@ -240,5 +240,5 @@ void start_io_expanders();
 // Has the coming restart leave the held outputs as they are.
 void hold_io_expander_outputs();
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _IO_EXPANDER_H_

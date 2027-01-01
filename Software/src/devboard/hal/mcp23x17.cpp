@@ -1,6 +1,6 @@
 #include "mcp23x17.h"
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 namespace {
 
@@ -95,9 +95,9 @@ bool Mcp23017::write_registers(uint8_t first, const uint8_t* values, size_t coun
   return device != nullptr && i2c_master_transmit(device, bytes, 1 + count, timeout_ms) == ESP_OK;
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "i2c_bus.h"
 
@@ -105,4 +105,4 @@ ExpanderChip* create_mcp23017(const IoExpanderConfig& config) {
   return new Mcp23017(config, shared_i2c_bus(config.sda, config.scl));
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
