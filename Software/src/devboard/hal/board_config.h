@@ -83,6 +83,7 @@ struct McpPorts {
   gpio_num_t sdo = GPIO_NUM_NC;  // MISO
   gpio_num_t cs = GPIO_NUM_NC;
   gpio_num_t intr = GPIO_NUM_NC;
+  uint8_t polling_interval = 0;  // MCP2518FD only: ms between polls when it has no intr, or 0
   gpio_num_t rst = GPIO_NUM_NC;  // MCP2515 only
 };
 
