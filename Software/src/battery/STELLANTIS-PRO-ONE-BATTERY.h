@@ -314,6 +314,7 @@ class StellantisProOneBattery : public UdsCanBattery {
   static const uint16_t PID_UNKNOWN_223 = 0xF804;
   static const uint16_t PID_UNKNOWN_224 = 0xF806;
 
+  uint8_t seconds_spent_in_contactors_off = 0;
   uint8_t contactor_status = 0;
   bool battery_ready = false;
   uint16_t pack_capacity_ah_tenths = 0;

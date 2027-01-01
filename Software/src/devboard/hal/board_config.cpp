@@ -36,7 +36,7 @@ bool pin_is_flash(int pin) {
 }
 
 bool pin_is_usb(int pin) {
-  // USB Serial/JTAG, claimed because the unified image builds with USB CDC on boot.
+  // D- and D+ of the USB Serial/JTAG port, which has them from reset.
   return pin == 19 || pin == 20;
 }
 
@@ -101,10 +101,6 @@ class Validator {
       error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is wired to the SPI flash");
       return GPIO_NUM_NC;
     }
-    if (pin_is_usb(pin)) {
-      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is the USB Serial/JTAG port");
-      return GPIO_NUM_NC;
-    }
 
     auto claimed = claims_.find(pin);
     if (claimed != claims_.end()) {
@@ -150,22 +146,37 @@ class Validator {
                      " is UART0, so ROM bootloader output appears here after every reset");
     }
 
+    if (pin_is_usb(pin)) {
+      port_on_usb_pins_ = true;
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) +
+                     " is a USB line, so USB-JTAG is disabled while this port is active: no USB serial, and flashing "
+                     "over USB needs BOOT held at reset");
+      if (pin == 20 && role == PinRole::Output) {
+        warn(port, std::string(role_name) +
+                       ": IO20 is held high by the USB pull-up from reset until the firmware starts, which can "
+                       "switch on what it drives");
+      }
+    }
+
     return static_cast<gpio_num_t>(pin);
   }
 
   void begin_port(const char* type) {
     port_failed_ = false;
+    port_on_usb_pins_ = false;
     type_ = type;
   }
 
   const std::string& type() const { return type_; }
   bool port_failed() const { return port_failed_; }
+  bool port_on_usb_pins() const { return port_on_usb_pins_; }
   bool claimed(int pin) const { return claims_.count(pin) != 0; }
 
  private:
   std::vector<ConfigIssue>& issues_;
   bool strict_;
   bool port_failed_ = false;
+  bool port_on_usb_pins_ = false;
   std::string type_;
   std::map<int, std::string> claims_;
 };
@@ -207,6 +218,7 @@ const RequiredPins kRequiredPins[] = {
     {"bms_power", {"pin"}},
     {"precharge_control", {"hia4v1", "inverter_disconnect"}},
     {"sma_enable", {"pin"}},
+    {"inverter_off_grid", {"pin"}},
     {"nativecan", {"tx", "rx"}},
     {"spi", {"sck", "mosi", "miso"}},
     {"mcp2515", {"cs", "int"}},
@@ -218,6 +230,8 @@ const RequiredPins kRequiredPins[] = {
     {"chademo", {"pin2", "pin4", "pin7", "pin10", "lock"}},
     {"current_sensor_adc", {"pin"}},
     {"sdcard", {"cs"}},
+    {"powersupply_ac_ok", {"pin"}},
+    {"powersupply_bat_low", {"pin"}},
 };
 
 // The finding for the required pins a port leaves out, such as "tx and rx are
@@ -773,6 +787,26 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.sma_enable_pull = pull_mode(port, "none", name, issues);
         cfg.sma_enable_active_low = port["active_low"] | false;
 
+      } else if (strcmp(type, "inverter_off_grid") == 0) {
+        // The inverter's 12 or 24 V backup output lights an optocoupler, whose transistor pulls the
+        // input up to 3.3 V while the inverter runs off grid, so the chip's pull-down holds it low
+        // otherwise. An optocoupler pulling the input to GND instead goes with pull up and active_low.
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        if (v.port_failed())
+          return false;
+        cfg.inverter_off_grid = pin;
+        cfg.inverter_off_grid_pull = pull_mode(port, "down", name, issues);
+        cfg.inverter_off_grid_active_low = port["active_low"] | false;
+        JsonVariantConst delay = port["return_delay"];
+        long seconds = delay.isNull() ? 0 : delay.is<long>() ? delay.as<long>() : -1;
+        if (seconds < 0 || seconds > 300) {
+          const long used = seconds > 300 ? 300 : 0;
+          issues.push_back({ConfigIssueLevel::Warning, name,
+                            "return_delay must be 0-300, in seconds, so " + std::to_string(used) + " is used"});
+          seconds = used;
+        }
+        cfg.inverter_off_grid_return_delay_s = seconds;
+
       } else if (strcmp(type, "nativecan") == 0) {
         gpio_num_t tx = v.take(name, "tx", pin_of(gpio, "tx"), PinRole::Bus);
         gpio_num_t rx = v.take(name, "rx", pin_of(gpio, "rx"), PinRole::Input);
@@ -891,6 +925,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           return false;
         cfg.equipment_stop = pin;
         cfg.equipment_stop_pull = pull_mode(port, "none", name, issues);
+        cfg.equipment_stop_active_low = port["active_low"] | true;
 
       } else if (strcmp(type, "longpress_reset") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
@@ -948,6 +983,18 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.sd_cs = cs;
         bus_users.push_back({BusUser::Kind::Sd, cfg.rows.size() - 1, name, port["bus"] | ""});
 
+      } else if (strcmp(type, "powersupply_ac_ok") == 0 || strcmp(type, "powersupply_bat_low") == 0) {
+        // The power supply's open collector or relay contact pulls the input low while it
+        // signals, as the Mean Well DRC series does, so the chip's pull-up and active low suit
+        // it as wired. A supply that signals the other way round sets active_low to false.
+        gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        if (v.port_failed())
+          return false;
+        PsuInput& input = strcmp(type, "powersupply_ac_ok") == 0 ? cfg.psu_ac_ok : cfg.psu_bat_low;
+        input.pin = pin;
+        input.pull = pull_mode(port, "up", name, issues);
+        input.active_low = port["active_low"] | true;
+
       } else {
         issues.push_back({ConfigIssueLevel::Warning, name, std::string("Unknown port type \"") + type + "\", ignored"});
         return false;
@@ -956,10 +1003,15 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     }();
 
     cfg.rows.back().status = applied ? PortStatus::Active : PortStatus::Invalid;
+    cfg.rows.back().on_usb_pins = v.port_on_usb_pins();
   }
 
   resolve_buses(cfg, issues, buses, bus_users);
   cfg.gpio0_claimed = v.claimed(0);
+  // Active ports only: a rejected one, in a strict file for instance, must not cost the board its USB.
+  for (const PortRow& row : cfg.rows) {
+    cfg.usb_pins_claimed |= row.on_usb_pins && row.status == PortStatus::Active;
+  }
 
   cfg.valid = true;
   return true;
@@ -989,6 +1041,7 @@ const std::vector<const char*>& known_port_types() {
                                                  "bms_power",
                                                  "precharge_control",
                                                  "sma_enable",
+                                                 "inverter_off_grid",
                                                  "nativecan",
                                                  "spi",
                                                  "mcp2515",
@@ -999,7 +1052,9 @@ const std::vector<const char*>& known_port_types() {
                                                  "battery_wakeup",
                                                  "chademo",
                                                  "current_sensor_adc",
-                                                 "sdcard"};
+                                                 "sdcard",
+                                                 "powersupply_ac_ok",
+                                                 "powersupply_bat_low"};
   return types;
 }
 
