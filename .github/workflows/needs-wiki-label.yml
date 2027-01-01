@@ -1,0 +1,56 @@
+name: 📖 Needs wiki label
+
+# Labels a PR "needs wiki" until its description links to a PR in the
+# Battery-Emulator-Wiki repo. When somebody removes the label by hand, because
+# the change needs no documentation, it is not added again.
+
+on:
+  # Gets a token that can label PRs from forks too, so never check out or run
+  # anything from the PR in this workflow.
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    if: >-
+      github.repository_owner == 'dalathegreat' &&
+      github.event.pull_request.user.type != 'Bot' &&
+      (github.event.action != 'edited' || github.event.changes.body)
+    # Not at the workflow level: a skipped run would cancel one that is waiting
+    concurrency:
+      group: needs-wiki-label-${{ github.event.pull_request.number }}
+    steps:
+    - name: Add or remove the label
+      uses: actions/github-script@v9
+      with:
+        script: |
+          const LABEL = 'needs wiki';
+          const WIKI_PR = /dalathegreat\/Battery-Emulator-Wiki(\/pull\/|\/issues\/|#)\d/i;
+          const { owner, repo, number } = context.issue;
+          const issue = { owner, repo, issue_number: number };
+
+          // Read it now, the event may predate what the previous run changed
+          const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+          const linked = WIKI_PR.test(pr.body ?? '');
+          const labelled = pr.labels.some(label => label.name === LABEL);
+          core.info(`Wiki PR linked: ${linked}, labelled: ${labelled}`);
+
+          if (linked && labelled) {
+            await github.rest.issues.removeLabel({ ...issue, name: LABEL });
+            core.info('Label removed');
+          } else if (!linked && !labelled && pr.state === 'open') {
+            const events = await github.paginate(github.rest.issues.listEvents, { ...issue, per_page: 100 });
+            const removedByHand = events.some(event =>
+              event.event === 'unlabeled' && event.label.name === LABEL &&
+              event.actor?.login !== 'github-actions[bot]');
+            if (removedByHand) {
+              core.info('Somebody removed the label by hand, leaving it off');
+            } else {
+              await github.rest.issues.addLabels({ ...issue, labels: [LABEL] });
+              core.info('Label added');
+            }
+          }
