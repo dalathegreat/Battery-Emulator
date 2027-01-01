@@ -394,10 +394,12 @@ works as before once the file matching its setting is uploaded, with the setting
 already had. Where the board-specific firmware let two functions share a pin, as long as
 only one was used, the file enables one of them and keeps the other as a disabled port;
 the notes in the file say which. The Waveshare ESP32-S3-CAN-2CH has no board-specific
-firmware to match, and the 3LB's is only in the source, not among the releases.
+firmware to match.
 
-The 3LB file has the pins of the source too, which are those of board v0.1. Board v0.2
-has CAN, CAN FD, RS485 and the relays on other pins.
+The 3LB is not among the releases either, only in the source, and its file differs from
+the HAL there: it has the pins confirmed on a board v0.1, with negative on RL8 and
+precharge on RL6 instead of RL2 and RL3. Board v0.2 has CAN, CAN FD, RS485 and the relays
+on other pins.
 
 The T-2CAN and T-2CAN FD files are different hardware, not a user choice. Pick from the ones
 that match the controller fitted to the board. With the wrong one the CAN driver fails to
