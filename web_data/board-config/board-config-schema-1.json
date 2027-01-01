@@ -517,7 +517,7 @@
               "$ref": "#/definitions/pin"
             },
             "reset_pin": {
-              "description": "Wired to RESET. The firmware sets it high right after boot and leaves it so. Several expanders may share it. It has to be one of IO0-21 for a bms_power pin on the expander to have reset_hold.",
+              "description": "Wired to RESET. The firmware sets it high right after boot and leaves it so. Several expanders may share it. On the ESP32-S3 it has to be one of IO0-21 for a bms_power pin on the expander to have reset_hold.",
               "$ref": "#/definitions/pin"
             }
           }

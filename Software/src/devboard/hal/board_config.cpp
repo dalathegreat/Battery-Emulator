@@ -60,6 +60,11 @@ bool pin_is_rtc(int pin) {
          (pin >= 32 && pin <= 39);
 }
 
+bool pin_has_latch(int pin) {
+  // gpio_hold_en() reaches the other outputs as well, which have latches of their own.
+  return !pin_is_input_only(pin);
+}
+
 bool pin_is_adc1(int pin) {
   return pin >= 32 && pin <= 39;
 }
@@ -120,6 +125,10 @@ bool pin_is_usb(int pin) {
 
 bool pin_is_rtc(int pin) {
   return pin >= 0 && pin <= 21;
+}
+
+bool pin_has_latch(int pin) {
+  return pin_is_rtc(pin);
 }
 
 bool pin_is_adc1(int pin) {
@@ -432,7 +441,7 @@ void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char
   for (JsonPairConst kv : pins.gpio) {
     const int pin = kv.value() | -1;
     if (io_on_expander(pin)) {
-      v.error(name, std::string(kv.key().c_str()) + ": IO" + std::to_string(pin) + " does not exist on the ESP32-S3");
+      v.error(name, std::string(kv.key().c_str()) + ": IO" + std::to_string(pin) + " does not exist on the " CHIP_NAME);
       pins.expander_pins.push_back({kv.key().c_str(), -1});
     }
   }
@@ -1122,8 +1131,8 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         if (v.port_failed())
           return false;
         if (std::count_if(buses.begin(), buses.end(), [](const BusPort& b) { return !b.spi; }) == 2) {
-          issues.push_back(
-              {ConfigIssueLevel::Error, name, "the ESP32-S3 has two I2C controllers, both taken by other i2c ports"});
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            "the " CHIP_NAME " has two I2C controllers, both taken by other i2c ports"});
           return false;
         }
         // The ESP32-S3 runs I2C at up to 800 kHz; the default is the fast-mode
@@ -1216,10 +1225,10 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         if (hold && io_on_expander(pin)) {
           // Its reset pin does need the latch, if it has one: see hold_io_expander_outputs()
           const gpio_num_t reset_pin = cfg.expanders[expander_of(pin)].reset_pin;
-          if (reset_pin != GPIO_NUM_NC && !pin_is_rtc(reset_pin)) {
+          if (reset_pin != GPIO_NUM_NC && !pin_has_latch(reset_pin)) {
             issues.push_back({ConfigIssueLevel::Warning, name,
-                              "reset_hold needs the reset_pin of the expander on an RTC-capable pin (IO0-21), so the "
-                              "latch is dropped"});
+                              "reset_hold needs the reset_pin of the expander on an RTC-capable pin (" CHIP_RTC_PINS
+                              "), so the latch is dropped"});
             hold = false;
           }
         }

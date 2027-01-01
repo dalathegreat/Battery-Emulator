@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <SPI.h>
-#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -9,8 +8,9 @@
 #include <string>
 #include <vector>
 
-/* Host tests for the board config parser of the Unified firmware. It is built right into this file, with its
-   internals in reach and the rest of the test build left as the LilyGo one that it is. */
+/* Host tests for the GPIO expanders in the board config parser of the Unified firmware. It is built right into this
+   file, with its internals in reach and the rest of the test build left as the LilyGo one that it is. What the parser
+   knows of each chip has its tests in board_config/board_config_chip_tests.cpp. */
 #define HW_UNIFIED
 #include "../Software/src/devboard/hal/board_config.cpp"
 
@@ -96,23 +96,6 @@ gpio_num_t on_expander_2(const char* pin) {
 }
 
 // ── The files that ship ──────────────────────────────────────────────────────
-
-TEST_F(BoardConfigTest, EveryShippedFileLoadsWithoutErrors) {
-  int files = 0;
-  for (const auto& entry : std::filesystem::directory_iterator(kConfigDir)) {
-    const std::string name = entry.path().filename().string();
-    if (entry.path().extension() != ".json" || name.find("schema") != std::string::npos) {
-      continue;
-    }
-    SCOPED_TRACE(name);
-    parse_file(read_file(entry.path().string()));
-    EXPECT_FALSE(std::any_of(issues.begin(), issues.end(), [](const auto& issue) {
-      return issue.level == ConfigIssueLevel::Error;
-    })) << findings();
-    files++;
-  }
-  EXPECT_GT(files, 5) << "in " << kConfigDir;
-}
 
 // Editors check files against the schema, and the firmware against the pin_roles of each type of expander, so both
 // have to allow the same.

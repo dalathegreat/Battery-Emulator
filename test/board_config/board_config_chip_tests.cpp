@@ -21,6 +21,11 @@ const char* getCANInterfaceName(CAN_Interface) {
 Logging logging;
 ESPClass ESP;
 
+// The parser only passes on how to make an expander's driver
+ExpanderChip* create_mcp23017(const IoExpanderConfig&) {
+  return nullptr;
+}
+
 namespace {
 
 std::string read_file(const std::filesystem::path& path) {
@@ -97,6 +102,15 @@ class BoardConfigChipTest : public ::testing::Test {
 
   // What became of a file's only port
   PortStatus status() const { return cfg.rows.at(0).status; }
+
+  // An expander with its reset pin on IO<reset_pin>, and a bms_power port to hold one of its pins across a reset
+  void parse_expander_with_held_output(int sda, int scl, int interrupt_pin, int reset_pin) {
+    parse({port("i2c", R"("id": "i2c_1", "gpio": {"sda": )" + std::to_string(sda) + R"(, "scl": )" +
+                           std::to_string(scl) + "}"),
+           port("mcp23017", R"("id": "x", "bus": "i2c_1", "address": "0x20", "gpio": {"interrupt_pin": )" +
+                                std::to_string(interrupt_pin) + R"(, "reset_pin": )" + std::to_string(reset_pin) + "}"),
+           port("bms_power", R"("reset_hold": true, "mcp23017_io": {"mcp23017_id": "x", "pin": "B5"})")});
+  }
 };
 
 TEST_F(BoardConfigChipTest, ShippedFilesLoadWithoutErrors) {
@@ -303,6 +317,32 @@ TEST_F(BoardConfigChipTest, ResetHoldNeedsAnRtcPin) {
   }
 }
 
+TEST_F(BoardConfigChipTest, PinsOfAGpioExpander) {
+  // The interrupt line can be on an input-only pin, and every pin that can be an output can be latched
+  for (int reset_pin : {2, 4, 13, 16, 17, 18, 19, 23, 25, 32, 33}) {
+    parse_expander_with_held_output(21, 22, 39, reset_pin);
+    EXPECT_EQ(findings(), "") << reset_pin;
+    EXPECT_TRUE(cfg.bms_power_reset_hold) << reset_pin;
+    EXPECT_EQ(cfg.expanders.at(0).held, 1 << 13) << reset_pin;
+  }
+  parse_expander_with_held_output(21, 22, 39, 34);
+  EXPECT_TRUE(error("reset_pin: IO34 can only be an input on the ESP32")) << findings();
+  EXPECT_TRUE(cfg.expanders.empty());
+
+  // The numbers of its pins are no pins of the chip
+  parse({pin_port("bms_power", expander_pin(0, 0))});
+  EXPECT_EQ(findings(), "Error: bms_power: pin: IO112 does not exist on the ESP32\n");
+}
+
+TEST_F(BoardConfigChipTest, I2cControllers) {
+  const std::string first = port("i2c", R"("id": "a", "gpio": {"sda": 21, "scl": 22})");
+  const std::string second = port("i2c", R"("id": "b", "gpio": {"sda": 32, "scl": 33})");
+  parse({first, second});
+  EXPECT_EQ(findings(), "");
+  parse({first, second, port("i2c", R"("id": "c", "gpio": {"sda": 25, "scl": 26})")});
+  EXPECT_EQ(findings(), "Error: i2c: the ESP32 has two I2C controllers, both taken by other i2c ports\n");
+}
+
 TEST_F(BoardConfigChipTest, SpiControllers) {
   const std::string can = R"("id": "spi_can", "gpio": {"sck": 18, "mosi": 23, "miso": 34})";
   const std::string sd = R"("id": "spi_sd", "gpio": {"sck": 25, "mosi": 26, "miso": 35})";
@@ -375,6 +415,15 @@ TEST_F(BoardConfigChipTest, UsbUart0AndAnalogPins) {
   EXPECT_TRUE(error("must be on ADC1 (IO1-10)")) << findings();
   parse({pin_port("bms_power", 38, R"("reset_hold": true, )")});
   EXPECT_TRUE(warning("reset_hold needs an RTC-capable pin (IO0-21)")) << findings();
+}
+
+TEST_F(BoardConfigChipTest, PinsOfAGpioExpander) {
+  parse_expander_with_held_output(8, 9, 5, 21);
+  EXPECT_EQ(findings(), "");
+  EXPECT_TRUE(cfg.bms_power_reset_hold);
+  parse_expander_with_held_output(8, 9, 5, 38);
+  EXPECT_TRUE(warning("reset_hold needs the reset_pin of the expander on an RTC-capable pin (IO0-21)")) << findings();
+  EXPECT_FALSE(cfg.bms_power_reset_hold);
 }
 
 TEST_F(BoardConfigChipTest, SpiControllers) {

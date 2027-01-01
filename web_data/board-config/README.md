@@ -272,8 +272,8 @@ type has a list of its own in `io_expander.h`, and the same one in the schema. A
 `contactor_third_battery`, `bms_power`, `sma_enable`, `inverter_off_grid`, `e_stop`,
 `battery_wakeup`, `powersupply_ac_ok` and `powersupply_bat_low`, the `se` of `nativecan`,
 the `en`, `se` and `pin_5v_en` of `rs485`, and the `int` of `mcp2515` and `mcp2518fd`.
-Bus, serial, PWM, ADC and LED data lines are not among them, as they need the ESP32-S3's
-hardware or its speed: an MCP23017 switches and reads its pins a moment later.
+Bus, serial, PWM, ADC and LED data lines are not among them, as they need the hardware or
+the speed of the board's own pins: an MCP23017 switches and reads its pins a moment later.
 
 With an `interrupt_pin`, wired to the chip's INTA or INTB, the expander reports every
 change of an input, rising and falling. Several expanders may share that pin. Without it,
@@ -284,20 +284,21 @@ open-drain outputs, for an MCP23017 powered from more than 3.3 V, which takes a 
 A `reset_pin`, wired to the chip's RESET, goes high right after boot, before the firmware
 talks to the expander, and stays high. Several expanders may share it. A pull-down
 resistor of 10 kΩ on it keeps the expander in reset, with its outputs off, whenever the
-ESP32-S3 does not drive the pin, as while it boots or after a crash. That rules out IO0,
+firmware does not drive the pin, as while it boots or after a crash. That rules out IO0,
 where the resistor would keep the board from booting. Without a `reset_pin`, RESET has to
 be wired to the chip's supply.
 
-What differs from the ESP32-S3's own pins:
+What differs from the board's own pins:
 
 - The inputs have pull-ups only, so `pull` cannot be `down`, which is the default of
   `inverter_off_grid`. `A7` and `B7` can only be outputs, which the datasheet says since
   2022, as reading them can disturb the I2C bus.
 - There is no PWM, so a contactor on an expander is not economized. The settings page
-  leaves the PWM options out when no contactor is on a pin of the ESP32-S3.
-- `reset_hold` works on any pin. The expander does not restart with the ESP32-S3, so the
-  firmware releases all its other outputs before a restart, and again when it starts. A
-  `reset_pin` is latched high meanwhile, for which it has to be one of IO0-21.
+  leaves the PWM options out when no contactor is on one of the board's own pins.
+- `reset_hold` works on any pin. The expander does not restart with the firmware, which
+  releases all its other outputs before a restart, and again when it starts. A `reset_pin`
+  is latched high meanwhile. On the ESP32-S3 it has to be one of IO0-21 for that, while
+  the ESP32 can latch any pin that can be an output.
 - A CAN controller with its `int` on an expander is polled over SPI instead, as the
   expander would take longer to pass it on than a frame lasts. The MCP2518FD's FIFO makes
   up for that. The MCP2515 driver has room for one received frame, so it polls every
@@ -443,7 +444,7 @@ The ports that switch something are the contactor ports, `bms_power`,
 | `pull` at `down`, by itself or by default | error |
 | Two expanders with the same `id`, or the same `address` on one bus, or more than eight | error |
 | Expanders sharing an `interrupt_pin` without `open_drain_interrupt`, which is then used all the same | warning |
-| `reset_hold` on an expander whose `reset_pin` is outside 0-21, so the latch is dropped | warning |
+| On the ESP32-S3, `reset_hold` on an expander whose `reset_pin` is outside 0-21, so the latch is dropped | warning |
 | `mcp2515.int` on an expander | warning |
 
 ### IO19 and IO20 of the ESP32-S3
