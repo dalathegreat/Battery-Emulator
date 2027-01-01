@@ -54,6 +54,7 @@ class BatteryAliveTest : public ::testing::Test {
 // set/clear blocks ran in sequence and the last one to run won, so a healthy
 // battery 2 silently cleared battery 1's active warning every cycle.
 TEST_F(BatteryAliveTest, CorruptedWarningNotMaskedByHealthySecondBattery) {
+  update_machineryprotection(0);
   datalayer.battery.status.CAN_error_counter = MAX_CAN_FAILURES + 1;
   datalayer.battery2.status.CAN_error_counter = 0;
 
@@ -64,6 +65,7 @@ TEST_F(BatteryAliveTest, CorruptedWarningNotMaskedByHealthySecondBattery) {
 }
 
 TEST_F(BatteryAliveTest, SecondBatteryCorruptionRaisesWarning) {
+  update_machineryprotection(0);
   datalayer.battery.status.CAN_error_counter = 0;
   datalayer.battery2.status.CAN_error_counter = MAX_CAN_FAILURES + 1;
 
@@ -72,13 +74,30 @@ TEST_F(BatteryAliveTest, SecondBatteryCorruptionRaisesWarning) {
   EXPECT_EQ(get_event_pointer(EVENT_CAN_CORRUPTED_WARNING)->state, EVENT_STATE_ACTIVE);
 }
 
-TEST_F(BatteryAliveTest, CorruptedWarningClearsWhenAllBatteriesHealthy) {
+TEST_F(BatteryAliveTest, CorruptedWarningClearsAfterAMinuteWithoutCorruption) {
+  update_machineryprotection(0);
   datalayer.battery.status.CAN_error_counter = MAX_CAN_FAILURES + 1;
   update_machineryprotection(0);
   ASSERT_EQ(get_event_pointer(EVENT_CAN_CORRUPTED_WARNING)->state, EVENT_STATE_ACTIVE);
 
-  datalayer.battery.status.CAN_error_counter = 0;
   update_machineryprotection(0);
+  EXPECT_EQ(get_event_pointer(EVENT_CAN_CORRUPTED_WARNING)->state, EVENT_STATE_ACTIVE);
+
+  for (int second = 0; second < 120; second++) {
+    update_machineryprotection(0);
+  }
+  EXPECT_EQ(get_event_pointer(EVENT_CAN_CORRUPTED_WARNING)->state, EVENT_STATE_INACTIVE);
+}
+
+TEST_F(BatteryAliveTest, SlowlyAccumulatedCorruptionDoesNotRaiseTheWarning) {
+  update_machineryprotection(0);
+  for (int second = 0; second < 600; second++) {
+    if (second % 2 == 0) {
+      datalayer.battery.status.CAN_error_counter++;
+    }
+    update_machineryprotection(0);
+  }
+  ASSERT_GT(datalayer.battery.status.CAN_error_counter, MAX_CAN_FAILURES);
   EXPECT_EQ(get_event_pointer(EVENT_CAN_CORRUPTED_WARNING)->state, EVENT_STATE_INACTIVE);
 }
 
