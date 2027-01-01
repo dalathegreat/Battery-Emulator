@@ -26,6 +26,7 @@ class BydModbusInverter : public ModbusInverterProtocol {
 
  private:
   void verify_temperature();
+  int16_t ambient_temperature_dC() const;
   // What this inverter reports, after the cold-weather cap. Kept here rather than written back
   // into the datalayer, which every other consumer reads.
   int16_t reported_temperature_min_dC = 0;

@@ -1,6 +1,7 @@
 #include "SOLXPOW-CAN.h"
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../inverter/INVERTERS.h"
 
 #define INVERT_LOW_HIGH_BYTES  //If defined, certain frames will have inverted low/high bytes
@@ -47,13 +48,14 @@ void SolxpowInverter::
   SOLXPOW_4210.data.u8[2] = (datalayer.aggregate.current_dA >> 8);
   SOLXPOW_4210.data.u8[3] = (datalayer.aggregate.current_dA & 0x00FF);
 
-  // BMS Temperature (We dont have BMS temp, send max cell voltage instead)
+  // BMS Temperature (We dont have BMS temp, send that of the sensor picked for it, or max cell temperature instead)
+  const int16_t bms_temperature_dC = inverter_temperature_dC(datalayer.aggregate.temperature_max_dC);
 #ifdef INVERT_LOW_HIGH_BYTES  //Useful for Sofar inverters
-  SOLXPOW_4210.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + 1000) & 0x00FF);
-  SOLXPOW_4210.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + 1000) >> 8);
+  SOLXPOW_4210.data.u8[4] = ((bms_temperature_dC + 1000) & 0x00FF);
+  SOLXPOW_4210.data.u8[5] = ((bms_temperature_dC + 1000) >> 8);
 #else   // Not INVERT_LOW_HIGH_BYTES
-  SOLXPOW_4210.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + 1000) >> 8);
-  SOLXPOW_4210.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + 1000) & 0x00FF);
+  SOLXPOW_4210.data.u8[4] = ((bms_temperature_dC + 1000) >> 8);
+  SOLXPOW_4210.data.u8[5] = ((bms_temperature_dC + 1000) & 0x00FF);
 #endif  // INVERT_LOW_HIGH_BYTES
   //SOC (100.00%)
   SOLXPOW_4210.data.u8[6] = (datalayer.aggregate.reported_soc / 100);  //Remove decimals
@@ -86,9 +88,9 @@ void SolxpowInverter::
   SOLXPOW_4210.data.u8[3] = (datalayer.aggregate.current_dA >> 8);
 #endif  //SET_30K_OFFSET
 
-  // BMS Temperature (We dont have BMS temp, send max cell voltage instead)
-  SOLXPOW_4210.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + 1000) & 0x00FF);
-  SOLXPOW_4210.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + 1000) >> 8);
+  // BMS Temperature
+  SOLXPOW_4210.data.u8[4] = ((bms_temperature_dC + 1000) & 0x00FF);
+  SOLXPOW_4210.data.u8[5] = ((bms_temperature_dC + 1000) >> 8);
 
   //Maxvoltage (eg 400.0V = 4000 , 16bits long) Charge Cutoff Voltage
   SOLXPOW_4220.data.u8[0] = (charge_cutoff_voltage_dV & 0x00FF);
@@ -153,9 +155,9 @@ void SolxpowInverter::
   SOLXPOW_4210.data.u8[3] = (datalayer.aggregate.current_dA & 0x00FF);
 #endif  //SET_30K_OFFSET
 
-  // BMS Temperature (We dont have BMS temp, send max cell voltage instead)
-  SOLXPOW_4210.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + 1000) >> 8);
-  SOLXPOW_4210.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + 1000) & 0x00FF);
+  // BMS Temperature
+  SOLXPOW_4210.data.u8[4] = ((bms_temperature_dC + 1000) >> 8);
+  SOLXPOW_4210.data.u8[5] = ((bms_temperature_dC + 1000) & 0x00FF);
 
   //Maxvoltage (eg 400.0V = 4000 , 16bits long) Charge Cutoff Voltage
   SOLXPOW_4220.data.u8[0] = (charge_cutoff_voltage_dV >> 8);

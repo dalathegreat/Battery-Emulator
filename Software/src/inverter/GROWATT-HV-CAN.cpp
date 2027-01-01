@@ -1,6 +1,7 @@
 #include "GROWATT-HV-CAN.h"
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 
 /* TODO:
 This protocol has been tested with SPH10000THBL3-UP Inverter
@@ -155,9 +156,11 @@ void GrowattHvInverter::
     GROWATT_3150.data.u8[0] = (datalayer.aggregate.min_design_voltage_dV >> 8);
     GROWATT_3150.data.u8[1] = (datalayer.aggregate.min_design_voltage_dV & 0x00FF);
   }
-  //Main control unit temperature (0.1C) [-40 to 120*C]
-  GROWATT_3150.data.u8[2] = (datalayer.aggregate.temperature_max_dC >> 8);
-  GROWATT_3150.data.u8[3] = (datalayer.aggregate.temperature_max_dC & 0x00FF);
+  //Main control unit temperature (0.1C) [-40 to 120*C]. Batteries don't report it, so it is that of the sensor picked
+  //for it, or the max cell temperature
+  const int16_t control_unit_temperature_dC = inverter_temperature_dC(datalayer.aggregate.temperature_max_dC);
+  GROWATT_3150.data.u8[2] = (control_unit_temperature_dC >> 8);
+  GROWATT_3150.data.u8[3] = (control_unit_temperature_dC & 0x00FF);
   //Total number of cells
   GROWATT_3150.data.u8[4] = (total_cells >> 8);
   GROWATT_3150.data.u8[5] = (total_cells & 0x00FF);

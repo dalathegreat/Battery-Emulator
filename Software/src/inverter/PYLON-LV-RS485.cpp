@@ -2,6 +2,7 @@
 #include "../battery/BATTERIES.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../devboard/hal/hal.h"
 #include "../devboard/utils/events.h"
 #include "INVERTERS.h"
@@ -30,6 +31,8 @@ void PylonLV485InverterProtocol::update_values() {
   // Both datalayer and protocol use tenths of a degree. Only add the Kelvin offset
   // (2731.5 dK, truncated to match the integer wire format), do not scale again.
   temp_deci_k = datalayer.aggregate.temperature_max_dC + 2731;
+  // Batteries don't report the temperature of the BMS, so it is that of the sensor picked for it, or the max temp
+  bms_temp_deci_k = inverter_temperature_dC(datalayer.aggregate.temperature_max_dC) + 2731;
 
   max_cell_v = datalayer.aggregate.cell_max_voltage_mV;
 
@@ -161,9 +164,9 @@ void PylonLV485InverterProtocol::handle_get_analog_value() {
   uint16_t avg_mosfet_temp = temp_deci_k;
   uint16_t max_mosfet_temp = temp_deci_k;
   uint16_t min_mosfet_temp = temp_deci_k;
-  uint16_t avg_bms_temp = temp_deci_k;
-  uint16_t max_bms_temp = temp_deci_k;
-  uint16_t min_bms_temp = temp_deci_k;
+  uint16_t avg_bms_temp = bms_temp_deci_k;
+  uint16_t max_bms_temp = bms_temp_deci_k;
+  uint16_t min_bms_temp = bms_temp_deci_k;
 
   // Override with real datalayer values if available
   if (datalayer.aggregate.cell_max_voltage_mV > 0)

@@ -68,9 +68,11 @@ extern int16_t qnhck_zero_tempco_uV_per_C;
 // in uV/°C, held to the setting's limits.
 int16_t qnhck_tempco_uV_per_C(float mV_per_C);
 
-// The temperature the zero point is compensated by: midway between the coldest and the warmest
-// reading of the batteries, in deci-°C. False while no battery reports one, and for a reading
-// outside the sensor's operating range of -25 to +85 °C.
+// The temperatures the zero point can be compensated by, in deci-°C: that of the temperature sensor
+// picked in the settings or, while there is none, midway between the coldest and the warmest reading
+// of the batteries. False without a reading, and for one outside the current sensor's operating range
+// of -25 to +85 °C.
+bool qnhck_ambient_temperature_dC(int16_t& temperature_dC);
 bool qnhck_battery_temperature_dC(int16_t& temperature_dC);
 
 // How far the zero point has moved, in uV, since it was measured at baseline_dC
@@ -141,10 +143,14 @@ class Qnhck2_16Shunt : public Shunt {
   bool auto_zero_rejected = false;       // This opening measured one that cannot be, already logged
   bool zero_known = false;               // Measured since boot. Only needed with automatic calibration
 
-  // The batteries' temperature as the zero point was measured, which the temperature compensation
-  // works from. Not known if no battery reported one then: the zero point is used as measured.
-  int16_t zero_temperature_dC = 0;
-  bool zero_temperature_known = false;
+  // The temperatures as the zero point was measured, which the temperature compensation works from.
+  // Both are kept, as each is only compared with a later one of its own: the air around the clamp may
+  // be 20 °C away from the batteries, which is no drift. Not known if there was no reading then, and
+  // without either the zero point is used as measured.
+  int16_t zero_ambient_dC = 0;
+  int16_t zero_battery_dC = 0;
+  bool zero_ambient_known = false;
+  bool zero_battery_known = false;
 
   static bool no_current_can_flow();
   void track_zero(uint32_t now, uint32_t sample_mV);

@@ -45,6 +45,7 @@ class PylonLV485InverterProtocol : public Rs485InverterProtocol {
   uint16_t voltage_mv = 48000;          // 48V default
   int16_t current_ca = 100;             // 1A default
   uint16_t temp_deci_k = 2980;          // 25°C default (K*10)
+  uint16_t bms_temp_deci_k = 2980;      // 25°C default (K*10)
   uint16_t max_cell_v = 3350;           // 3.35V default
   uint16_t min_cell_v = 3350;           // 3.35V default
   uint16_t max_charge_v_mv = 52000;     // 52V default

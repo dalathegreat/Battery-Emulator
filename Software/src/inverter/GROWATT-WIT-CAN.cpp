@@ -1,6 +1,7 @@
 #include "GROWATT-WIT-CAN.h"
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 
 /* GROWATT BATTERY BMS CAN COMMUNICATION PROTOCOL V1.1 2024.7.19
  *
@@ -343,9 +344,12 @@ void GrowattWitInverter::update_values() {
   GROWATT_1ACD.data.u8[4] = (temp_min_raw & 0xFF);
   GROWATT_1ACD.data.u8[5] = (temp_min_raw >> 8);
 
-  // Byte 6-7: Environment Temp (use min temp as approximation)
-  GROWATT_1ACD.data.u8[6] = (temp_min_raw & 0xFF);
-  GROWATT_1ACD.data.u8[7] = (temp_min_raw >> 8);
+  // Byte 6-7: Environment Temp (the sensor picked for it, or min temp as approximation)
+  // Clamp to valid range: -40°C to 125°C
+  int32_t temp_env_calc = inverter_temperature_dC(temp_min_dC) + TEMP_OFFSET_DC;
+  uint16_t temp_env_raw = (temp_env_calc < 0) ? 0 : (temp_env_calc > 1650) ? 1650 : (uint16_t)temp_env_calc;
+  GROWATT_1ACD.data.u8[6] = (temp_env_raw & 0xFF);
+  GROWATT_1ACD.data.u8[7] = (temp_env_raw >> 8);
 
   /* ============================================================
    * 1ACE: Max Cell Voltage (100ms cycle)

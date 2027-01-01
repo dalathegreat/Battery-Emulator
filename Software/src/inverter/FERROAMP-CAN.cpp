@@ -1,6 +1,7 @@
 #include "FERROAMP-CAN.h"
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/dallas_temp/temperature_source.h"
 #include "../inverter/INVERTERS.h"
 
 /*Ferroamp uses a Pylon variant with Inverted HighLow bytes, and 30K offset on some values. We also send batch1 instead of batch0 for this protocol*/
@@ -113,9 +114,11 @@ void FerroampCanInverter::
   FERROAMP_4211.data.u8[2] = ((datalayer.aggregate.current_dA + 30000) & 0x00FF);
   FERROAMP_4211.data.u8[3] = ((datalayer.aggregate.current_dA + 30000) >> 8);
 
-  // BMS Temperature (We dont have BMS temp, send max cell temperature instead)
-  FERROAMP_4211.data.u8[4] = ((datalayer.aggregate.temperature_max_dC + TEMPERATURE_OFFSET_dC) & 0x00FF);
-  FERROAMP_4211.data.u8[5] = ((datalayer.aggregate.temperature_max_dC + TEMPERATURE_OFFSET_dC) >> 8);
+  // BMS Temperature (We dont have BMS temp, send that of the sensor picked for it, or max cell temperature instead)
+  const uint16_t bms_temperature_offset_dC =
+      inverter_temperature_dC(datalayer.aggregate.temperature_max_dC) + TEMPERATURE_OFFSET_dC;
+  FERROAMP_4211.data.u8[4] = (bms_temperature_offset_dC & 0x00FF);
+  FERROAMP_4211.data.u8[5] = (bms_temperature_offset_dC >> 8);
 
   //Maxvoltage (eg 400.0V = 4000 , 16bits long) Discharge Cutoff Voltage
   FERROAMP_4221.data.u8[0] = (datalayer.aggregate.max_design_voltage_dV & 0x00FF);
@@ -179,7 +182,6 @@ void FerroampCanInverter::
   FERROAMP_42B1.data.u8[7] = FERROAMP_4211.data.u8[7];
 
   //42C1 mirrors BMS temperature and voltage limits
-  uint16_t bms_temperature_offset_dC = datalayer.aggregate.temperature_max_dC + TEMPERATURE_OFFSET_dC;
   FERROAMP_42C1.data.u8[0] = (bms_temperature_offset_dC & 0x00FF);
   FERROAMP_42C1.data.u8[1] = (bms_temperature_offset_dC >> 8);
   FERROAMP_42C1.data.u8[2] = 0;
