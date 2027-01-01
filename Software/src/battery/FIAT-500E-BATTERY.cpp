@@ -385,13 +385,24 @@ uint16_t Fiat500eBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t
       }
       break;
     case DID_NOMINAL_CAPACITY:
-      if (length >= 5 && number_of_cells == 0) {
-        nominal_capacity_dAh = (data[3] << 8) | data[4];
-        if (nominal_capacity_dAh == 600) {
-          set_variant(108, 23800);
-        } else if (nominal_capacity_dAh == 1200) {
-          set_variant(96, 42000);
-        }  // anything else: stay unidentified (no current allowed), shown on the status page
+      if (length >= 5) {
+        timer_unknown_1 = data[0];  // 0.2 hours/LSB, unknown purpose
+        timer_unknown_2 = data[1];  // 0.2 hours/LSB, unknown purpose
+        if (number_of_cells == 0) {
+          nominal_capacity_dAh = (data[3] << 8) | data[4];
+          if (nominal_capacity_dAh == 600) {
+            set_variant(108, 23800);
+          } else if (nominal_capacity_dAh == 1200) {
+            set_variant(96, 42000);
+          }  // anything else: stay unidentified (no current allowed), shown on the status page
+        }
+      }
+      if (length >= 9) {
+        unknown_A61F = data[7] * (100 / 255);  //Same value as A61F (Value × 255/100)
+        unknown_A623 = data[8] * (100 / 255);
+        ;  //Same value as A623 (10000 / Value) × 255/100))
+        minimum_cell_capacity_SOH_estimate_A624 = data[9] * (100 / 255);
+        ;  //(Value/255 − 57`, then ×`255/100`)
       }
       break;
     case DID_SOH: {
@@ -412,6 +423,11 @@ uint16_t Fiat500eBattery::handle_pid(uint16_t pid, uint32_t value, const uint8_t
       if (length >= 27) {
         balancing_cells = data[26];
         balancing_cells_read = true;
+      }
+      break;
+    case DID_CELL_TEMPERATURE_SENSORS:
+      if (length >= 1) {
+        // Handle cell temperature sensor data
       }
       break;
     default:
@@ -601,6 +617,7 @@ void Fiat500eBattery::setup(void) {
       0xB00A,
       0xB00B,
       0xB00C,
+      DID_CELL_TEMPERATURE_SENSORS,
   };
   set_pid_scan_list(pid_scan_list, sizeof(pid_scan_list) / sizeof(pid_scan_list[0]));
 }
