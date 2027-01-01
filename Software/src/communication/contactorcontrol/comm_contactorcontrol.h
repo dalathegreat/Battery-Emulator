@@ -81,6 +81,15 @@ void handle_contactors_battery2();
  */
 void handle_contactors_battery3();
 
+/**
+ * @brief Open the contactors of all batteries and wait for them to drop out. Only right before a restart
+ *
+ * @param[in] void
+ *
+ * @return void
+ */
+void open_contactors_before_restart();
+
 // True when init_contactors() drives BMS_POWER (i.e. the pin is actively controlled).
 bool bms_power_is_active();
 
