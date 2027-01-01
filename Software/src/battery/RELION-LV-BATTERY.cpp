@@ -91,7 +91,7 @@ void RelionBattery::update_values() {
 
   //We have not found allowed charge power yet. Estimate it for now absed on UI setting. TODO. remove this once found
   // Charge power is manually set from webserver, and ramped down at high soc from inverter function
-  datalayer.battery.status.max_charge_power_W = datalayer.battery.status.override_charge_power_W;
+  datalayer_battery->status.max_charge_power_W = datalayer.battery.status.override_charge_power_W;
 
   datalayer_battery->status.temperature_min_dC = min_cell_temperature * 10;
 
