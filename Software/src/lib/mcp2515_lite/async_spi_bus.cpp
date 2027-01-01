@@ -3,6 +3,7 @@
 
 #include "driver/gpio.h"
 #include "esp_cpu.h"
+#include "esp_timer.h"
 #include "esp_attr.h"
 #include "esp_intr_alloc.h"
 #include "hal/gpio_ll.h"
@@ -30,11 +31,38 @@ struct StatScope {
 #define STAT_SCOPE()
 #endif
 
+#ifndef SMALL_FLASH_DEVICE  // The SPI metrics page is left out of the small flash devices
+// A scope in the interrupt or run code longer than this was preempted or moved
+// to the other core, whose cycle counter is not the same, so it is not counted.
+#define CPU_SCOPE_MAX_CYCLES 500000
+
+// Adds the CPU cycles until the end of the scope to a bus's metrics
+struct CpuScope {
+  uint32_t& cycles;
+  const uint32_t start;
+  inline __attribute__((always_inline)) explicit CpuScope(uint32_t& counter)
+      : cycles(counter), start(esp_cpu_get_cycle_count()) {}
+  inline __attribute__((always_inline)) ~CpuScope() {
+    const uint32_t n = esp_cpu_get_cycle_count() - start;
+    if (n < CPU_SCOPE_MAX_CYCLES) {
+      // The interrupt can end its scope on one core while a task ends one on the other
+      __atomic_fetch_add(&cycles, n, __ATOMIC_RELAXED);
+    }
+  }
+};
+#define CPU_SCOPE(bus) CpuScope cpu_scope_((bus)->stats.cpu_cycles)
+#else
+#define CPU_SCOPE(bus)
+#endif  // SMALL_FLASH_DEVICE
+
 // GPIO pin register fields
 #define PIN_INT_TYPE_M (7u << 7)
 #define PIN_INT_TYPE_NEGEDGE (2u << 7)
 #define PIN_INT_ENA_S 13
 #define PIN_INT_ENA_M (0x1Fu << PIN_INT_ENA_S)
+
+// Every bus in use, by SPI host
+static AsyncSpiBus* s_buses[SOC_SPI_PERIPH_NUM];
 
 // INT pins (all buses)
 static AsyncSpiDevice* s_int_devs[2 * ASYNC_SPI_BUS_MAX_DEVICES];
@@ -50,12 +78,11 @@ static void routeOutput(int pin, uint32_t signal) {
 }
 
 AsyncSpiBus* AsyncSpiBus::get(spi_host_device_t host, int sck, int mosi, int miso) {
-  static AsyncSpiBus* buses[SOC_SPI_PERIPH_NUM];
   if (host < SPI2_HOST || host >= SOC_SPI_PERIPH_NUM) {
     return nullptr;
   }
-  if (buses[host]) {
-    return buses[host];
+  if (s_buses[host]) {
+    return s_buses[host];
   }
   // Enables and resets the peripheral, and stops anyone else using it
   if (!spicommon_periph_claim(host, "async_spi_bus")) {
@@ -80,6 +107,12 @@ AsyncSpiBus* AsyncSpiBus::get(spi_host_device_t host, int sck, int mosi, int mis
 
   AsyncSpiBus* b = new AsyncSpiBus();
   b->_hw = hw;
+#ifndef SMALL_FLASH_DEVICE
+  b->_host = host;
+  b->_sck = sck;
+  b->_mosi = mosi;
+  b->_miso = miso;
+#endif  // SMALL_FLASH_DEVICE
   b->_transfer_lock = xSemaphoreCreateMutex();
   spi_ll_clear_int_stat(hw);
   spi_ll_enable_int(hw);
@@ -91,7 +124,7 @@ AsyncSpiBus* AsyncSpiBus::get(spi_host_device_t host, int sck, int mosi, int mis
     spicommon_periph_free(host);
     return nullptr;
   }
-  buses[host] = b;
+  s_buses[host] = b;
   return b;
 }
 
@@ -195,9 +228,21 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::intIsr(void* arg) {
   // Clear flags first, so an edge during the runs isn't lost
   REG_WRITE(GPIO_STATUS_W1TC_REG, st[0]);
   REG_WRITE(GPIO_STATUS1_W1TC_REG, st[1]);
+#ifndef SMALL_FLASH_DEVICE
+  uint32_t now = 0;
+#endif  // SMALL_FLASH_DEVICE
   for (AsyncSpiDevice* d : s_int_devs) {
     // Check if this device's INT pin triggered the interrupt
     if (d && (st[d->int_pin >> 5] & (1u << (d->int_pin & 31)))) {
+#ifndef SMALL_FLASH_DEVICE
+      d->stat_int_edges++;
+      if (d->bus->_timing && !d->int_at) {
+        if (!now) {
+          now = (uint32_t)esp_timer_get_time() | 1;
+        }
+        d->int_at = now;
+      }
+#endif  // SMALL_FLASH_DEVICE
       // Request a step for this device if so
       d->bus->requestStep(d);
     }
@@ -207,6 +252,9 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::intIsr(void* arg) {
 void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::applyClock(const AsyncSpiDevice* dev) {
   if (dev->clock_reg != _clock_reg) {
     _clock_reg = dev->clock_reg;
+#ifndef SMALL_FLASH_DEVICE
+    _bit_cycles = asyncSpiBitCycles(_clock_reg);
+#endif  // SMALL_FLASH_DEVICE
     spi_ll_clock_val_t reg = dev->clock_reg;
     spi_ll_master_set_clock_by_reg(_hw, &reg);
   }
@@ -220,9 +268,47 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::requestStep(AsyncSpiDevice* dev) {
   portEXIT_CRITICAL_SAFE(&_mux);
   if (start) {
     STAT_SCOPE();
+    CPU_SCOPE(this);
     run();
   }
 }
+
+#ifndef SMALL_FLASH_DEVICE
+AsyncSpiBus* AsyncSpiBus::find(spi_host_device_t host) {
+  return host >= SPI2_HOST && host < SOC_SPI_PERIPH_NUM ? s_buses[host] : nullptr;
+}
+
+// While timing: count busy time up to now, and close the 100 ms window it falls in when that has run out
+void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::addBusy(uint32_t us, uint32_t now) {
+  stats.busy_us += us;
+  _window_busy += us;
+  const uint32_t window = now - _window_start;
+  if (window >= 100000) {
+    const uint32_t permille = _window_busy >= window ? 1000 : _window_busy / (window / 1000);
+    if (permille > stats.peak_permille) {
+      stats.peak_permille = permille;
+    }
+    _window_start = now;
+    _window_busy = 0;
+  }
+}
+
+void AsyncSpiBus::setTiming(bool on) {
+  if (on && !_timing) {
+    for (AsyncSpiDevice* d : _devs) {
+      if (d) {
+        d->int_at = 0;
+        d->stat_max_wait_us = 0;
+      }
+    }
+    stats.peak_permille = 0;
+    _window_start = (uint32_t)esp_timer_get_time();
+    _window_busy = 0;
+    _timing_gen++;
+  }
+  _timing = on;
+}
+#endif  // SMALL_FLASH_DEVICE
 
 // Increment or decrement the hold count - if held, new runs won't be started
 // (but an active one will be allowed to finish)
@@ -234,6 +320,7 @@ void AsyncSpiBus::hold(bool on) {
   portEXIT_CRITICAL(&_mux);
   if (start) {
     STAT_SCOPE();
+    CPU_SCOPE(this);
     run();  // Runs requested meanwhile
   }
   while (on && _busy) {
@@ -244,19 +331,29 @@ void AsyncSpiBus::hold(bool on) {
 void AsyncSpiBus::transferBlocking(AsyncSpiDevice* dev, uint8_t* buf, size_t len) {
   xSemaphoreTake(_transfer_lock, portMAX_DELAY);
   hold(true);
+#ifndef SMALL_FLASH_DEVICE
+  const uint32_t held_at = _timing ? (uint32_t)esp_timer_get_time() : 0;
+#endif  // SMALL_FLASH_DEVICE
   applyClock(dev);
   gpio_ll_set_level(&GPIO, dev->cs, 0);
   // The hardware SPI buffer only holds 64 bytes at a time, so we may need to
   // send in chunks.
   for (size_t off = 0; off < len; off += 64) {
     const size_t n = len - off < 64 ? len - off : 64;
-    startChunk(buf + off, n);
+    startChunk(dev, buf + off, n);
     // Busy-wait while the transfer is in progress
     while (_hw->cmd.usr) {
     }
     readChunk(buf + off, n);
   }
   gpio_ll_set_level(&GPIO, dev->cs, 1);
+#ifndef SMALL_FLASH_DEVICE
+  if (held_at && _timing) {
+    // No run is active while the bus is held
+    const uint32_t now = (uint32_t)esp_timer_get_time();
+    addBusy(now - held_at, now);
+  }
+#endif  // SMALL_FLASH_DEVICE
   hold(false);
   xSemaphoreGive(_transfer_lock);
 }
@@ -267,16 +364,26 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::startTransfer(const uint8_t* tx, u
   _len = len;
   _keep_cs = keep_cs;
   gpio_ll_set_level(&GPIO, _cur->cs, 0);
-  startChunk(tx, len);
+  startChunk(_cur, tx, len);
 }
 
 // Trigger an SPI transfer for a single chunk (of up to 64 bytes), returns immediately
-void IRAM_ATTR __attribute__((noinline)) AsyncSpiBus::startChunk(const uint8_t* tx, size_t n) {
+void IRAM_ATTR __attribute__((noinline)) AsyncSpiBus::startChunk([[maybe_unused]] AsyncSpiDevice* dev,
+                                                                 const uint8_t* tx, size_t n) {
   spi_ll_set_mosi_bitlen(_hw, n * 8);
   spi_ll_set_miso_bitlen(_hw, n * 8);
   spi_ll_write_buffer(_hw, tx, n * 8);
   spi_ll_apply_config(_hw);
   spi_ll_user_start(_hw);
+#ifndef SMALL_FLASH_DEVICE
+  // Counted while the transfer runs, so it takes no time from the bus
+  const uint32_t wire = n * 8 * _bit_cycles;
+  stats.transfers++;
+  stats.bytes += n;
+  stats.wire_cycles += wire;
+  dev->stat_transfers++;
+  dev->stat_wire_cycles += wire;
+#endif  // SMALL_FLASH_DEVICE
 }
 
 // Copy the received n bytes from the hardware SPI buffer into rx.
@@ -291,6 +398,19 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::run() {
       // A transaction is active and we've stepped it, the rest happens in the ISR.
       return;
     }
+#ifndef SMALL_FLASH_DEVICE
+    // Busy time is counted at each handover, so a bus that never goes idle shows it too
+    uint32_t now = 0;
+    if (_timing) {
+      now = (uint32_t)esp_timer_get_time();
+      if (_busy_mark) {
+        addBusy(now - _busy_mark, now);
+      }
+      _busy_mark = now | 1;
+    } else {
+      _busy_mark = 0;
+    }
+#endif  // SMALL_FLASH_DEVICE
     // Find the next device wanting a go
     AsyncSpiDevice* next = nullptr;
     portENTER_CRITICAL_SAFE(&_mux);
@@ -307,12 +427,27 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::run() {
     // critical section. Otherwise the _cur write could conflict with one from
     // an interrupt and get overwritten with nullptr, and run() never gets
     // called again, and _busy never gets cleared.
+#ifndef SMALL_FLASH_DEVICE
+    if (!next) {
+      _busy_mark = 0;  // Before the bus is free: the next run starts its own count
+    }
+#endif  // SMALL_FLASH_DEVICE
     _busy = next != nullptr;
     _cur = next;
     portEXIT_CRITICAL_SAFE(&_mux);
     if (!next) {
       return;
     }
+#ifndef SMALL_FLASH_DEVICE
+    if (next->int_at) {
+      // An edge after now was taken counts as no wait
+      const int32_t waited = (int32_t)(now - next->int_at);
+      if (now && waited > (int32_t)next->stat_max_wait_us) {
+        next->stat_max_wait_us = waited;
+      }
+      next->int_at = 0;
+    }
+#endif  // SMALL_FLASH_DEVICE
     next->state = 0;
     applyClock(next);
   }
@@ -321,6 +456,7 @@ void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::run() {
 void IRAM_ATTR ASYNC_SPI_BUS_HOT AsyncSpiBus::isr(void* arg) {
   STAT_SCOPE();
   AsyncSpiBus* b = static_cast<AsyncSpiBus*>(arg);
+  CPU_SCOPE(b);
   if (!spi_ll_usr_is_done(b->_hw)) {
     return;
   }

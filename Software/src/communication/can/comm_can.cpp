@@ -74,6 +74,16 @@ static spi_host_device_t spi_host_for_bus(uint8_t arduino_bus) {
 #endif
 }
 
+#ifndef SMALL_FLASH_DEVICE  // The SPI metrics page is left out of the small flash devices
+// For the SPI metrics page: the name the settings give the interface, or a plain one where they show none
+static void label_spi_device(AsyncSpiDevice* dev, comm_interface iface, const char* fallback) {
+  const char* name = esp32hal->name_for_comm_interface(iface);
+  dev->label = name && *name ? name : fallback;
+}
+#else
+static inline void label_spi_device(AsyncSpiDevice*, comm_interface, const char*) {}
+#endif  // SMALL_FLASH_DEVICE
+
 static bool native_can_initialized = false;
 
 bool init_CAN() {
@@ -163,6 +173,7 @@ bool init_CAN() {
     }
 
     can2515 = new MCP2515_Lite(spi_host_for_bus(esp32hal->MCP2515_BUS()), sck_pin, mosi_pin, miso_pin, cs_pin, int_pin);
+    label_spi_device(can2515, comm_interface::CanAddonMcp2515, "CAN add-on");
 
     quartz_frequency = esp32hal->MCP2515_FREQ();
     if (quartz_frequency == 0) {
@@ -235,6 +246,9 @@ bool init_CAN() {
                                esp32hal->MCP2517_SDI(), esp32hal->MCP2517_SDO(), cs_pin, int_pin);
 
     logging.println("CAN FD add-on (ESP32+MCP2517) selected");
+    label_spi_device(
+        canfd, fdNativeIt != can_receivers.end() ? comm_interface::CanFdNative : comm_interface::CanFdAddonMcp2518,
+        "CAN FD add-on");
 
     // Data bit rate is 4x the arbitration bit rate. An f_osc of 0 autodetects.
     auto bitRate = (int)speed * 1000UL;
@@ -279,6 +293,7 @@ bool init_CAN() {
     auto bitRate = (int)speed * 1000UL;
     // Arbitration bit rate: 250/500 kbit/s, data bit rate: 1/2 Mbit/s
     settings2517_2 = {bitRate, bitRate * 4, esp32hal->MCP2517_FREQ2()};
+    label_spi_device(canfd_2, comm_interface::CanFdAddonMcp2518_2, "CAN FD add-on 2");
 
     if (!begin_canfd_2()) {
       return false;
