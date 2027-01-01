@@ -275,6 +275,8 @@
   XX(EVENT_WEB_403)                          \
   XX(EVENT_SUPPLY_BATTERY_LOW)               \
   XX(EVENT_SUPPLY_AC_FAULT)                  \
+  XX(EVENT_GPIO_EXPANDER_MISSING)            \
+  XX(EVENT_GPIO_EXPANDER_RESET)              \
   XX(EVENT_NOF_EVENTS)
 
 typedef enum { EVENTS_ENUM_TYPE(GENERATE_ENUM) } EVENTS_ENUM_TYPE;

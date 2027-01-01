@@ -30,6 +30,7 @@
 #endif
 #include "../espnow/espnow.h"
 #include "../hal/board_config.h"
+#include "../hal/io_pins.h"
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"
 #include "../network/local_peer.h"
@@ -2187,7 +2188,8 @@ static bool render_live(CheckedHtml& content) {
       if (datalayer.system.status.contactors_engaged == 0) {
         content += "<span style='color: red;'>OFF<br>(DISCONNECTED)</span>";
       } else if (datalayer.system.status.contactors_engaged == 1) {
-        if (pwm_contactor_control) {
+        if (contactor_uses_pwm(esp32hal->POSITIVE_CONTACTOR_PIN()) ||
+            contactor_uses_pwm(esp32hal->NEGATIVE_CONTACTOR_PIN())) {
           content += "<span style='color: green;'>Economized</span>";
         } else {
           content += "<span style='color: green;'>ON</span>";
@@ -2206,7 +2208,7 @@ static bool render_live(CheckedHtml& content) {
       }
       if (contactor_control_enabled_double_battery && battery2) {
         content += "<h4>Contactor for 2ⁿᵈ — state: ";
-        if (pwm_contactor_control) {
+        if (contactor_uses_pwm(esp32hal->SECOND_BATTERY_CONTACTORS_PIN())) {
           if (datalayer.system.status.contactors_battery2_engaged) {
             content += "<span style='color: green;'>Economized</span>";
           } else {
@@ -2215,7 +2217,7 @@ static bool render_live(CheckedHtml& content) {
         } else if (
             esp32hal->SECOND_BATTERY_CONTACTORS_PIN() !=
             GPIO_NUM_NC) {  // No PWM_CONTACTOR_CONTROL , we can read the pin and see feedback. Helpful if channel overloaded
-          if (digitalRead(esp32hal->SECOND_BATTERY_CONTACTORS_PIN()) == HIGH) {
+          if (io_read(esp32hal->SECOND_BATTERY_CONTACTORS_PIN()) == HIGH) {
             content += "<span style='color: green;'>ON</span>";
           } else {
             content += "<span style='color: red;'>OFF</span>";
@@ -2225,7 +2227,7 @@ static bool render_live(CheckedHtml& content) {
       }
       if (contactor_control_enabled_triple_battery && battery3) {
         content += "<h4>Contactor for 3ʳᵈ — state: ";
-        if (pwm_contactor_control) {
+        if (contactor_uses_pwm(esp32hal->TRIPLE_BATTERY_CONTACTORS_PIN())) {
           if (datalayer.system.status.contactors_battery3_engaged) {
             content += "<span style='color: green;'>Economized</span>";
           } else {
@@ -2234,7 +2236,7 @@ static bool render_live(CheckedHtml& content) {
         } else if (
             esp32hal->TRIPLE_BATTERY_CONTACTORS_PIN() !=
             GPIO_NUM_NC) {  // No PWM_CONTACTOR_CONTROL , we can read the pin and see feedback. Helpful if channel overloaded
-          if (digitalRead(esp32hal->TRIPLE_BATTERY_CONTACTORS_PIN()) == HIGH) {
+          if (io_read(esp32hal->TRIPLE_BATTERY_CONTACTORS_PIN()) == HIGH) {
             content += "<span style='color: green;'>ON</span>";
           } else {
             content += "<span style='color: red;'>OFF</span>";

@@ -85,6 +85,7 @@ void handle_psu_signals(const PsuSignals& signals) {
 #include <Arduino.h>
 #include "../../devboard/hal/board_config.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_pins.h"
 
 /* How long a new level has to hold before it counts. Rides out contact bounce and the mains
    flickers the supply itself bridges, and is nothing against the minutes a backup battery lasts
@@ -93,6 +94,7 @@ static const uint32_t PSU_SIGNAL_SETTLE_MS = 1000;
 
 struct PsuDebounce {
   const PsuInput* input = nullptr;  // nullptr: the board has no such port
+  bool first = true;                // not read yet
   bool asserted = false;            // the level that counts
   bool reading = false;             // the level last read
   uint32_t reading_since_ms = 0;
@@ -105,7 +107,7 @@ static void init_input(PsuDebounce& debounce, const PsuInput& input, const char*
   if (input.pin == GPIO_NUM_NC || !esp32hal->alloc_pins(name, input.pin)) {
     return;
   }
-  pinMode(input.pin, input.pull);
+  io_pin_mode(input.pin, input.pull);
   debounce.input = &input;
 }
 
@@ -114,34 +116,32 @@ void init_psu_monitor() {
   init_input(bat_low_debounce, board_config.psu_bat_low, "Power supply Bat. Low");
 }
 
-// The first read is taken as it is, so a board starting up during an outage reports it at once.
-static void debounce_input(PsuDebounce& debounce, uint32_t now, bool first) {
-  if (debounce.input == nullptr) {
-    return;
+// The first read is taken as it is, so a board starting up during an outage reports it at once. Returns false without
+// an input, and while it is on a GPIO expander that has not answered yet.
+static bool debounce_input(PsuDebounce& debounce, uint32_t now) {
+  if (debounce.input == nullptr || !io_settled(debounce.input->pin)) {
+    return false;
   }
-  const bool asserted = (digitalRead(debounce.input->pin) == LOW) == debounce.input->active_low;
-  if (first || asserted != debounce.reading) {
+  const bool asserted = (io_read(debounce.input->pin) == LOW) == debounce.input->active_low;
+  if (debounce.first || asserted != debounce.reading) {
     debounce.reading = asserted;
     debounce.reading_since_ms = now;
   }
-  if (first || now - debounce.reading_since_ms >= PSU_SIGNAL_SETTLE_MS) {
+  if (debounce.first || now - debounce.reading_since_ms >= PSU_SIGNAL_SETTLE_MS) {
     debounce.asserted = debounce.reading;
   }
+  debounce.first = false;
+  return true;
 }
 
 void monitor_psu() {
   if (ac_ok_debounce.input == nullptr && bat_low_debounce.input == nullptr) {
     return;
   }
-  static bool first = true;
   const uint32_t now = millis();
-  debounce_input(ac_ok_debounce, now, first);
-  debounce_input(bat_low_debounce, now, first);
-  first = false;
-
   PsuSignals signals;
-  signals.has_ac_ok = ac_ok_debounce.input != nullptr;
-  signals.has_bat_low = bat_low_debounce.input != nullptr;
+  signals.has_ac_ok = debounce_input(ac_ok_debounce, now);
+  signals.has_bat_low = debounce_input(bat_low_debounce, now);
   signals.ac_ok = !signals.has_ac_ok || ac_ok_debounce.asserted;
   signals.bat_low = signals.has_bat_low && bat_low_debounce.asserted;
   handle_psu_signals(signals);

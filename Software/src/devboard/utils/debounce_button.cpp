@@ -1,4 +1,5 @@
 #include "debounce_button.h"
+#include "../hal/io_pins.h"
 
 // Function to initialize the debounced button with pin, switch type, and debounce delay
 void initDebouncedButton(DebouncedButton& button, int pin, SwitchType type, unsigned long debounceDelay) {
@@ -8,11 +9,11 @@ void initDebouncedButton(DebouncedButton& button, int pin, SwitchType type, unsi
   button.lastButtonState = (type == NC) ? HIGH : LOW;  // NC starts HIGH, NO starts LOW
   button.buttonState = button.lastButtonState;
   button.switchType = type;
-  pinMode(pin, INPUT);  // Setup pin mode
+  io_pin_mode(pin, INPUT);  // Setup pin mode
 }
 
 ButtonState debounceButton(DebouncedButton& button, unsigned long& timeSincePress) {
-  int reading = digitalRead(button.pin);
+  int reading = io_read(button.pin);
 
   // If the button state has changed due to noise or a press
   if (reading != button.lastButtonState) {

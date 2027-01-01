@@ -1,6 +1,7 @@
 #ifndef SMALL_FLASH_DEVICE  // CHAdeMO is left out of the small flash devices
 #include "CHADEMO-BATTERY.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/utils/events.h"
 #include "../shunt/Shunt.h"
 #include "CHADEMO-CT.h"
@@ -629,8 +630,8 @@ void ChademoBattery::transmit_can(unsigned long currentMillis) {
  */
 void ChademoBattery::handle_chademo_sequence() {
 
-  precharge_low = digitalRead(precharge) == LOW;
-  positive_high = digitalRead(positive_contactor) == HIGH;
+  precharge_low = io_read(precharge) == LOW;
+  positive_high = io_read(positive_contactor) == HIGH;
   contactors_ready = precharge_low && positive_high;
 
   vehicle_permission = digitalRead(pin4);

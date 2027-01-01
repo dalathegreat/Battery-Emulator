@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "../utils/types.h"
+#include "io_expander.h"
 
 // Paths on the filesystem partition. The active file is board.json; the two
 // others exist so that neither a bad upload nor a firmware upgrade that
@@ -127,6 +128,9 @@ struct BoardConfig {
   uint8_t led_max_brightness = 40;
   bool led_grb = false;  // red and green swapped, as on the WS2812D-F5
 
+  // GPIO expanders. Their pins are numbered by their place in this list, see io_pins.h.
+  std::vector<IoExpanderConfig> expanders;
+
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;
   gpio_num_t display_scl = GPIO_NUM_NC;
@@ -236,18 +240,33 @@ struct BoardConfig {
   // a bus with no pins behind it stays out of the dropdowns.
   const char* name_for_interface(comm_interface iface) const;
 
-  // Outputs whose hardware is active low, one bit per GPIO. OUTPUT_LEVEL() in
-  // pin_levels.h flips the level the firmware drives on these.
+  // Outputs whose hardware is active low, one bit per GPIO; those on an expander are marked there instead.
+  // OUTPUT_LEVEL() in pin_levels.h flips the level the firmware drives on these.
   uint64_t active_low_pins = 0;
 
   void set_active_low(gpio_num_t pin) {
-    if (pin != GPIO_NUM_NC) {
+    if (io_on_expander(pin)) {
+      mark_on_expander(pin, &IoExpanderConfig::active_low);
+    } else if (pin != GPIO_NUM_NC) {
       active_low_pins |= 1ULL << pin;
     }
   }
 
+  // Marks a pin in one of its expander's masks. Does nothing for a pin of the ESP32.
+  void mark_on_expander(gpio_num_t pin, uint16_t IoExpanderConfig::* mask) {
+    if (io_on_expander(pin)) {
+      expanders[expander_of(pin)].*mask |= 1 << expander_bit(pin);
+    }
+  }
+
   uint8_t output_level(int pin, uint8_t level) const {
-    bool inverted = pin >= 0 && pin < 64 && ((active_low_pins >> pin) & 1);
+    bool inverted = false;
+    if (io_on_expander(pin)) {
+      const size_t index = expander_of(pin);  // Out of range once a factory reset has cleared the config
+      inverted = index < expanders.size() && ((expanders[index].active_low >> expander_bit(pin)) & 1);
+    } else {
+      inverted = pin >= 0 && pin < 64 && ((active_low_pins >> pin) & 1);
+    }
     return inverted ? !level : level;
   }
 

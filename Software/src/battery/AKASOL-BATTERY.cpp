@@ -1,5 +1,6 @@
 #include "AKASOL-BATTERY.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/utils/events.h"
 
 /* ============================================================================
@@ -85,19 +86,19 @@
 // GPIO_NUM_NC, so the driver still runs CAN-only on such hardware.
 void AkasolBattery::set_kl30(bool state) {
   if (pin_kl30 != GPIO_NUM_NC) {
-    digitalWrite(pin_kl30, state ? HIGH : LOW);
+    io_write(pin_kl30, state ? HIGH : LOW);
   }
 }
 
 void AkasolBattery::set_kl15_wake(bool state) {
   if (pin_kl15_wake != GPIO_NUM_NC) {
-    digitalWrite(pin_kl15_wake, state ? HIGH : LOW);
+    io_write(pin_kl15_wake, state ? HIGH : LOW);
   }
 }
 
 void AkasolBattery::set_kl30_safe(bool state) {
   if (pin_kl30_safe != GPIO_NUM_NC) {
-    digitalWrite(pin_kl30_safe, state ? HIGH : LOW);
+    io_write(pin_kl30_safe, state ? HIGH : LOW);
   }
 }
 
@@ -119,16 +120,16 @@ void AkasolBattery::setup() {
   // Drive everything low before anything else, so the start-up sequence always
   // begins from a known state.
   if (pin_kl30_safe != GPIO_NUM_NC) {
-    pinMode(pin_kl30_safe, OUTPUT);
-    digitalWrite(pin_kl30_safe, LOW);
+    io_pin_mode(pin_kl30_safe, OUTPUT);
+    io_write(pin_kl30_safe, LOW);
   }
   if (pin_kl30 != GPIO_NUM_NC) {
-    pinMode(pin_kl30, OUTPUT);
-    digitalWrite(pin_kl30, LOW);
+    io_pin_mode(pin_kl30, OUTPUT);
+    io_write(pin_kl30, LOW);
   }
   if (pin_kl15_wake != GPIO_NUM_NC) {
-    pinMode(pin_kl15_wake, OUTPUT);
-    digitalWrite(pin_kl15_wake, LOW);
+    io_pin_mode(pin_kl15_wake, OUTPUT);
+    io_write(pin_kl15_wake, LOW);
   }
 
   strncpy(datalayer.system.info.battery_protocol, Name, 63);

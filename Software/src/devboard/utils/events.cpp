@@ -5,6 +5,7 @@
 #include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_expander.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 
@@ -305,6 +306,8 @@ void init_events(void) {
   events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_GPIO_EXPANDER_MISSING].level = EVENT_LEVEL_ERROR;
+  events.entries[EVENT_GPIO_EXPANDER_RESET].level = EVENT_LEVEL_ERROR;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -761,6 +764,16 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_SUPPLY_AC_FAULT:
       return "Power supply reports AC mains failure. The emulator is running from the supply's backup battery.";
 #endif  // HW_UNIFIED
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
+    // Only the Unified firmware has GPIO expanders
+    case EVENT_GPIO_EXPANDER_MISSING:
+      return String("GPIO expander ") + io_expander_id(events.entries[event].data) +
+             " does not respond. Check its power supply, its wiring and its address!";
+    case EVENT_GPIO_EXPANDER_RESET:
+      return String("GPIO expander ") + io_expander_id(events.entries[event].data) +
+             " was reset, which switched off its outputs. Contactors that it opened this way stay open until a "
+             "reboot. Check its power supply!";
+#endif  // HW_UNIFIED || UNIT_TEST
     default:
       return "";
   }

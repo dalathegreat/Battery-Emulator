@@ -11,6 +11,7 @@
 #include "board_config.h"
 #include "driver/gpio.h"
 #include "hw_unified.h"
+#include "io_expander.h"
 #include "spi_bus.h"
 #elif defined(HW_LILYGO)
 #include "hw_lilygo.h"
@@ -58,6 +59,7 @@ void init_hal() {
 #endif
   esp32hal = new UnifiedHal();
   park_spi_chip_selects();
+  init_io_expanders();
 #elif defined(HW_LILYGO)
   esp32hal = new LilyGoHal();
 #elif defined(HW_LILYGO2CAN)

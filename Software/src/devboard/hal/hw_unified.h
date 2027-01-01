@@ -92,7 +92,9 @@ class UnifiedHal : public Esp32Hal {
   virtual gpio_num_t TRIPLE_BATTERY_CONTACTORS_PIN() { return board_config.third_battery; }
 
   virtual std::vector<gpio_num_t> reset_hold_pins() {
-    if (board_config.bms_power_reset_hold && board_config.bms_power != GPIO_NUM_NC) {
+    // On a GPIO expander there is no pad to latch, see hold_io_expander_outputs()
+    if (board_config.bms_power_reset_hold && board_config.bms_power != GPIO_NUM_NC &&
+        !io_on_expander(board_config.bms_power)) {
       return {board_config.bms_power};
     }
     return {};
