@@ -139,6 +139,7 @@ uint32_t millis();
 void set_millis64(uint64_t time);
 
 void delay(unsigned long ms);
+extern void (*delay_hook)(unsigned long ms);  // Test-only: called by delay() when set
 void delayMicroseconds(unsigned long us);
 int max(int a, int b);
 
@@ -172,6 +173,8 @@ struct PinWrite {
 void clear_pin_writes();
 const std::vector<PinWrite>& get_pin_writes();
 
+extern void (*restart_hook)();  // Test-only: called by ESP.restart() when set
+
 class ESPClass {
  public:
   size_t getFlashChipSize() {
@@ -181,7 +184,11 @@ class ESPClass {
   }
 
   uint64_t getEfuseMac() { return 0xAABBCCDDEEFFULL; }
-  void restart() {}
+  void restart() {
+    if (restart_hook) {
+      restart_hook();
+    }
+  }
 };
 
 extern ESPClass ESP;

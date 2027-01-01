@@ -3,6 +3,7 @@
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
 #endif  // SMALL_FLASH_DEVICE
+#include "../../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/utils/logging.h"
@@ -779,6 +780,7 @@ void update_restart_progress() {
     uint32_t elapsed = now - emulator_restart_request_millis;
     // Restart after 5s if the emulator has paused. Always restart after 10s.
     if ((elapsed > INTERVAL_5_S && emulator_pause_status == PAUSED) || elapsed > INTERVAL_10_S) {
+      open_contactors_before_restart();
       ESP.restart();
     }
   }
