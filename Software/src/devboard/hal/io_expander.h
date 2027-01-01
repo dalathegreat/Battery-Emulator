@@ -177,6 +177,9 @@ class IoExpander {
   // How long service() can wait, in ms. line_low: the interrupt line says that an input changed.
   uint32_t due_in(bool line_low) const;
 
+  // Whether its interrupt line can have something to say.
+  bool watches_line() const { return config.interrupt_pin != GPIO_NUM_NC && inputs != 0; }
+
   // Whether it has not answered for so long that it counts as gone, while a driver uses its pins.
   bool missing() const { return gone && (claimed != 0 || inputs != 0); }
 
