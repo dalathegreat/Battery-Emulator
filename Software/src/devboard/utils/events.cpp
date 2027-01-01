@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
 #include <atomic>
+#include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
@@ -45,9 +46,17 @@ static const EVENTS_ENUM_TYPE OFFGRID_DOWNGRADED_EVENTS[] = {
     EVENT_MODBUS_INVERTER_MISSING,
 };
 
+/* The downgrade applies with "Inverter run entirely offgrid" ticked, and on the Unified firmware
+   also while the inverter reports running off grid on its inverter_off_grid input, unless "Keep
+   battery available when inverter goes off grid" is switched off. Either one is enough, so the inverter
+   coming back on grid never lifts the downgrade the setting asks for. */
+static bool offgrid_downgrade_active() {
+  return user_selected_inverter_offgrid || inverter_off_grid_takeover();
+}
+
 static EVENTS_LEVEL_TYPE effective_level(EVENTS_ENUM_TYPE event) {
   EVENTS_LEVEL_TYPE level = events.entries[event].level;
-  if (!user_selected_inverter_offgrid || level <= EVENT_LEVEL_WARNING) {
+  if (!offgrid_downgrade_active() || level <= EVENT_LEVEL_WARNING) {
     return level;
   }
   for (EVENTS_ENUM_TYPE downgraded : OFFGRID_DOWNGRADED_EVENTS) {
@@ -113,6 +122,8 @@ static const uint8_t notice_events[] = {
     EVENT_BMS_RESET_REQ_SUCCESS,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT2,
     EVENT_BMS_RESET_REQ_SUCCESS_BAT3,
+    // Grid outage - the end of it is logged as a notice where the inverter comes back on grid
+    EVENT_INVERTER_OFF_GRID,
     // Reset cause - fires exactly once per boot and answers "why did it come back".
     // The WDT/panic/lockup causes are already warning.
     EVENT_RESET_UNKNOWN,
@@ -225,16 +236,15 @@ void init_events(void) {
   events.entries[EVENT_SOH_LOW].level = EVENT_LEVEL_ERROR;
   set_battery_event_level(EVENT_HVIL_FAILURE, EVENT_LEVEL_ERROR);
   events.entries[EVENT_LOW_HEAP_MEMORY].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_PRECHARGE_FAILURE].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CONTACTOR_WATCHDOG_ACTIVE, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_CONTACTOR_WATCHDOG_FAILED, EVENT_LEVEL_WARNING);
   events.entries[EVENT_AUTOMATIC_PRECHARGE_FAILURE].level = EVENT_LEVEL_ERROR;
   set_battery_event_level(EVENT_INTERNAL_OPEN_FAULT, EVENT_LEVEL_ERROR);
   events.entries[EVENT_INVERTER_OPEN_CONTACTOR].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_INTERFACE_MISSING].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_MODBUS_INVERTER_MISSING].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_MODBUS_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_NO_ENABLE_DETECTED].level = EVENT_LEVEL_INFO;
+  events.entries[EVENT_INVERTER_OFF_GRID].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_ERROR_OPEN_CONTACTOR].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CELL_CRITICAL_UNDER_VOLTAGE, EVENT_LEVEL_ERROR);
   set_battery_event_level(EVENT_CELL_CRITICAL_OVER_VOLTAGE, EVENT_LEVEL_ERROR);
@@ -251,10 +261,6 @@ void init_events(void) {
   events.entries[EVENT_DUMMY_WARNING].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_DUMMY_ERROR].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_PERSISTENT_SAVE_INFO].level = EVENT_LEVEL_INFO;
-  events.entries[EVENT_SERIAL_RX_WARNING].level = EVENT_LEVEL_WARNING;
-  events.entries[EVENT_SERIAL_RX_FAILURE].level = EVENT_LEVEL_ERROR;
-  events.entries[EVENT_SERIAL_TX_FAILURE].level = EVENT_LEVEL_ERROR;
-  events.entries[EVENT_SERIAL_TRANSMITTER_FAILURE].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_SMA_PAIRING].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_RECOVERY_START].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_RECOVERY_END].level = EVENT_LEVEL_WARNING;
@@ -277,7 +283,6 @@ void init_events(void) {
   set_battery_event_level(EVENT_RJXZS_LOG, EVENT_LEVEL_INFO);
   events.entries[EVENT_PAUSE_BEGIN].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_PAUSE_END].level = EVENT_LEVEL_INFO;
-  set_battery_event_level(EVENT_PID_FAILED, EVENT_LEVEL_INFO);
   events.entries[EVENT_WIFI_CONNECT].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_WIFI_DISCONNECT].level = EVENT_LEVEL_INFO;
   events.entries[EVENT_WIFI_AP_PASSWORD_DEFAULT].level = EVENT_LEVEL_INFO;
@@ -297,6 +302,9 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -444,6 +452,11 @@ void handle_reset_all_events_request() {
   }
 }
 
+void refresh_event_level() {
+  update_event_level();
+  update_bms_status();
+}
+
 void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
   events.entries[event].MQTTpublished = true;
 }
@@ -476,7 +489,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_CAN_BATTERY_DETECTED:
       return "Successfully communicating with battery. Battery detected!";
     case EVENT_CAN_BATTERY_MISSING:
-      return "Battery not sending messages via CAN for the last 60 seconds. Check wiring!";
+      return "Battery not sending messages for the last 60 seconds. Check wiring!";
 #ifndef SMALL_FLASH_DEVICE  // Only a charger raises these, and chargers are left out of the small flash devices
     case EVENT_CAN_CHARGER_DETECTED:
       return "Successfully communicating with charger. Charger detected!";
@@ -486,7 +499,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_CAN_INVERTER_DETECTED:
       return "Successfully communicating with inverter. Inverter detected!";
     case EVENT_CAN_INVERTER_MISSING:
-      return "Inverter not sending messages via CAN for the last 60 seconds. Check wiring!";
+      return "Inverter not sending messages via CAN. Check wiring!";
     case EVENT_CONTACTOR_WELDED:
       return "Contactors sticking/welded. Inspect battery with caution!";
     case EVENT_CONTACTOR_OPEN:
@@ -502,7 +515,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_SOC_PLAUSIBILITY_ERROR:
       return "SOC reported by battery not plausible. Reset BMS!";
     case EVENT_SOC_UNAVAILABLE:
-      return "SOC not sent by BMS. Calibrate BMS via app.";
+      return "SOC not sent by BMS. Check the BMS, some like RJXZS need the SOC calibrated via their app.";
     case EVENT_STALE_VALUE:
       return "Important values detected as stale. System might have locked up!";
     case EVENT_KWH_PLAUSIBILITY_ERROR:
@@ -584,8 +597,6 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
              "Battery will be disabled!";
     case EVENT_LOW_HEAP_MEMORY:
       return "Memory almost full. Inform developers.";
-    case EVENT_PRECHARGE_FAILURE:
-      return "Battery failed to precharge. Check that capacitor is seated on high voltage output.";
     case EVENT_CONTACTOR_WATCHDOG_ACTIVE:
       return "Contactor watchdog: battery did not report engaged in time, running a recovery pulse "
              "(wakeup low/high) to clear the precharge error latch. Data: recovery attempt number.";
@@ -593,25 +604,49 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Contactor watchdog gave up: battery still failed to engage after all recovery attempts. "
              "Inspect battery/contactors!";
     case EVENT_AUTOMATIC_PRECHARGE_FAILURE:
-      return "Automatic precharge FAILURE. Failed to reach target voltage or BMS timeout. Reboot emulator to retry!";
+      return "Automatic precharge FAILURE. Data: 0 = not completed in time, 1 = BMS reported a fault. Reboot emulator "
+             "to retry!";
     case EVENT_INTERNAL_OPEN_FAULT:
       return "High voltage cable removed while battery running. Opening contactors!";
     case EVENT_INVERTER_OPEN_CONTACTOR:
       return "Inverter side opened contactors. Normal operation.";
-    case EVENT_INTERFACE_MISSING:
-      return "Configuration trying to use CAN interface not baked into the software. Recompile software!";
     case EVENT_ERROR_OPEN_CONTACTOR:
+      if (events.entries[event].data == 1) {
+        return "Equipment stop: current did not stop within 7 seconds, contactors opened under load. Check that the "
+               "inverter follows a pause!";
+      }
+      if (events.entries[event].data == 2) {
+        return "Restart: current did not stop within 10 seconds, contactors opened under load. Check that the "
+               "inverter follows a pause!";
+      }
       return "Too much time spent in error state. Opening contactors, not safe to continue. "
              "Check other active ERROR code for reason. Reboot emulator after problem is solved!";
     case EVENT_MODBUS_INVERTER_MISSING:
-      return "Modbus inverter has not sent any data. Inspect communication wiring!";
+      return "Inverter not communicating over Modbus/RS485. Inspect communication wiring!";
     case EVENT_MODBUS_INVERTER_DETECTED:
       return "Successfully communicating with inverter over Modbus/RS485. Inverter detected!";
-    case EVENT_INVERTER_REBOOT_DECLINED:
-      return "Inverter asked the emulator to restart, but the request was declined. "
-             "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+    case EVENT_INVERTER_REBOOT_DECLINED: {
+      String message =
+          "Inverter asked the emulator to restart, but the request was declined. "
+          "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+      if (inverter_off_grid_keep_battery) {
+        message += " While the inverter is off grid, a request is declined even with that setting on.";
+      }
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+      return message;
+    }
     case EVENT_NO_ENABLE_DETECTED:
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
+    case EVENT_INVERTER_OFF_GRID:
+      return inverter_off_grid_keep_battery
+                 ? "Inverter is running off grid. Battery maintenance skipped until back on grid."
+                 : "Inverter is running off grid.";
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+    case EVENT_WEB_403:
+      return "Forbidden webserver access blocked at least once in the last minute. "
+             "Don't expose this device to the Internet!";
     case EVENT_CELL_CRITICAL_UNDER_VOLTAGE:
       return "CELL VOLTAGE CRITICALLY LOW! Not possible to continue. Inspect battery!";
     case EVENT_CELL_UNDER_VOLTAGE:
@@ -633,15 +668,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_DUMMY_ERROR:
       return "The dummy error event was set!";  // Don't change this event message!
     case EVENT_PERSISTENT_SAVE_INFO:
-      return "Failed to save user settings. Namespace full?";
-    case EVENT_SERIAL_RX_WARNING:
-      return "Error in serial function: No data received for some time, see data for minutes";
-    case EVENT_SERIAL_RX_FAILURE:
-      return "Error in serial function: No data for a long time!";
-    case EVENT_SERIAL_TX_FAILURE:
-      return "Error in serial function: No ACK from receiver!";
-    case EVENT_SERIAL_TRANSMITTER_FAILURE:
-      return "Error in serial function: Some ERROR level fault in transmitter, received by receiver";
+      return "Failed to open the stored user settings. Settings may not be read or saved!";
     case EVENT_SMA_PAIRING:
       return "SMA inverter trying to pair, contactors will close and open according to Enable line";
     case EVENT_OTA_UPDATE:
@@ -654,6 +681,9 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_RECOVERY_START:
       return "CAUTION! Emergency low charge recovery started! Make sure battery cells do not overheat!";
     case EVENT_RECOVERY_END:
+      if (events.entries[event].data == 255) {
+        return "Emergency charge recovery aborted, a cell is too low to charge safely. Inspect battery!";
+      }
       return "Emergency charge recovery max time reached. Reboot and inspect if battery is able to continue normally";
     case EVENT_RESET_UNKNOWN:
       return "The board was reset unexpectedly, and reason can't be determined";
@@ -696,14 +726,13 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "The emulator is trying to pause the battery.";
     case EVENT_PAUSE_END:
       return "The emulator is attempting to resume battery operation from pause.";
-    case EVENT_PID_FAILED:
-      return "Failed to write PID request to battery";
     case EVENT_WIFI_CONNECT:
       return "Wi-Fi connected.";
     case EVENT_WIFI_DISCONNECT:
       return "Wi-Fi disconnected.";
     case EVENT_WIFI_AP_PASSWORD_DEFAULT:
-      return "The AP will be disabled after 5 idle minutes. Change default password to keep AP constantly on!";
+      return "The AP will be disabled 5 minutes after it started, once no device is connected to it. Change default "
+             "password to keep AP constantly on!";
     case EVENT_WIFI_AP_PROVISION_TIMEOUT:
       return "Wi-Fi AP disabled due to cybersecurity concern. Change default password to keep AP "
              "constantly on! Reboot/Hold BOOT button 5-15 seconds to re-enable AP temporarily.";
@@ -712,7 +741,7 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_MQTT_DISCONNECT:
       return "MQTT disconnected.";
     case EVENT_EQUIPMENT_STOP:
-      return "User requested stop, either via equipment stop circuit or webserver Open Contactor button";
+      return "User requested stop, via equipment stop circuit, webserver Open Contactor button or MQTT";
     case EVENT_SD_INIT_FAILED:
       return "SD card initialization failed, check hardware. Power must be removed to reset the SD card.";
     case EVENT_PERIODIC_BMS_RESET:
@@ -728,7 +757,14 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
              esp32hal->conflicting_allocator() + "'. Please check your configuration and assign different pins.";
     case EVENT_GPIO_NOT_DEFINED:
       return "Missing GPIO Assignment: The component '" + esp32hal->failed_allocator() +
-             "' requires a GPIO pin that isn't configured. Please define a valid pin number in your settings.";
+             "' requires a GPIO pin this board does not assign to it. Check the board's pin options in the settings, "
+             "or its board configuration.";
+#ifdef HW_UNIFIED_S3  // Only the Unified firmware has the power supply alarm inputs that raise these
+    case EVENT_SUPPLY_BATTERY_LOW:
+      return "Power supply reports its backup battery low. Without AC mains the emulator will soon lose power!";
+    case EVENT_SUPPLY_AC_FAULT:
+      return "Power supply reports AC mains failure. The emulator is running from the supply's backup battery.";
+#endif  // HW_UNIFIED_S3
     default:
       return "";
   }
@@ -766,8 +802,8 @@ const char* get_event_level_string(EVENTS_ENUM_TYPE event) {
 }
 
 const char* get_event_level_string(EVENTS_LEVEL_TYPE event_level) {
-  // Return the event level but skip "EVENT_LEVEL_TYPE_" that should always be first
-  return EVENTS_LEVEL_TYPE_STRING[event_level] + 17;
+  // Return the event level but skip "EVENT_LEVEL_" that should always be first
+  return EVENTS_LEVEL_TYPE_STRING[event_level] + 12;
 }
 
 const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event) {
@@ -776,6 +812,10 @@ const EVENTS_STRUCT_TYPE* get_event_pointer(EVENTS_ENUM_TYPE event) {
 
 EVENTS_LEVEL_TYPE get_event_level(void) {
   return events.level;
+}
+
+EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event) {
+  return effective_level(event);
 }
 
 EMULATOR_STATUS get_emulator_status() {
@@ -854,8 +894,12 @@ static void set_event_internal(EVENTS_ENUM_TYPE event, int16_t data, bool latche
     DEBUG_PRINTF("%s (event)\n", get_event_message_string(event).c_str());
   }
 
-  // We should set the event, update event info
-  events.entries[event].occurences++;
+  // We should set the event, update event info. The counter stops at its maximum instead of
+  // wrapping: back at 0 the event would drop off the events page, MQTT and ESP-NOW, which all
+  // skip the events that never occurred.
+  if (events.entries[event].occurences < UINT8_MAX) {
+    events.entries[event].occurences++;
+  }
   events.entries[event].timestamp = millis64();
   // Check if the event is latching
   events.entries[event].state = latched ? EVENT_STATE_ACTIVE_LATCHED : EVENT_STATE_ACTIVE;

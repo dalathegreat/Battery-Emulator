@@ -216,6 +216,26 @@ TEST_F(BydModbusFaultTest, ColdPackAndWeldedContactorAreReported) {
   EXPECT_EQ(inverter.mbPV[1016], 1);
 }
 
+// The backup battery of the emulator's own power supply running low: the BCU about to lose power
+TEST_F(BydModbusFaultTest, LowPowerSupplyBatteryIsABcuHardwareFailure) {
+  ASSERT_TRUE(clock_set_utc(1794299900));
+  set_event(EVENT_SUPPLY_BATTERY_LOW, 0);
+  inverter.update_values();
+
+  EXPECT_EQ(inverter.mbPV[1004], 1);
+  EXPECT_EQ(inverter.mbPV[1005], 47);  // BYD2-47 "Internal hardware failure at the battery control unit (BCU)"
+  EXPECT_EQ(inverter.mbPV[1006], 1);   // A warning, so a Fault1
+  EXPECT_EQ(inverter.mbPV[1009], 0x01FF);
+
+  // Reported again on its next outage, once it has cleared
+  clear_event(EVENT_SUPPLY_BATTERY_LOW);
+  inverter.update_values();
+  set_event(EVENT_SUPPLY_BATTERY_LOW, 0);
+  inverter.update_values();
+  EXPECT_EQ(inverter.mbPV[1014], 2);
+  EXPECT_EQ(inverter.mbPV[1015], 47);
+}
+
 // The main pack gone missing is a communication error of the BCU, a secondary one that of one of
 // its modules
 TEST_F(BydModbusFaultTest, AMissingPackIsReportedByWhichOneItIs) {

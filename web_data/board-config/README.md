@@ -29,8 +29,8 @@ rebooting unlocks the rest.
 The upload path never destroys a working configuration:
 
 1. the uploaded file is parsed and validated entirely in RAM;
-2. on success it is written as `/board.json.new`, the previous file is kept as
-   `/board.json.bak`, and the new one is renamed into place;
+2. on success the previous file is renamed to `/board.json.bak` and the new one is
+   written as `/board.json`; if that write fails, the previous file is put back;
 3. on failure nothing is written and the findings are shown on the upload page.
 
 If a file that was valid at upload time fails to load at boot - a corrupted
@@ -85,23 +85,41 @@ which the firmware matches on, and an `enabled` flag.
 | `bms_power` | `pin` | `active_low`, `always_on`, `reset_hold` |
 | `precharge_control` | `hia4v1`, `inverter_disconnect` | |
 | `sma_enable` | `pin`, `led` | `pull`, `active_low` |
+| `inverter_off_grid` | `pin` | `pull`, `active_low`, `return_delay` |
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
 | `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
-| `e_stop` | `pin` | `pull` |
+| `e_stop` | `pin` | `pull`, `active_low` |
 | `longpress_reset` | `pin` | `pull` |
 | `battery_wakeup` | `wup1`, `wup2` | |
 | `chademo` | `pin2`, `pin4`, `pin7`, `pin10`, `lock`, `ct` | |
 | `current_sensor_adc` | `pin` | |
 | `sdcard` | `cs` | `bus` |
+| `powersupply_ac_ok` | `pin` | `pull`, `active_low` |
+| `powersupply_bat_low` | `pin` | `pull`, `active_low` |
 
 `pull` picks the chip's own pull resistor for an input: `up`, `down` or `none`, for a
 board that fits its own. It defaults to `none` for `e_stop` and `sma_enable`, whose
-inputs have an external resistor on main's boards, and to `up` for `longpress_reset`.
-`active_low` on `sma_enable` means the inverter allows the contactors to close by
-pulling the input low.
+inputs have an external resistor on main's boards, and to `up` for `longpress_reset`,
+`powersupply_ac_ok` and `powersupply_bat_low`. `active_low` on `sma_enable` means the
+inverter allows the contactors to close by pulling the input low.
+
+`powersupply_ac_ok` and `powersupply_bat_low` read the "AC OK" and "Bat. Low" alarm
+outputs of a power supply with a backup battery, such as the Mean Well DRC-40A. They
+raise the `SUPPLY_AC_FAULT` and `SUPPLY_BATTERY_LOW` warnings, and with
+`powersupply_bat_low` the settings page offers to pause charge and discharge while the
+backup battery is low without mains. Their `active_low` defaults to `true`: the signal is asserted - AC
+present, battery low - while the input reads low, which is what the DRC series' open
+collector or relay contact does against the default pull-up. Set it to `false` for a
+supply whose output works the other way round.
+
+On `e_stop`, `active_low` says which level means stop. It defaults to `true`: low, as
+with a normally closed switch to 3.3 V. A normally closed switch to GND reads high when
+pressed, so it needs `false`. Without an external resistor, set `pull` to the stop
+level - `down` for `true`, `up` for `false` - or the button does not work. With a
+latching switch, a broken wire then stops the system as well.
 
 `active_low` on an output port flips the level the firmware drives, for outputs the
 board's hardware inverts: a transistor stage, an optocoupler, a relay module with
@@ -111,8 +129,31 @@ pin keeps `de_active_high`. Contactors running the PWM economizer get the signal
 inverted in hardware, so the duty still means the same. This is about the board, and
 separate from the NC contactor setting in the web UI, which describes the contactors.
 
+`inverter_off_grid` reads the off grid signal of an inverter with a full backup
+function - the 12 or 24 V output it drives while it runs the house off grid, such as
+IO 0 of the Fronius GEN24 - through an optocoupler. It raises the `INVERTER_OFF_GRID`
+event, and with the settings page's "Keep battery available when inverter goes off
+grid" on, the default, holds back what would take the battery from the house until the
+inverter is back on grid: the periodic and MQTT BMS resets, restarts asked for over
+MQTT or by the inverter, and BYD Atto 3 balancing cycles. An MQTT discharge limit is
+set aside meanwhile, and a missing inverter only raises a warning. Without the port
+the setting is left out. The input counts as off grid while it reads high, with the
+optocoupler's transistor between 3.3 V and the input: `pull` defaults to `down` and
+`active_low` to `false`. For an optocoupler that pulls the input to GND instead, set
+`pull` to `up` and `active_low` to `true`. `return_delay`, 0 to 300 seconds, 0 by
+default, is how long the input has to read on grid before the inverter counts as back
+on grid, when longer than the usual second: for a signal that comes back before the
+inverter reconnects, such as the grid's own voltage sensed ahead of the inverter.
+
 `color_order` replaces the three GRB LED modes of the T-2CAN build: set it to `grb`
 for an LED that shows red when all is well, and the usual LED modes then apply.
+
+`bms_power` is only driven while a BMS power reset is enabled in the web UI; without one,
+the wiring decides whether the BMS has power. `always_on` switches the power on at boot
+even then, for wiring that leaves the BMS without it; an enabled reset still cuts it.
+Its `active_low` goes by the BMS supply: `true` when driving the pin high removes power
+from the BMS. So an active-low relay module needs `true` when it feeds the BMS through
+its NO contact, and `false` through its NC contact.
 
 `sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
 carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
@@ -147,9 +188,10 @@ whose port no enabled port provides, with the fields beneath it - equipment stop
 `contactor_second_battery`, `contactor_third_battery`), the BMS power resets
 (`bms_power`), HIA4V1 precharge (`precharge_control`), the status LED pattern
 (`statusled`), SD logging (`sdcard`), the QNHCK2-16 and Custom Clamp current
-measurements (`current_sensor_adc`, the `ct` pin of `chademo`), and the double battery
-option of the BMW i3 (the `wup2` pin of `battery_wakeup`). A value saved for a missing
-port is kept but ignored until the port is back.
+measurements (`current_sensor_adc`, the `ct` pin of `chademo`), the double battery
+option of the BMW i3 (the `wup2` pin of `battery_wakeup`), and the pause on a low
+power supply battery (`powersupply_bat_low`). A value saved for a missing port is kept
+but ignored until the port is back.
 
 The battery and inverter lists offer every integration, but some cannot run without a
 port: BMW i3 and CMP Smart Car need `battery_wakeup`, CHAdeMO needs `chademo` and
@@ -245,7 +287,8 @@ driven.
 |---|---|---|
 | 22-25 | Do not exist on this chip | error |
 | 26-32 | SPI flash | error |
-| 19, 20 | USB Serial/JTAG, in use because USB CDC is enabled | error |
+| 19, 20 | The USB port's D- and D+. USB-JTAG is disabled while an active port uses either | warning |
+| 20 driven as an output | Held high by the USB pull-up from reset until the firmware starts | warning |
 | Any pin used twice by enabled ports | Conflict | error |
 | 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
 | 0 driven as an output, or the boot button | Cannot move the strap; a status LED here is fine, and then a file without `longpress_reset` has no AP button, rather than one that fights the LED | none |
@@ -263,6 +306,21 @@ BECom drives precharge from IO45. That works because the module has the VDD_SPI
 eFuse burned, but it is a module property the firmware cannot verify, so it says so
 and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
+
+### IO19 and IO20
+
+These two start out on the chip's USB Serial/JTAG controller. When an active port uses
+either of them, the firmware takes both off USB before it sets up any port, and does not
+start USB serial. The board then no longer shows up on a computer, the USB logging options
+do nothing, and flashing over USB needs BOOT held while the board resets or powers up, with
+whatever is wired to the two pins disconnected. The web UI and OTA updates are unaffected,
+and USB is back once a file that leaves both pins alone is loaded.
+
+On a board whose USB connector is wired to these pins, leave the connector empty while a
+port uses them: a computer drives both lines, and many chargers tie them together.
+
+Prefer IO19 for an output. USB holds IO20 high from reset until the firmware starts, so a
+contactor on it would close at every reset, unless the output is `active_low`.
 
 ## Files
 

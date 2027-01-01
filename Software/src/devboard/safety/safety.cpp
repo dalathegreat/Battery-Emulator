@@ -4,6 +4,7 @@
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
 #endif  // SMALL_FLASH_DEVICE
+#include "../../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/utils/logging.h"
@@ -28,6 +29,7 @@ bool emulator_pause_request_ON = false;
 bool emulator_pause_CAN_send_ON = false;
 bool allowed_to_send_CAN = true;
 static uint32_t emulator_restart_request_millis = 0;
+static uint32_t pause_requests = 0;  // Every pause request since boot, from whoever made it
 
 //component detection
 bool battery_detected = false;
@@ -483,7 +485,7 @@ void update_machineryprotection(uint32_t currentMillis) {
 
     // Battery is fully charged. Dont allow any more power into it
     // Normally the BMS will send 0W allowed, but this acts as an additional layer of safety
-    if (datalayer.aggregate.reported_soc == 10000 || datalayer.aggregate.real_soc == 10000 ||
+    if (datalayer.aggregate.reported_soc >= 10000 || datalayer.aggregate.real_soc >= 10000 ||
         bms_full)  //Either Scaled OR Real SOC% value is 100.00%, or the BMS says so
     {
       if (!battery_full_event_fired) {
@@ -733,6 +735,7 @@ void setBatteryPause(bool pause_battery, bool pause_CAN, EquipmentStop equipment
   emulator_pause_CAN_send_ON = pause_CAN;
 
   if (pause_battery) {
+    pause_requests++;
     emulator_pause_request_ON = true;
     emulator_pause_status = PAUSING;
     datalayer.battery.status.max_discharge_power_W = 0;
@@ -762,6 +765,10 @@ void setBatteryPause(bool pause_battery, bool pause_CAN, EquipmentStop equipment
 
   //immediate check if we can send CAN messages
   update_pause_state();
+}
+
+uint32_t battery_pause_requests() {
+  return pause_requests;
 }
 
 void graceful_restart() {
@@ -794,6 +801,7 @@ void update_restart_progress() {
     uint32_t elapsed = now - emulator_restart_request_millis;
     // Restart after 5s if the emulator has paused. Always restart after 10s.
     if ((elapsed > INTERVAL_5_S && emulator_pause_status == PAUSED) || elapsed > INTERVAL_10_S) {
+      open_contactors_before_restart();
       ESP.restart();
     }
   }
