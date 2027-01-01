@@ -615,6 +615,10 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
         return "Equipment stop: current did not stop within 7 seconds, contactors opened under load. Check that the "
                "inverter follows a pause!";
       }
+      if (events.entries[event].data == 2) {
+        return "Restart: current did not stop within 10 seconds, contactors opened under load. Check that the "
+               "inverter follows a pause!";
+      }
       return "Too much time spent in error state. Opening contactors, not safe to continue. "
              "Check other active ERROR code for reason. Reboot emulator after problem is solved!";
     case EVENT_MODBUS_INVERTER_MISSING:

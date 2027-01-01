@@ -17,6 +17,8 @@ class EventMessageTest : public ::testing::Test {
 TEST_F(EventMessageTest, OpenContactorMessageFollowsWhatOpenedThem) {
   set_event(EVENT_ERROR_OPEN_CONTACTOR, 1);
   EXPECT_EQ(message(EVENT_ERROR_OPEN_CONTACTOR).find("Equipment stop:"), 0u);
+  set_event(EVENT_ERROR_OPEN_CONTACTOR, 2);
+  EXPECT_EQ(message(EVENT_ERROR_OPEN_CONTACTOR).find("Restart:"), 0u);
   set_event(EVENT_ERROR_OPEN_CONTACTOR, 0);
   EXPECT_EQ(message(EVENT_ERROR_OPEN_CONTACTOR).find("Too much time spent in error state."), 0u);
 }
