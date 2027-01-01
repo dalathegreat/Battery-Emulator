@@ -108,9 +108,9 @@ bool bms_power_is_active() {
 
 const char* contactors = "Contactors";
 
-// Kept across a restart, for init_contactors() to report. After a power cycle it holds anything but the magic value
+// Kept across a restart, for init_contactors() to report. After a power cycle it holds random data, which the magic value tells apart
 static RTC_NOINIT_ATTR uint32_t opened_under_load;
-const uint32_t OPENED_UNDER_LOAD_MAGIC = 0x4F50454E;
+const uint32_t OPENED_UNDER_LOAD_MAGIC = 0x4F50454E; // "OPEN" in ASCII :-)
 
 bool init_contactors(bool cold_start) {
   if (opened_under_load == OPENED_UNDER_LOAD_MAGIC) {
