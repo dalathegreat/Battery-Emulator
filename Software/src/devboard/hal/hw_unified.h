@@ -49,6 +49,7 @@ class UnifiedHal : public Esp32Hal {
   virtual gpio_num_t MCP2517_SDO() { return board_config.mcp2518fd[0].sdo; }
   virtual gpio_num_t MCP2517_CS() { return board_config.mcp2518fd[0].cs; }
   virtual gpio_num_t MCP2517_INT() { return board_config.mcp2518fd[0].intr; }
+  virtual uint8_t MCP2517_POLLING_INTERVAL() { return board_config.mcp2518fd[0].polling_interval; }
   virtual uint32_t MCP2517_FREQ() { return board_config.mcp2518fd[0].freq; }
   virtual int MCP2517_CLKODIV() { return board_config.mcp2518fd[0].clkodiv; }
 
@@ -59,6 +60,7 @@ class UnifiedHal : public Esp32Hal {
   virtual gpio_num_t MCP2517_SDO2() { return board_config.mcp2518fd[1].sdo; }
   virtual gpio_num_t MCP2517_CS2() { return board_config.mcp2518fd[1].cs; }
   virtual gpio_num_t MCP2517_INT2() { return board_config.mcp2518fd[1].intr; }
+  virtual uint8_t MCP2517_POLLING_INTERVAL2() { return board_config.mcp2518fd[1].polling_interval; }
   virtual uint32_t MCP2517_FREQ2() { return board_config.mcp2518fd[1].freq; }
 
   // CHAdeMO

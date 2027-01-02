@@ -89,7 +89,7 @@ which the firmware matches on, and an `enabled` flag.
 | `nativecan` | `tx`, `rx`, `se` | `active_low` |
 | `spi` | `sck`, `mosi`, `miso` | `id`, `spi_bus` |
 | `mcp2515` | `cs`, `int`, `rst` | `bus`, `freq_hz` |
-| `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv` |
+| `mcp2518fd` | `cs`, `int` | `interface`, `bus`, `freq_hz`, `clkodiv`, `polling_interval` |
 | `rs485` | `tx`, `rx`, `de_re`, `en`, `se`, `pin_5v_en` | `de_active_high`, `active_low` |
 | `e_stop` | `pin` | `pull`, `active_low` |
 | `longpress_reset` | `pin` | `pull` |
@@ -154,6 +154,24 @@ even then, for wiring that leaves the BMS without it; an enabled reset still cut
 Its `active_low` goes by the BMS supply: `true` when driving the pin high removes power
 from the BMS. So an active-low relay module needs `true` when it feeds the BMS through
 its NO contact, and `false` through its NC contact.
+
+`polling_interval` on `mcp2518fd` is a last resort for a board whose INT line does not
+work. It takes the place of `int`, so a port with both, or with neither, is rejected: the
+firmware then asks the controller for work every so many ms, 1 to 5, instead of waiting for
+its interrupt. Use 1. The controller's FIFO holds 24 frames, which a full 500 kbit/s bus
+sends in about 5 ms, or less when they are short. Keep `int` wherever it works: it also
+receives while the firmware writes to flash, when polling stops and frames can be lost.
+
+One `mcp2518fd` port can poll while the other has an `int`. A polled controller lets go of
+its INT output, but only once the firmware has set it up, which it does when an interface
+in the settings uses it. Until then it drives INT high. So leave an IO still wired to it
+unused, and where the INT outputs of two controllers are wired together, poll both: one
+that is not in use would hold the line high against the other.
+
+```json
+{ "type": "mcp2518fd", "name": "CAN FD", "enabled": true, "bus": "spi_can",
+  "polling_interval": 1, "gpio": { "cs": 14 } }
+```
 
 `sdcard` adds an SD card for the SD logging options, on an `spi` port whose bus
 carries no CAN controller (see Buses below). Without an `sdcard` port the SD settings
@@ -274,7 +292,8 @@ the offending pin. Two severities:
 Setting `"strict": true` at the top level promotes every warning to an error.
 
 A port that leaves out a pin its type requires - one the schema lists as required - is
-rejected with an error such as `wup1 is required`.
+rejected with an error such as `wup1 is required`. An `mcp2518fd` needs either `int` or a
+`polling_interval`.
 
 ### ESP32-S3 pin rules
 

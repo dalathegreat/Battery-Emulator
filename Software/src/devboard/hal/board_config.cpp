@@ -222,7 +222,7 @@ const RequiredPins kRequiredPins[] = {
     {"nativecan", {"tx", "rx"}},
     {"spi", {"sck", "mosi", "miso"}},
     {"mcp2515", {"cs", "int"}},
-    {"mcp2518fd", {"cs", "int"}},
+    {"mcp2518fd", {"cs"}},  // and int, unless it has a polling_interval
     {"rs485", {"tx", "rx"}},
     {"e_stop", {"pin"}},
     {"longpress_reset", {"pin"}},
@@ -886,6 +886,20 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         }
         m.cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
         m.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
+        // In place of int. A full 500 kbit/s bus fills the controller's FIFO of 24 frames in about 5 ms.
+        JsonVariantConst polling = port["polling_interval"];
+        if (!polling.isNull()) {
+          const long ms = polling.is<long>() ? polling.as<long>() : 0;
+          if (m.intr != GPIO_NUM_NC) {
+            v.error(name, "int and polling_interval exclude each other: leave one of them out");
+          }
+          if (ms < 1 || ms > 5) {
+            v.error(name, "polling_interval must be 1-5, in ms");
+          }
+          m.polling_interval = ms;
+        } else if (m.intr == GPIO_NUM_NC && !v.port_failed()) {  // not when it gives an int that cannot be used
+          v.error(name, "int is required, or polling_interval in its place");
+        }
         if (v.port_failed())
           return false;
         m.enabled = true;

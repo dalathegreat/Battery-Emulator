@@ -957,12 +957,17 @@
           "maximum": 3,
           "default": 3
         },
+        "polling_interval": {
+          "description": "Milliseconds between polls of the controller, in place of gpio.int: a last resort for a board whose INT line does not work. Give one of the two, not both. 1 is the value to use.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "cs",
-            "int"
+            "cs"
           ],
           "properties": {
             "cs": {
@@ -973,7 +978,23 @@
             }
           }
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "polling_interval"
+          ]
+        },
+        {
+          "properties": {
+            "gpio": {
+              "required": [
+                "int"
+              ]
+            }
+          }
+        }
+      ]
     },
     "port_rs485": {
       "title": "RS485 / Modbus transceiver",

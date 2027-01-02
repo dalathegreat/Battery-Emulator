@@ -76,6 +76,11 @@ static spi_host_device_t spi_host_for_bus(uint8_t arduino_bus) {
 
 static bool native_can_initialized = false;
 
+// Reserves an MCP2518FD's own pins. One that is polled has no INT pin.
+static bool alloc_canfd_pins(const char* name, gpio_num_t cs_pin, gpio_num_t int_pin, uint8_t polling_interval) {
+  return polling_interval ? esp32hal->alloc_pins(name, cs_pin) : esp32hal->alloc_pins(name, cs_pin, int_pin);
+}
+
 bool init_CAN() {
   // Native CAN (onboard the ESP32)
 
@@ -208,7 +213,7 @@ bool init_CAN() {
     cs2_pin = esp32hal->MCP2517_CS2();
     int2_pin = esp32hal->MCP2517_INT2();
 
-    if (!esp32hal->alloc_pins("CANFD2", cs2_pin, int2_pin)) {
+    if (!alloc_canfd_pins("CANFD2", cs2_pin, int2_pin, esp32hal->MCP2517_POLLING_INTERVAL2())) {
       return false;
     }
     gpio_set_level(cs2_pin, 1);
@@ -227,12 +232,14 @@ bool init_CAN() {
       return false;
     }
 #endif
-    if (!esp32hal->alloc_pins("CANFD", cs_pin, int_pin)) {
+    const uint8_t polling_interval = esp32hal->MCP2517_POLLING_INTERVAL();
+    if (!alloc_canfd_pins("CANFD", cs_pin, int_pin, polling_interval)) {
       return false;
     }
 
-    canfd = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(),
-                               esp32hal->MCP2517_SDI(), esp32hal->MCP2517_SDO(), cs_pin, int_pin);
+    canfd =
+        new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(), esp32hal->MCP2517_SDI(),
+                           esp32hal->MCP2517_SDO(), cs_pin, int_pin, polling_interval * 1000);
 
     logging.println("CAN FD add-on (ESP32+MCP2517) selected");
 
@@ -270,8 +277,8 @@ bool init_CAN() {
     }
 #endif
 
-    canfd_2 =
-        new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin);
+    canfd_2 = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin,
+                                 esp32hal->MCP2517_POLLING_INTERVAL2() * 1000);
 
     logging.println("CAN FD add-on 2 (ESP32+MCP2517) selected");
 

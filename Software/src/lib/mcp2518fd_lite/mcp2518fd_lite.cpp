@@ -191,8 +191,9 @@ bool MCP2518FD_Lite::configure(const MCP2518FD_Lite_Speed& speed, uint8_t clko_d
     return false;
   }
 
-  // Pin control (keep the default push/pull TXCAN and INT pins)
-  writeReg8(REG_IOCON_24_31, 0x03);
+  // Pin control (keep the default push/pull TXCAN and INT pins, but make an INT
+  // that is not used open-drain: with its interrupts left off, it floats)
+  writeReg8(REG_IOCON_24_31, _int_pin >= 0 ? 0x03 : 0x43);
   // CiCON: PXEDIS | ISO CRC enabled
   writeReg8(REG_CiCON, 0x60);
 
@@ -214,7 +215,9 @@ bool MCP2518FD_Lite::configure(const MCP2518FD_Lite_Speed& speed, uint8_t clko_d
   writeReg8(REG_CiFIFOCON(CONTROLLER_TX_FIFO_INDEX), FIFOCON_TXEN);
 
   // Drive INT from the FIFO interrupts enabled above (CiINT RXIE | TXIE)
-  writeReg8(REG_CiINT + 2, 0x03);
+  if (_int_pin >= 0) {
+    writeReg8(REG_CiINT + 2, 0x03);
+  }
 
   // Filter 0: accept everything and route to the RX FIFO
   writeReg32(REG_CiFLTOBJ(0), 0x00000000);

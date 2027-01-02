@@ -143,6 +143,8 @@ class Esp32Hal {
   virtual gpio_num_t MCP2517_SDO() { return GPIO_NUM_NC; }
   virtual gpio_num_t MCP2517_CS() { return GPIO_NUM_NC; }
   virtual gpio_num_t MCP2517_INT() { return GPIO_NUM_NC; }
+  // ms between polls of a controller used without its INT pin, 0 when it has one
+  virtual uint8_t MCP2517_POLLING_INTERVAL() { return 0; }
   virtual uint32_t MCP2517_FREQ() { return 0; }  // 0 means unknown
 
   // 2nd CANFD Interface: MCP2517/8
@@ -153,6 +155,7 @@ class Esp32Hal {
   virtual gpio_num_t MCP2517_SDO2() { return MCP2517_BUS2() == MCP2517_BUS() ? MCP2517_SDO() : GPIO_NUM_NC; }
   virtual gpio_num_t MCP2517_CS2() { return GPIO_NUM_NC; }
   virtual gpio_num_t MCP2517_INT2() { return GPIO_NUM_NC; }
+  virtual uint8_t MCP2517_POLLING_INTERVAL2() { return 0; }
   virtual uint32_t MCP2517_FREQ2() { return 0; }  // 0 means unknown
 
   // Value for first MCP2517 CLKODIV register (default, divide by 10)
