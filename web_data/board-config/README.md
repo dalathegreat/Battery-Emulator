@@ -161,7 +161,12 @@ firmware then asks the controller for work every so many ms, 1 to 5, instead of 
 its interrupt. Use 1. The controller's FIFO holds 24 frames, which a full 500 kbit/s bus
 sends in about 5 ms, or less when they are short. Keep `int` wherever it works: it also
 receives while the firmware writes to flash, when polling stops and frames can be lost.
-The controller goes on driving its INT output, so leave an IO still wired to it unused.
+
+One `mcp2518fd` port can poll while the other has an `int`. A polled controller lets go of
+its INT output, but only once the firmware has set it up, which it does when an interface
+in the settings uses it. Until then it drives INT high. So leave an IO still wired to it
+unused, and where the INT outputs of two controllers are wired together, poll both: one
+that is not in use would hold the line high against the other.
 
 ```json
 { "type": "mcp2518fd", "name": "CAN FD", "enabled": true, "bus": "spi_can",
