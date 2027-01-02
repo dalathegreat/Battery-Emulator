@@ -93,8 +93,8 @@ class TeslaBattery : public CanBattery {
   // last valid UI SOC is held, for SocHoldLimit_s (30 minutes). After that the SOC is cleared (0, remaining capacity 0),
   // there is no fallback: the brick SOC and the energies are not the UI SOC. EVENT_SOC_UNAVAILABLE (a WARNING) is raised
   // after SocUnavailableDelay_s without a valid UI SOC. The counters count update() calls and only while the pack is on
-  // the bus (CAN_battery_still_alive > 0): if the CAN bus dies they freeze and the last SOC stays, EVENT_CAN_RX_FAILURE
-  // covers that case.
+  // the bus (CAN_battery_still_alive > 0): if the CAN bus dies they freeze and the last SOC stays,
+  // EVENT_CAN_BATTERY_MISSING covers that case.
   struct SocHold {
     static constexpr uint16_t SocHoldLimit_s = 30 * 60;
     static constexpr uint16_t SocUnavailableDelay_s = 30;

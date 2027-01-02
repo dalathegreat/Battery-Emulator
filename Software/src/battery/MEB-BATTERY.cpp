@@ -254,13 +254,10 @@ void MebBattery::
     datalayer_battery->status.insulation_resistance_available = false;
   }
 
-  if (service_disconnect_switch_missing) {
-    set_event(EVENT_HVIL_FAILURE, 1, battery_index);
-  } else {
-    clear_event(EVENT_HVIL_FAILURE, battery_index);
-  }
   if (pilotline_open || BMS_HVIL_status == 2) {
     set_event(EVENT_HVIL_FAILURE, 2, battery_index);
+  } else if (service_disconnect_switch_missing) {
+    set_event(EVENT_HVIL_FAILURE, 1, battery_index);
   } else {
     clear_event(EVENT_HVIL_FAILURE, battery_index);
   }

@@ -23,7 +23,7 @@ class RjxzsBms : public CanBattery {
   //Actual content messages
   CAN_frame RJXZS_F4 = {.FD = false, .ext_ID = true, .DLC = 3, .ID = 0xF4, .data = {0x1C, 0x00, 0x02}};
 
-  static const int FIVE_MINUTES = 60;
+  static const int ONE_MINUTE = 60;
 
   uint8_t mux = 0;
   bool setup_completed = false;
