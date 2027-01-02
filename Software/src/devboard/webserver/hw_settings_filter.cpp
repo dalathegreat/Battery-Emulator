@@ -1,6 +1,6 @@
 #include "hw_settings_filter.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "../hal/board_config.h"
 
@@ -133,4 +133,4 @@ String missing_ports(InverterProtocolType type) {
   return missing;
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

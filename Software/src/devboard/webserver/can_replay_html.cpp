@@ -3,7 +3,7 @@
 #include "../../datalayer/datalayer.h"
 #include "index_html.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include <vector>
 #include "../hal/hal.h"
 #include "html_escape.h"
@@ -81,7 +81,7 @@ String dump_channel_sentence(const std::vector<CanPort>& ports) {
 }
 
 }  // namespace
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 String can_replay_processor(void) {
   String content = index_html_header;
@@ -96,7 +96,7 @@ String can_replay_processor(void) {
   content += "</style>";
   content += INDEX_HTML_NAV_START INDEX_HTML_NAV_END;
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // With no CAN bus configured there is nothing to dump and nowhere to replay
   // to, so the page is a single card saying so rather than two cards of controls
   // that cannot do anything.
@@ -110,7 +110,7 @@ String can_replay_processor(void) {
     content += index_html_footer;
     return content;
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   // CAN dump card
   content +=
@@ -118,11 +118,11 @@ String can_replay_processor(void) {
       "center'>";
   // How to use it is the "candump" entry of help.json, behind the button help.js adds.
   content += "<h3 data-h=candump>CAN dump</h3>";
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Which channel is which depends on the board config, so it can't live in the
   // static help.json and stays on the page.
   content += "<p>" + dump_channel_sentence(configured_can_ports()) + "</p>";
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
   content += "<button onclick='startDump()'>Start dump</button>";
 #ifdef SDCARD
   if (datalayer.system.info.CAN_SD_logging_active) {
@@ -143,7 +143,7 @@ String can_replay_processor(void) {
   // Dropdown with choices
   content += "<label for='canInterface'>CAN Interface:</label>";
   content += "<select id='canInterface' name='canInterface' style='margin: 0 10px'>";
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Only the CAN buses the board configuration declared, under the names it
   // gave them. A fixed list would offer buses this board does not have, and a
   // replay sent to one of those goes nowhere.
@@ -167,7 +167,7 @@ String can_replay_processor(void) {
              (datalayer.system.info.can_replay_interface == CANFD_ADDON_MCP2518_2 ? "selected" : "") +
              ">CANFD Addon MCP2518 #2</option>";
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
   content += "</select>";
 
   // Add a button to submit the selected CAN interface

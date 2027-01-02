@@ -9,7 +9,7 @@
 #include "../../datalayer/battery_aggregate.h"
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/mqtt/mqtt.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../../devboard/hal/board_config.h"
 #endif
 #include "../../devboard/network/hostname.h"
@@ -25,7 +25,7 @@
 #include "../equipmentstopbutton/comm_equipmentstopbutton.h"
 #include "../inverter_off_grid/comm_inverter_off_grid.h"
 #include "../precharge_control/precharge_control.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../psu_monitor/comm_psu_monitor.h"
 #endif
 
@@ -219,7 +219,7 @@ void init_stored_settings() {
   inverter_modbus_watchdog_timeout_s = settings.getUInt("INVWDTMO", MODBUS_INV_WATCHDOG_DEFAULT_S);
 
   auto readIf = [&settings](const char* settingName) {
-    auto batt1If = (comm_interface)settings.getUInt(settingName, (int)comm_interface::CanNative);
+    auto batt1If = settings.getInterface(settingName);
     switch (batt1If) {
       case comm_interface::CanNative:
         return CAN_Interface::CAN_NATIVE;
@@ -276,10 +276,10 @@ void init_stored_settings() {
   }
   periodic_bms_reset_defer_low_soc = settings.getBool("PERBMSDEFSOC", false);
   periodic_bms_reset_skip_balancing = settings.getBool("PERBMSSKIPBAL", false);
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // On unless switched off. Without an inverter_off_grid port there is nothing for it to act on.
   inverter_off_grid_keep_battery = settings.getBool("OFFGRIDSKIP", true);
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
   remote_bms_reset = settings.getBool("REMBMSRESET", false);
   datalayer.system.info.CPU_measurement_enabled = settings.getBool("MEASURECPUTEMP", false);
   datalayer.system.info.CPU_temperature_calibration_offset = settings.getInt("CPUTEMPOFFSET", 0);
@@ -303,7 +303,7 @@ void init_stored_settings() {
   precharge_max_precharge_time_before_fault = settings.getUInt("MAXPRETIME", 15000);
   Precharge_max_PWM_Freq = settings.getUInt("MAXPREFREQ", 34000);
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // The settings page hides a setting the board config gives no port to, and keeps its
   // saved value for when the port comes back. Until then the value is ignored, rather
   // than starting a feature that can only fail for want of its pins.

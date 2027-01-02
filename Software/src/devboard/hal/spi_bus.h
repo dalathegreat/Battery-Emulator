@@ -1,7 +1,7 @@
 #ifndef _SPI_BUS_H_
 #define _SPI_BUS_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <cstdint>
 
@@ -15,5 +15,5 @@ bool reserve_spi_bus(uint8_t bus);
 // traffic for its own.
 void park_spi_chip_selects();
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _SPI_BUS_H_

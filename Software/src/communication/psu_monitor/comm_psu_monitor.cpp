@@ -1,7 +1,7 @@
 #include "comm_psu_monitor.h"
 
 // The ports this reads exist in the Unified firmware only. The host tests build the logic as well.
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/events.h"
@@ -78,9 +78,9 @@ void handle_psu_signals(const PsuSignals& signals) {
   }
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include "../../devboard/hal/board_config.h"
@@ -147,4 +147,4 @@ void monitor_psu() {
   handle_psu_signals(signals);
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

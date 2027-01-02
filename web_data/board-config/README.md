@@ -2,29 +2,34 @@
 
 A board config file describes the IO wiring of one physical board. It lets a single
 firmware image run on any board of the same CPU architecture, so there is one
-ESP32-S3 build rather than one build per board.
+ESP32-S3 build and one ESP32 build rather than one build per board. `board.mcu` says
+which chip a file is for, `esp32s3` or `esp32`; the other chip's firmware refuses it.
+The optional `board.flash_mb` is the board's flash size: a board with less flash refuses
+the file, one with more takes it.
 
 Files here are plain JSON, validated against `board-config-schema-1.json`. Point your
 editor at that schema (the `$schema` key at the top of each file already does this in
 VS Code) to get completion and typo checking while editing.
 
-Each release copies these files to the web installer, as `configs/<release>/unified_esp32s3/`
-of BE-Web-Installer, which offers them with that release's Unified images: each file with
-the image built for the flash size its `board.flash_mb` gives, such as
-`BE_<release>_UnifiedESP32-S3_16M.factory.bin` for 16 MB, and a file without it with every
-size.
+Each release copies these files to the web installer, sorted by `board.mcu` into
+`configs/<release>/unified_esp32s3/` and `configs/<release>/unified_esp32/` of
+BE-Web-Installer. It offers them with that release's Unified images for the same chip,
+`BE_<release>_UnifiedESP32-S3_16M.factory.bin` and `BE_<release>_UnifiedESP32_8M.factory.bin`,
+which are named after the flash size they are built for: each file with the images its
+`board.flash_mb` has room for, and a file without it with every image.
 
 ## Loading
 
 The active configuration lives on the filesystem partition as `/board.json`. The
-partition is the one labelled `spiffs` in the existing 16 MB partition table, so
-nothing about the flash layout changes, but LittleFS is what is put in it.
+partition is the one labelled `spiffs` in the existing partition tables, so nothing
+about the flash layout changes, but LittleFS is what is put in it.
 
 There is no configuration compiled into the firmware. A freshly flashed board comes up
 in **minimal mode**: Wi-Fi, the web server and the BOOT button on IO0, and nothing
 else. The main page shows one card and a short row of buttons, and the settings page
 offers only the network and web interface sections. Uploading a configuration and
-rebooting unlocks the rest.
+rebooting unlocks the rest. On a board with its button on another pin, such as the
+DFRobot Edge101, the button works from then on.
 
 The upload path never destroys a working configuration:
 
@@ -36,10 +41,21 @@ The upload path never destroys a working configuration:
 If a file that was valid at upload time fails to load at boot - a corrupted
 filesystem, or a firmware upgrade that tightened validation - it is moved to
 `/board.invalid.json`, the device falls back to minimal mode, and the file stays
-downloadable so the problem can be seen rather than guessed at.
+downloadable so the problem can be seen rather than guessed at. The same happens to a
+file the web installer wrote to a board with less flash than the file gives, as the
+installer does not know how much the board has.
 
 A factory reset formats the partition, since the configuration does not live in NVS
 and clearing settings alone would leave the board configured.
+
+### Moving over from a board-specific image
+
+A Unified image has the partition table of a board-specific one, so it can replace that
+by an OTA update, and the settings stay. The ESP32-S3 image has the table of the 16 MB
+boards. The ESP32 image has the one of the Stark CMR v2, 8 MB with two app slots of
+3.2 MB, and also goes on a board with larger slots, such as the DFRobot Edge101, which
+keeps its own 16 MB table. It is too large for the 1.9 MB slots of the 4 MB boards: the
+LilyGo T-CAN485, the ESP32 DevKit V1 and the Stark CMR v1.
 
 ## The hardware page
 
@@ -60,10 +76,16 @@ Then come the port types the file does not mention, by type alone, as **not conf
 without a file, in minimal mode, that is all of them. The help button next to **Ports**,
 above the table, links to the port reference in the wiki.
 
-Below that come the validation findings, each prefixed `Error:` or `Warning:`, the
-**Upload a configuration** card, whose help button links to the compatible boards in
-the wiki for the ready-made files, and a **Backup** card listing every file on the
-partition with a download link. The quickest way to support a new board is to download
+Below that comes the validation card. On top it names the chip the firmware runs on, as in
+`ESP32-D0WD (revision v1.0), Flash size: 8MB, MAC: 4c:11:ae:e5:e5:34`. The flash size is
+what the flash chip reports, so it is the one for a file's `board.flash_mb`, even where the
+image is built for less. Under **Validation** follow the findings, each prefixed `Error:`
+or `Warning:`, or the title reads **Validation passed** when there are none. Without a file
+there is nothing to validate, and the card only names the chip.
+
+Last come the **Upload a configuration** card, whose help button links to the compatible
+boards in the wiki for the ready-made files, and a **Backup** card listing every file on
+the partition with a download link. The quickest way to support a new board is to download
 the closest existing file, change the pins and upload it back. `GET /board.json` also
 serves the active file directly.
 
@@ -247,11 +269,12 @@ An id is unique among enabled ports, but disabled alternatives may share one, so
 file can describe two wirings of the same bus and the devices follow whichever is
 enabled. Enable a bus port together with the devices on it.
 
-The ESP32-S3 has two SPI controllers and two I2C controllers, so two of each kind of
-bus port at most. An `spi` port may name its controller in `spi_bus`, `fspi` or `hspi`;
-without it, the firmware gives it whichever is free. The firmware reserves a bus's
-lines once for all the devices on it, and drives every SPI chip select high at boot,
-so no chip takes another's traffic for its own.
+Either chip has two SPI controllers and two I2C controllers for these, so two of each
+kind of bus port at most. An `spi` port may name its controller in `spi_bus`, `fspi` or
+`hspi` on the ESP32-S3 and `hspi` or `vspi` on the ESP32; without it, the firmware gives
+it whichever is free. The firmware reserves a bus's lines once for all the devices on
+it, and drives every SPI chip select high at boot, so no chip takes another's traffic
+for its own.
 
 What may share an SPI bus is up to the drivers. The CAN controllers' driver takes its
 bus over entirely, so a bus with an `mcp2515` or `mcp2518fd` on it carries CAN
@@ -272,6 +295,9 @@ the offending pin. Two severities:
 - **warning** - logged, and the port is enabled anyway.
 
 Setting `"strict": true` at the top level promotes every warning to an error.
+
+A file is refused as a whole when it is not valid JSON, or when its `config_version`,
+`board.mcu` or `board.flash_mb` does not fit the firmware and the board it runs on.
 
 A port that leaves out a pin its type requires - one the schema lists as required - is
 rejected with an error such as `wup1 is required`.
@@ -307,7 +333,37 @@ eFuse burned, but it is a module property the firmware cannot verify, so it says
 and carries on. IO0 is the exception and is a hard error, because a board that will
 not leave download mode cannot be recovered through the web UI.
 
-### IO19 and IO20
+### ESP32 pin rules
+
+What the ESP32-S3 section says about inputs, outputs and strapping pins goes for this
+chip as well.
+
+| Pins | Rule | Severity |
+|---|---|---|
+| 20, 24, 28-31 | Do not exist on this chip; 20 only does on the ESP32-PICO-V3 | error |
+| 6-11 | SPI flash | error |
+| 34-39 as anything but an input | Cannot be driven, so of a bus or a transceiver only `miso`, `int` and `rx` can sit here | error |
+| 34-39 with `pull` at `up` or `down`, be it by default | No pull resistors in the chip: the board has to fit one, and the port to say `"pull": "none"` | error |
+| Any pin used twice by enabled ports | Conflict | error |
+| 0 read as an input, other than `longpress_reset` | Held low at reset it selects download mode, so the board would not boot | error |
+| `reset_hold` on a pin other than 0, 2, 4, 12-15, 25-27, 32 and 33 | Not RTC-capable, so the latch is dropped and the port stays | warning |
+| `chademo.ct` or `current_sensor_adc.pin` outside 32-39 | ADC2 is unusable while Wi-Fi is up | error |
+| 12 | Straps the flash voltage: held high at reset it selects 1.8 V, and a board with 3.3 V flash does not boot | warning |
+| 2 read as an input that external equipment drives | Straps the boot mode: held high at reset it rules out download mode, so the board boots but cannot be flashed over serial | warning |
+| 2 driven as an output | Sampled at reset, when our output is high impedance | none |
+| 5, 15 | Strapping pins too, but only for the ROM's boot log and the timing of an SDIO slave | none |
+| 0, 1, 3, 5, 14, 15 driven by a port that switches something | Pulled up from reset until the firmware starts, so a contactor on it can close at every reset, unless the output is `active_low` | warning |
+| 1, 3 | UART0, which boards wire to their USB serial port: ROM bootloader output appears here after reset, and USB logging ends once the port is set up | warning |
+| 16, 17 | Wired to the PSRAM on ESP32-WROVER series modules, where they cannot be used for anything else. On the Stark CMR v2 only 16 is | warning |
+
+The firmware cannot tell which module it runs on, so 16 and 17 get their warning on boards
+where they are free as well. All the ESP32 files here get it, for pins that are free on their
+boards.
+
+The ports that switch something are the contactor ports, `bms_power`,
+`precharge_control`, `battery_wakeup` and `chademo`.
+
+### IO19 and IO20 of the ESP32-S3
 
 These two start out on the chip's USB Serial/JTAG controller. When an active port uses
 either of them, the firmware takes both off USB before it sets up any port, and does not
@@ -337,16 +393,26 @@ contactor on it would close at every reset, unless the output is `active_low`.
 | `lilygo-t2can-mcp2518fd.json` | LilyGo T-2CAN with an MCP2518FD | `Default (WUP1 / WUP2)` |
 | `lilygo-t2can-mcp2518fd_i2c-display.json` | LilyGo T-2CAN with an MCP2518FD | `Default (I2C Display)` |
 | `lilygo-t2can-mcp2518fd_estop-bms-power.json` | LilyGo T-2CAN with an MCP2518FD | `Default (E-Stop / BMS Power)` |
+| `stark-cmr.json` | Stark CMR v2 | `Default (BMS Power pin 23)` |
+| `stark-cmr_bms-power-25.json` | Stark CMR v2 | `Default (BMS Power pin 25)` |
+| `dfrobot-edge101.json` | DFRobot Edge101 | `Default` |
+| `3lb.json` | 3LB v0.1 | `Default` |
 
 A file whose pin layout starts with `Default` describes its board as the board-specific
 firmware does: the same pins, CAN controllers and interfaces. Where that firmware has an
 IO option setting - *Configurable port* on the T-2CAN, *GPIO 1/2 function* on the
-Waveshare ESP32-S3-RS485-CAN - there is a file for each choice, named after it in
-brackets. A board moving over from that firmware by OTA works as before once the file
-matching its setting is uploaded, with the settings it already had. Where the
-board-specific firmware let two functions share a pin, as long as only one was used, the
-file enables one of them and keeps the other as a disabled port; the notes in the file say
-which. The Waveshare ESP32-S3-CAN-2CH has no board-specific firmware to match.
+Waveshare ESP32-S3-RS485-CAN, *BMS Power pin* on the Stark CMR - there is a file for
+each choice, named after it in brackets. A board moving over from that firmware by OTA
+works as before once the file matching its setting is uploaded, with the settings it
+already had. Where the board-specific firmware let two functions share a pin, as long as
+only one was used, the file enables one of them and keeps the other as a disabled port;
+the notes in the file say which. The Waveshare ESP32-S3-CAN-2CH has no board-specific
+firmware to match.
+
+The 3LB is not among the releases either, only in the source, and its file differs from
+the HAL there: it has the pins confirmed on a board v0.1, with negative on RL8 and
+precharge on RL6 instead of RL2 and RL3. Board v0.2 has CAN, CAN FD, RS485 and the relays
+on other pins.
 
 The T-2CAN and T-2CAN FD files are different hardware, not a user choice. Pick from the ones
 that match the controller fitted to the board. With the wrong one the CAN driver fails to

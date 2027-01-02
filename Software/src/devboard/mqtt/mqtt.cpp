@@ -502,11 +502,11 @@ static String generateSelectAutoConfigTopic(const char* entity_id) {
 }
 #endif  // SMALL_FLASH_DEVICE
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 static String generateBinarySensorAutoConfigTopic(const char* entity_id) {
   return String(ha_autodiscovery_topic.c_str()) + "/binary_sensor/" + topic_name + "/" + String(entity_id) + "/config";
 }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 static String generateSensorDefaultEntityId(const String& object_id) {
   return "sensor." + object_id;
@@ -960,7 +960,7 @@ static bool publish_sensor_discovery(const SensorConfig& config, const char* id_
   return ok;
 }
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 /* The power supply's alarm inputs as Home Assistant binary sensors, read from "ON"/"OFF" on
    battery #1's "/info" topic. The device class gives the wording and the icon: "power" is on
    while AC mains is present, "battery" is on while the backup battery is low. They describe the
@@ -983,7 +983,7 @@ static bool publish_binary_sensor_discovery(const char* entity_id, const char* n
   doc.clear();
   return ok;
 }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 static bool publish_common_info(void) {
 
@@ -1029,7 +1029,7 @@ static bool publish_common_info(void) {
         return false;
       }
     }
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // The power supply's alarm inputs, each only when the board config enables its port
     const PsuSignals& psu = psu_signals();
     if (psu.has_ac_ok && !publish_binary_sensor_discovery("powersupply_ac_ok", "Power Supply AC", "power")) {
@@ -1038,7 +1038,7 @@ static bool publish_common_info(void) {
     if (psu.has_bat_low && !publish_binary_sensor_discovery("powersupply_bat_low", "Power Supply Battery", "battery")) {
       return false;
     }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
     ha_common_info_published = true;
 
   } else {
@@ -1073,7 +1073,7 @@ static bool publish_common_info(void) {
       }
       doc["emulator_uptime"] = millis64() / 1000;
       doc["espnow_running"] = espnow_is_running() ? 1 : 0;
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       // The power supply's alarm inputs, each only when the board config enables its port. "ON"
       // and "OFF", as the binary sensors take them: AC mains present, backup battery low.
       const PsuSignals& psu = psu_signals();
@@ -1083,7 +1083,7 @@ static bool publish_common_info(void) {
       if (psu.has_bat_low) {
         doc["powersupply_bat_low"] = psu.bat_low ? "ON" : "OFF";
       }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
       // Internal-RAM heap diagnostics. Same sources and fragmentation formula as the ESPHome
       // debug component, so the values are directly comparable with an ESPHome node's.

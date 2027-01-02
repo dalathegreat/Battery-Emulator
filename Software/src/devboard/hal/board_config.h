@@ -1,9 +1,10 @@
 #ifndef _BOARD_CONFIG_H_
 #define _BOARD_CONFIG_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
+#include <SPI.h>
 #include <soc/gpio_num.h>
 #include <cstdint>
 #include <string>
@@ -53,7 +54,7 @@ struct PortRow {
   // can say which components run on them.
   bool has_interface = false;
   comm_interface interface = comm_interface::Modbus;
-  bool on_usb_pins = false;  // one of its pins is IO19 or IO20
+  bool on_usb_pins = false;  // one of its pins is IO19 or IO20 of the ESP32-S3
 };
 
 struct ConfigIssue {
@@ -61,6 +62,18 @@ struct ConfigIssue {
   std::string port;  // port name from the file, or "" for file-level findings
   std::string text;
 };
+
+// The chip's two spare SPI controllers, by the names Arduino has for them, which
+// are also the ones an spi port's spi_bus takes.
+struct SpiController {
+  uint8_t bus;
+  const char* name;
+};
+#ifdef CONFIG_IDF_TARGET_ESP32
+inline constexpr SpiController SPI_CONTROLLERS[2] = {{HSPI, "hspi"}, {VSPI, "vspi"}};
+#else
+inline constexpr SpiController SPI_CONTROLLERS[2] = {{FSPI, "fspi"}, {HSPI, "hspi"}};
+#endif
 
 // An SPI bus from an spi port: the lines every device on it shares.
 struct SpiBus {
@@ -169,8 +182,8 @@ struct BoardConfig {
   gpio_num_t can_se = GPIO_NUM_NC;
 
   // SPI CAN controllers: one MCP2515 and two MCP2518FD interfaces
-  // SPI buses by controller, [0] fspi and [1] hspi, and the CAN controllers on
-  // them. A controller's sck, sdi and sdo are its bus's lines.
+  // SPI buses in the order of SPI_CONTROLLERS, and the CAN controllers on them. A
+  // CAN controller's sck, sdi and sdo are its bus's lines.
   SpiBus spi_buses[2];
   McpPorts mcp2515;
   McpPorts mcp2518fd[2];
@@ -191,7 +204,7 @@ struct BoardConfig {
   gpio_num_t ap_button = GPIO_NUM_NC;
   uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
   bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
-  bool usb_pins_claimed = false;          // an active port uses IO19 or IO20, so the board runs without USB
+  bool usb_pins_claimed = false;          // an active port uses the S3's IO19 or IO20, so the board runs without USB
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 
@@ -288,5 +301,5 @@ void erase_board_config();
 // in which case the previous configuration is still the active one.
 bool store_board_config(const char* json, size_t length);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _BOARD_CONFIG_H_

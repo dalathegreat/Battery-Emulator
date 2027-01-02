@@ -2,7 +2,7 @@
 #include "../../devboard/hal/hal.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/debounce_button.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../../devboard/hal/board_config.h"
 #endif
 
@@ -29,7 +29,7 @@ bool init_equipment_stop_button() {
 
   // NC switch to 3.3 V with an external pull-down, so LOW means pressed
   pinMode(pin, INPUT);
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // The debouncer's NC is pressed when LOW and its NO when HIGH, whatever the switch itself is
   initDebouncedButton(equipment_stop_button, pin, board_config.equipment_stop_active_low ? NC : NO,
                       equipment_button_debounce_duration);

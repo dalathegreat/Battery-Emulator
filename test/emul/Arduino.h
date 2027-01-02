@@ -177,11 +177,8 @@ extern void (*restart_hook)();  // Test-only: called by ESP.restart() when set
 
 class ESPClass {
  public:
-  size_t getFlashChipSize() {
-    // This is a placeholder for the actual implementation
-    // that retrieves the flash chip size.
-    return 4 * 1024 * 1024;  // Example: returning 4MB
-  }
+  size_t flash_chip_size = 4 * 1024 * 1024;  // for tests to set
+  size_t getFlashChipSize() { return flash_chip_size; }
 
   uint64_t getEfuseMac() { return 0xAABBCCDDEEFFULL; }
   void restart() {

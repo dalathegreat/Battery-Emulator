@@ -4,8 +4,8 @@
 #include "board_config.h"
 #include "hal.h"
 
-// HAL for the unified ESP32-S3 image. Every accessor reads the board config
-// that init_board_config() parsed, so one binary covers every S3 board.
+// HAL for the unified images. Every accessor reads the board config that
+// init_board_config() parsed, so one binary covers every board with its chip.
 //
 // With no configuration loaded, board_config is default-constructed and every
 // pin reads back as GPIO_NUM_NC. That is the same thing the base class returns
@@ -123,7 +123,7 @@ class UnifiedHal : public Esp32Hal {
 
   // Falls back to GPIO0 so that a board with no configuration can still be put
   // into AP mode by holding the BOOT button. GPIO0 is the boot strapping pin on
-  // every ESP32-S3 module, so it is the one pin that is safe to assume - unless
+  // the ESP32 and the ESP32-S3, so it is the one pin that is safe to assume - unless
   // the config gives it to another port, which setting it up as a button input
   // would break.
   virtual gpio_num_t AP_BUTTON_PIN() {

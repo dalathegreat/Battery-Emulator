@@ -1,7 +1,7 @@
 #ifndef _HW_SETTINGS_FILTER_H_
 #define _HW_SETTINGS_FILTER_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <WString.h>
 #include "../../battery/Battery.h"
@@ -23,6 +23,6 @@ String unavailable_settings_css();
 String missing_ports(BatteryType type);
 String missing_ports(InverterProtocolType type);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #endif  // _HW_SETTINGS_FILTER_H_

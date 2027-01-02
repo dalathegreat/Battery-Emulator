@@ -1,0 +1,129 @@
+{
+  "$schema": "./board-config-schema-1.json",
+  "config_version": 1,
+  "board": {
+    "name": "3LB",
+    "pin_layout": "Default",
+    "mcu": "esp32",
+    "flash_mb": 16,
+    "revision": "v0.1",
+    "notes": "Confirmed working on a board v0.1. Not the relay order of its schematic: battery 1 has positive on RL1, precharge on RL6 and negative on RL8, battery 2 has both on RL5, BMS power is on RL12. Board v0.2 has other pins."
+  },
+  "ports": [
+    {
+      "type": "statusled",
+      "name": "Status LED",
+      "enabled": true,
+      "led_count": 1,
+      "max_brightness": 40,
+      "gpio": {
+        "pin": 4
+      }
+    },
+    {
+      "type": "longpress_reset",
+      "name": "Start AP/Wipe Net/Reset button",
+      "enabled": false,
+      "notes": "The boot button, SW2.",
+      "gpio": {
+        "pin": 0
+      }
+    },
+    {
+      "type": "nativecan",
+      "name": "CAN (native) CAN0",
+      "enabled": true,
+      "notes": "The CAN0 terminal.",
+      "gpio": {
+        "tx": 27,
+        "rx": 26
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_canfd",
+      "name": "SPI (CAN FD)",
+      "enabled": true,
+      "notes": "The published v0.1 layout has the two data lines crossed, with the controllers' SDI on IO39, which cannot be an output; such a board needs them swapped.",
+      "gpio": {
+        "sck": 17,
+        "mosi": 23,
+        "miso": 39
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD (MCP2517FD) CAN1",
+      "enabled": true,
+      "notes": "The CAN1 terminal.",
+      "interface": 1,
+      "bus": "spi_canfd",
+      "gpio": {
+        "cs": 21,
+        "int": 34
+      }
+    },
+    {
+      "type": "mcp2518fd",
+      "name": "CAN FD (MCP2517FD) CAN2",
+      "enabled": true,
+      "notes": "The CAN2 terminal.",
+      "interface": 2,
+      "bus": "spi_canfd",
+      "gpio": {
+        "cs": 22,
+        "int": 35
+      }
+    },
+    {
+      "type": "rs485",
+      "name": "RS485",
+      "enabled": false,
+      "notes": "MAX13487E, which sets the direction by itself. IO1/3 are the UART0 pins, shared with the serial header, so ROM bootloader output goes out the bus at 115200 baud for a moment after reset.",
+      "gpio": {
+        "tx": 1,
+        "rx": 3
+      }
+    },
+    {
+      "type": "contactor_control",
+      "name": "Primary battery contactors",
+      "enabled": true,
+      "notes": "Positive on RL1, negative on RL8, precharge on RL6.",
+      "gpio": {
+        "positive": 32,
+        "negative": 19,
+        "precharge": 16
+      }
+    },
+    {
+      "type": "contactor_second_battery",
+      "name": "Second battery contactors",
+      "enabled": true,
+      "notes": "RL5, for both contactors of this battery, positive and negative. Its precharge contactor stays unconnected.",
+      "gpio": {
+        "pin": 13
+      }
+    },
+    {
+      "type": "bms_power",
+      "name": "BMS power",
+      "enabled": true,
+      "active_low": false,
+      "always_on": false,
+      "reset_hold": false,
+      "notes": "RL12.",
+      "gpio": {
+        "pin": 2
+      }
+    },
+    {
+      "type": "sma_enable",
+      "name": "SMA inverter contactor enable",
+      "enabled": true,
+      "gpio": {
+        "pin": 36
+      }
+    }
+  ]
+}

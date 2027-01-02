@@ -62,11 +62,12 @@
           "description": "Target the file is written for. A file is rejected if it does not match the running chip.",
           "type": "string",
           "enum": [
+            "esp32",
             "esp32s3"
           ]
         },
         "flash_mb": {
-          "description": "Flash size of the board, in MB, e.g. 16 for an ESP32-S3-WROOM-1-N16R8 module.",
+          "description": "Flash size of the board, in MB, e.g. 16 for an ESP32-S3-WROOM-1-N16R8 module. A file is rejected on a board with less.",
           "type": "integer",
           "enum": [
             4,
@@ -91,17 +92,18 @@
       "maxLength": 240
     },
     "pin": {
-      "description": "IO number. ESP32-S3 has IO0-21 and IO26-48; 22-25 do not exist.",
+      "description": "IO number. ESP32-S3 has IO0-21 and IO26-48; 22-25 do not exist. ESP32 has IO0-19, 21-23, 25-27 and 32-39, where 34-39 are inputs only and have no pull resistors, so pull must be none there.",
       "type": "integer",
       "minimum": 0,
       "maximum": 48
     },
     "spi_bus": {
-      "description": "Which of the ESP32-S3's two SPI controllers drives the bus. Leave it out and the firmware picks a free one.",
+      "description": "Which of the chip's two SPI controllers drives the bus: fspi or hspi on ESP32-S3, hspi or vspi on ESP32. Leave it out and the firmware picks a free one.",
       "type": "string",
       "enum": [
         "fspi",
-        "hspi"
+        "hspi",
+        "vspi"
       ]
     },
     "bus_id": {
@@ -284,7 +286,7 @@
     },
     "port_i2c": {
       "title": "Shared I2C bus",
-      "description": "The sda and scl lines of an I2C bus, shared by every display_ssd1306 or precharge_dac port that names its id in bus. The ESP32-S3 has two I2C controllers, so two enabled i2c ports at most.",
+      "description": "The sda and scl lines of an I2C bus, shared by every display_ssd1306 or precharge_dac port that names its id in bus. The chip has two I2C controllers, so two enabled i2c ports at most.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -567,7 +569,7 @@
           "default": false
         },
         "reset_hold": {
-          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (IO0-21 on ESP32-S3).",
+          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (IO0-21 on ESP32-S3; IO0, 2, 4, 12-15, 25-27, 32 and 33 on ESP32).",
           "type": "boolean",
           "default": false
         },
@@ -795,7 +797,7 @@
     },
     "port_spi": {
       "title": "SPI bus",
-      "description": "The sck, mosi and miso lines of an SPI bus, shared by every mcp2515, mcp2518fd or sdcard port that names its id in bus. The ESP32-S3 has two SPI controllers, so two enabled spi ports at most.",
+      "description": "The sck, mosi and miso lines of an SPI bus, shared by every mcp2515, mcp2518fd or sdcard port that names its id in bus. The chip has two SPI controllers for it, so two enabled spi ports at most.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1232,7 +1234,7 @@
               "$ref": "#/definitions/pin"
             },
             "ct": {
-              "description": "Current transformer analog input. Must be an ADC1 channel (IO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
+              "description": "Current transformer analog input. Must be an ADC1 channel (IO1-10 on ESP32-S3, IO32-39 on ESP32), because ADC2 is unusable while Wi-Fi is up.",
               "$ref": "#/definitions/pin"
             }
           }
@@ -1271,7 +1273,7 @@
           ],
           "properties": {
             "pin": {
-              "description": "Sensor output. Must be an ADC1 channel (IO1-10 on ESP32-S3), because ADC2 is unusable while Wi-Fi is up.",
+              "description": "Sensor output. Must be an ADC1 channel (IO1-10 on ESP32-S3, IO32-39 on ESP32), because ADC2 is unusable while Wi-Fi is up.",
               "$ref": "#/definitions/pin"
             }
           }

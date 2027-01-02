@@ -1,7 +1,7 @@
 #include "comm_inverter_off_grid.h"
 
 // The port this reads exists in the Unified firmware only. The host tests build the logic as well.
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include "../../devboard/utils/events.h"
 #include "../../devboard/utils/logging.h"
@@ -68,9 +68,9 @@ bool OffGridDebounce::update(bool level, uint32_t now_ms, uint32_t return_delay_
   return asserted;
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include "../../devboard/hal/board_config.h"
@@ -96,4 +96,4 @@ void monitor_inverter_off_grid() {
   handle_inverter_off_grid(debounce.update(level, millis(), board_config.inverter_off_grid_return_delay_s * 1000UL));
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

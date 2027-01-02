@@ -198,10 +198,10 @@ static void check_ap_button() {
 
   if (!ap_button_inited) {
     // Configure lazily, after boot, so we never disturb GPIO0 strapping at reset.
-#ifdef HW_UNIFIED_S3
-    // GPIO34-39 have no pull-up only on the ESP32. Every ESP32-S3 pin has one,
-    // and a board config may put the button on any of them, pulled up unless the
-    // config says the board fits its own resistor.
+#ifdef HW_UNIFIED
+    // A board config may put the button on any pin, pulled up unless the config
+    // says the board fits its own resistor. The ESP32's GPIO34-39 have no pull-up,
+    // so there it has to say so.
     pinMode(pin, board_config.ap_button_pull);
 #else
     pinMode(pin, (pin < GPIO_NUM_34) ? INPUT_PULLUP : INPUT);
@@ -234,7 +234,7 @@ static void check_ap_button() {
     if (held >= AP_BUTTON_FACTORY_RESET_MS) {
       BatteryEmulatorSettingsStore settings;
       settings.clearAll();
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       erase_board_config();
 #endif
       LOG_SET_NEXT_SEVERITY(5);  // notice

@@ -138,7 +138,7 @@ bool init_CAN() {
     auto mosi_pin = esp32hal->MCP2515_MOSI();
     auto rst_pin = esp32hal->MCP2515_RST();
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     // The bus lines belong to the board config's spi port, which other
     // controllers may share, so only this chip's own pins are reserved here.
     if (!reserve_spi_bus(esp32hal->MCP2515_BUS()) || !esp32hal->alloc_pins("CAN", cs_pin, int_pin)) {
@@ -186,7 +186,7 @@ bool init_CAN() {
   auto fdAddonIt = can_receivers.find(CANFD_ADDON_MCP2518);
   auto fdAddonIt_2 = can_receivers.find(CANFD_ADDON_MCP2518_2);
 
-#ifndef HW_UNIFIED_S3  // there each interface reserves the bus it is on, below
+#ifndef HW_UNIFIED  // there each interface reserves the bus it is on, below
   if (fdNativeIt != can_receivers.end() || fdAddonIt != can_receivers.end() || fdAddonIt_2 != can_receivers.end()) {
     // (The driver sets up the SPI bus)
     auto sck_pin = esp32hal->MCP2517_SCK();
@@ -222,7 +222,7 @@ bool init_CAN() {
     auto cs_pin = esp32hal->MCP2517_CS();
     auto int_pin = esp32hal->MCP2517_INT();
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     if (!reserve_spi_bus(esp32hal->MCP2517_BUS())) {
       return false;
     }
@@ -257,7 +257,7 @@ bool init_CAN() {
     auto sdo_pin = esp32hal->MCP2517_SDO2();
     auto sdi_pin = esp32hal->MCP2517_SDI2();
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
     if (!reserve_spi_bus(esp32hal->MCP2517_BUS2())) {
       return false;
     }
