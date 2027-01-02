@@ -123,6 +123,123 @@
         }
       ]
     },
+    "expander_id": {
+      "description": "What ports call a GPIO expander. Unique among enabled ports; disabled alternatives may share one.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$"
+    },
+    "mcp23017_pins": {
+      "type": "object",
+      "required": [
+        "mcp23017_id"
+      ],
+      "minProperties": 2,
+      "properties": {
+        "mcp23017_id": {
+          "description": "The id of the mcp23017 port these pins are on.",
+          "$ref": "#/definitions/expander_id"
+        }
+      },
+      "additionalProperties": {
+        "description": "A pin of the MCP23017: A0-A7 or B0-B7. A7 and B7 can only be outputs.",
+        "type": "string",
+        "pattern": "^[AB][0-7]$"
+      }
+    },
+    "mcp23017_io": {
+      "description": "The pins of this port that are on an MCP23017 instead of in gpio: the id of its mcp23017 port in mcp23017_id, next to the pins, such as \"pin\": \"B1\". A list of these for pins from more than one.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/mcp23017_pins"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/mcp23017_pins"
+          }
+        }
+      ]
+    },
+    "mcp23017_io_pin": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/mcp23017_io"
+        }
+      ],
+      "propertyNames": {
+        "enum": [
+          "mcp23017_id",
+          "pin"
+        ]
+      },
+      "items": {
+        "propertyNames": {
+          "enum": [
+            "mcp23017_id",
+            "pin"
+          ]
+        }
+      }
+    },
+    "mcp23017_io_int": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/mcp23017_io"
+        }
+      ],
+      "propertyNames": {
+        "enum": [
+          "mcp23017_id",
+          "int"
+        ]
+      },
+      "items": {
+        "propertyNames": {
+          "enum": [
+            "mcp23017_id",
+            "int"
+          ]
+        }
+      }
+    },
+    "needs_pin": {
+      "description": "For a port whose pin is required, but can be on a GPIO expander.",
+      "if": {
+        "required": [
+          "mcp23017_io"
+        ]
+      },
+      "else": {
+        "required": [
+          "gpio"
+        ],
+        "properties": {
+          "gpio": {
+            "required": [
+              "pin"
+            ]
+          }
+        }
+      }
+    },
+    "needs_int": {
+      "description": "For a port whose int is required, but can be on a GPIO expander.",
+      "if": {
+        "required": [
+          "mcp23017_io"
+        ]
+      },
+      "else": {
+        "properties": {
+          "gpio": {
+            "required": [
+              "int"
+            ]
+          }
+        }
+      }
+    },
     "enabled": {
       "description": "Whether this port is claimed at boot. Disabled ports are still parsed and validated, but their pins are not allocated, so they may overlap enabled ports freely.",
       "type": "boolean"
@@ -154,6 +271,9 @@
         },
         {
           "$ref": "#/definitions/port_i2c"
+        },
+        {
+          "$ref": "#/definitions/port_mcp23017"
         },
         {
           "$ref": "#/definitions/port_display_ssd1306"
@@ -284,7 +404,7 @@
     },
     "port_i2c": {
       "title": "Shared I2C bus",
-      "description": "The sda and scl lines of an I2C bus, shared by every display_ssd1306 or precharge_dac port that names its id in bus. The ESP32-S3 has two I2C controllers, so two enabled i2c ports at most.",
+      "description": "The sda and scl lines of an I2C bus, shared by every display_ssd1306, precharge_dac or mcp23017 port that names its id in bus. The ESP32-S3 has two I2C controllers, so two enabled i2c ports at most.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -301,7 +421,7 @@
           "$ref": "#/definitions/bus_id"
         },
         "freq_hz": {
-          "description": "SCL clock for every device on the bus, in Hz. Lower it for long wires or a bus that relies on the chip's weak internal pull-ups; above 400 kHz is faster than the display and the DAC are specified for.",
+          "description": "SCL clock for every device on the bus, in Hz. Lower it for long wires or a bus that relies on the chip's weak internal pull-ups; above 400 kHz is faster than the display, the DAC and an MCP23017 at 3.3 V are specified for.",
           "type": "integer",
           "minimum": 1000,
           "maximum": 800000,
@@ -329,6 +449,73 @@
               "$ref": "#/definitions/pin"
             },
             "scl": {
+              "$ref": "#/definitions/pin"
+            }
+          }
+        }
+      }
+    },
+    "port_mcp23017": {
+      "title": "MCP23017 GPIO expander",
+      "description": "Sits on the i2c port whose id it names in bus, and adds 16 pins, A0-A7 and B0-B7, that other ports use by its id under mcp23017_io. Whether a pin is an input or an output is up to the port that uses it. Inputs can have a pull-up but no pull-down, and A7 and B7 can only be outputs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "enabled",
+        "id",
+        "bus",
+        "address"
+      ],
+      "properties": {
+        "type": {
+          "const": "mcp23017"
+        },
+        "id": {
+          "$ref": "#/definitions/expander_id"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "$ref": "#/definitions/enabled"
+        },
+        "notes": {
+          "$ref": "#/definitions/notes"
+        },
+        "bus": {
+          "$ref": "#/definitions/bus_id"
+        },
+        "address": {
+          "description": "I2C address, 0x20-0x27 as the A0, A1 and A2 address pins are wired: a number, or a string such as \"0x20\". Expanders on the same bus need different ones.",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 39
+            },
+            {
+              "type": "string",
+              "pattern": "^0[xX]2[0-7]$"
+            }
+          ]
+        },
+        "open_drain_interrupt": {
+          "description": "Have INTA and INTB only pull low, for an MCP23017 powered from more than 3.3 V. That takes a pull-up resistor to 3.3 V. Expanders that share an interrupt_pin always do so.",
+          "type": "boolean",
+          "default": false
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "interrupt_pin": {
+              "description": "Wired to INTA or INTB, which reports every change of an input. Several expanders may share it. Without it the inputs are polled.",
+              "$ref": "#/definitions/pin"
+            },
+            "reset_pin": {
+              "description": "Wired to RESET. The firmware sets it high right after boot and leaves it so. Several expanders may share it. It has to be one of IO0-21 for a bms_power pin on the expander to have reset_hold.",
               "$ref": "#/definitions/pin"
             }
           }
@@ -411,8 +598,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -434,11 +620,6 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "positive",
-            "negative",
-            "precharge"
-          ],
           "properties": {
             "positive": {
               "$ref": "#/definitions/pin"
@@ -450,6 +631,50 @@
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/mcp23017_io"
+            }
+          ],
+          "propertyNames": {
+            "enum": [
+              "mcp23017_id",
+              "positive",
+              "negative",
+              "precharge"
+            ]
+          },
+          "items": {
+            "propertyNames": {
+              "enum": [
+                "mcp23017_id",
+                "positive",
+                "negative",
+                "precharge"
+              ]
+            }
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "mcp23017_io"
+        ]
+      },
+      "else": {
+        "required": [
+          "gpio"
+        ],
+        "properties": {
+          "gpio": {
+            "required": [
+              "positive",
+              "negative",
+              "precharge"
+            ]
+          }
         }
       }
     },
@@ -459,8 +684,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -482,16 +706,21 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_contactor_third_battery": {
       "title": "Third battery contactors",
@@ -499,8 +728,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -522,16 +750,21 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_bms_power": {
       "title": "BMS power control",
@@ -539,8 +772,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -567,23 +799,28 @@
           "default": false
         },
         "reset_hold": {
-          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (IO0-21 on ESP32-S3).",
+          "description": "Latch the pin at its driven level across a firmware-initiated reset or OTA reboot, so it does not float during the boot window. Requires an RTC-capable pin (IO0-21 on ESP32-S3) or one on a GPIO expander.",
           "type": "boolean",
           "default": false
         },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_precharge_control": {
       "title": "Automatic precharge control",
@@ -634,8 +871,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -669,9 +905,6 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "$ref": "#/definitions/pin"
@@ -681,8 +914,36 @@
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/mcp23017_io"
+            }
+          ],
+          "propertyNames": {
+            "enum": [
+              "mcp23017_id",
+              "pin",
+              "led"
+            ]
+          },
+          "items": {
+            "propertyNames": {
+              "enum": [
+                "mcp23017_id",
+                "pin",
+                "led"
+              ]
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_inverter_off_grid": {
       "title": "Inverter off grid input",
@@ -691,8 +952,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -733,17 +993,22 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "description": "From the output side of the optocoupler, at 3.3 V at most. Never a pin whose boot level is sampled by the chip: the signal may be high while the board starts.",
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_nativecan": {
       "title": "Native CAN (TWAI) controller",
@@ -788,6 +1053,27 @@
             "se": {
               "description": "Optional transceiver silent/standby enable.",
               "$ref": "#/definitions/pin"
+            }
+          }
+        },
+        "mcp23017_io": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/mcp23017_io"
+            }
+          ],
+          "propertyNames": {
+            "enum": [
+              "mcp23017_id",
+              "se"
+            ]
+          },
+          "items": {
+            "propertyNames": {
+              "enum": [
+                "mcp23017_id",
+                "se"
+              ]
             }
           }
         }
@@ -887,8 +1173,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "cs",
-            "int"
+            "cs"
           ],
           "properties": {
             "cs": {
@@ -901,8 +1186,16 @@
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_int"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_int"
+        }
+      ]
     },
     "port_mcp2518fd": {
       "title": "MCP2517/2518FD SPI CAN FD controller",
@@ -961,8 +1254,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "cs",
-            "int"
+            "cs"
           ],
           "properties": {
             "cs": {
@@ -972,8 +1264,16 @@
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_int"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_int"
+        }
+      ]
     },
     "port_rs485": {
       "title": "RS485 / Modbus transceiver",
@@ -1037,6 +1337,31 @@
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/mcp23017_io"
+            }
+          ],
+          "propertyNames": {
+            "enum": [
+              "mcp23017_id",
+              "en",
+              "se",
+              "pin_5v_en"
+            ]
+          },
+          "items": {
+            "propertyNames": {
+              "enum": [
+                "mcp23017_id",
+                "en",
+                "se",
+                "pin_5v_en"
+              ]
+            }
+          }
         }
       }
     },
@@ -1047,8 +1372,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -1082,16 +1406,21 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_longpress_reset": {
       "title": "Momentary button with tiered long-press actions",
@@ -1148,8 +1477,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -1168,9 +1496,6 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "wup1"
-          ],
           "properties": {
             "wup1": {
               "$ref": "#/definitions/pin"
@@ -1178,6 +1503,46 @@
             "wup2": {
               "$ref": "#/definitions/pin"
             }
+          }
+        },
+        "mcp23017_io": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/mcp23017_io"
+            }
+          ],
+          "propertyNames": {
+            "enum": [
+              "mcp23017_id",
+              "wup1",
+              "wup2"
+            ]
+          },
+          "items": {
+            "propertyNames": {
+              "enum": [
+                "mcp23017_id",
+                "wup1",
+                "wup2"
+              ]
+            }
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "mcp23017_io"
+        ]
+      },
+      "else": {
+        "required": [
+          "gpio"
+        ],
+        "properties": {
+          "gpio": {
+            "required": [
+              "wup1"
+            ]
           }
         }
       }
@@ -1327,8 +1692,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -1362,17 +1726,22 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "description": "Wired to the supply's AC OK output; its other terminal goes to GND.",
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     },
     "port_powersupply_bat_low": {
       "title": "Power supply Bat. Low input",
@@ -1381,8 +1750,7 @@
       "additionalProperties": false,
       "required": [
         "type",
-        "enabled",
-        "gpio"
+        "enabled"
       ],
       "properties": {
         "type": {
@@ -1416,17 +1784,22 @@
         "gpio": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "pin"
-          ],
           "properties": {
             "pin": {
               "description": "Wired to the supply's Bat. Low output; its other terminal goes to GND.",
               "$ref": "#/definitions/pin"
             }
           }
+        },
+        "mcp23017_io": {
+          "$ref": "#/definitions/mcp23017_io_pin"
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/definitions/needs_pin"
+        }
+      ]
     }
   }
 }

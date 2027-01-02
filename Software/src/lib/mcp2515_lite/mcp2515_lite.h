@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include "esp_timer.h"
+
 #include "async_spi_bus.h"
 #include "mcp2515_lite_util.h"
 
@@ -10,6 +12,7 @@
  - Non-blocking send/receive through ring buffers
  - Pause/resume (suspends rx/tx and ACKs), on-the-fly speed changes
  - One hardware buffer each way (TXB0, RXB0), so frames are never reordered
+ - Can be used without an INT pin (polled by a timer, which costs CPU time)
  - Can share the bus with other AsyncSpiBus devices.
 */
 
@@ -40,6 +43,7 @@ typedef struct {
 class MCP2515_Lite : public AsyncSpiDevice {
 public:
     // Sets up `host` with these pins, unless another AsyncSpiBus device already did.
+    // Set int_pin to -1 to have the chip polled instead.
     MCP2515_Lite(spi_host_device_t host, int sck, int mosi, int miso, int cs, int int_pin);
     ~MCP2515_Lite();
 
@@ -68,7 +72,8 @@ private:
     spi_host_device_t _host;
     int _sck, _mosi, _miso;
     uint8_t _cs;
-    uint8_t _int_pin;
+    int8_t _int_pin;  // -1: no external interrupt pin
+    esp_timer_handle_t _poll_timer = nullptr;  // Only without one
     bool _started = false;  // True if begin() has attached the INT handler
     bool _loopback = false;
 
@@ -112,5 +117,6 @@ private:
     bool configure(const MCP2515_Lite_Speed& speed, bool loopback);
     bool setup(const MCP2515_Lite_Speed& speed, bool loopback);
     bool applySpeedConfig(const MCP2515_Lite_Speed& speed);
+    bool startPolling(uint32_t bitrate);
 
 };

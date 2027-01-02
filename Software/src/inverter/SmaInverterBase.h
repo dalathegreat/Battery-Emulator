@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include "../datalayer/datalayer.h"
 #include "../devboard/hal/hal.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/utils/system_clock.h"
 #ifdef HW_UNIFIED_S3
 #include "../devboard/hal/board_config.h"
@@ -15,9 +16,11 @@ class SmaInverterBase : public CanInverterProtocol {
   SmaInverterBase() { contactorEnablePin = esp32hal->INVERTER_CONTACTOR_ENABLE_PIN(); }
   bool allows_contactor_closing() override {
 #ifdef HW_UNIFIED_S3
-    return digitalRead(contactorEnablePin) == (board_config.sma_enable_active_low ? 0 : 1);
+    // Not allowed either while the pin is on a GPIO expander that has not answered yet
+    return io_settled(contactorEnablePin) &&
+           io_read(contactorEnablePin) == (board_config.sma_enable_active_low ? 0 : 1);
 #else
-    return digitalRead(contactorEnablePin) == 1;
+    return io_read(contactorEnablePin) == 1;
 #endif
   }
 
@@ -31,9 +34,9 @@ class SmaInverterBase : public CanInverterProtocol {
       return false;
     }
 #ifdef HW_UNIFIED_S3
-    pinMode(contactorEnablePin, board_config.sma_enable_pull);
+    io_pin_mode(contactorEnablePin, board_config.sma_enable_pull);
 #else
-    pinMode(contactorEnablePin, INPUT);
+    io_pin_mode(contactorEnablePin, INPUT);
 #endif
 
     contactorLedPin = esp32hal->INVERTER_CONTACTOR_ENABLE_LED_PIN();
@@ -41,8 +44,8 @@ class SmaInverterBase : public CanInverterProtocol {
       if (!esp32hal->alloc_pins("SMA inverter", contactorLedPin)) {
         return false;
       }
-      pinMode(contactorLedPin, OUTPUT);
-      digitalWrite(contactorLedPin, LOW);  // Turn LED off, until inverter allows contactor closing
+      io_pin_mode(contactorLedPin, OUTPUT);
+      io_write(contactorLedPin, LOW);  // Turn LED off, until inverter allows contactor closing
     }
 
     return true;
@@ -52,11 +55,11 @@ class SmaInverterBase : public CanInverterProtocol {
   void control_contactor_led() {
     if (contactorLedPin != GPIO_NUM_NC) {
       if (datalayer.system.status.inverter_allows_contactor_closing) {
-        digitalWrite(contactorLedPin,
-                     HIGH);  // Turn on LED to indicate that SMA inverter allows contactor closing
+        io_write(contactorLedPin,
+                 HIGH);  // Turn on LED to indicate that SMA inverter allows contactor closing
       } else {
-        digitalWrite(contactorLedPin,
-                     LOW);  // Turn off LED to indicate that SMA inverter does not allow contactor closing
+        io_write(contactorLedPin,
+                 LOW);  // Turn off LED to indicate that SMA inverter does not allow contactor closing
       }
     }
   }

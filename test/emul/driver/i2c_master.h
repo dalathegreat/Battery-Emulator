@@ -2,12 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 #include "freertos/FreeRTOS.h"
 #include "soc/gpio_num.h"
 
 typedef int esp_err_t;
 #define ESP_OK 0
+#define ESP_FAIL -1
 
 typedef struct i2c_master_bus_t* i2c_master_bus_handle_t;
 typedef struct i2c_master_dev_t* i2c_master_dev_handle_t;
@@ -49,3 +51,10 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus_handle, const i2
                                     i2c_master_dev_handle_t* ret_handle);
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev_handle, const uint8_t* write_buffer, size_t write_size,
                               int xfer_timeout_ms);
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev_handle, const uint8_t* write_buffer,
+                                      size_t write_size, uint8_t* read_buffer, size_t read_size, int xfer_timeout_ms);
+
+// Test-only: the chip on the bus, while set. It gets what a transfer writes, and room for what it reads, if anything.
+// Returning false fails the transfer, as when nothing answers.
+extern std::function<bool(const uint8_t* write_buffer, size_t write_size, uint8_t* read_buffer, size_t read_size)>
+    i2c_transfer_hook;

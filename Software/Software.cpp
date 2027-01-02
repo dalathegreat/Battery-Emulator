@@ -606,6 +606,10 @@ void core_loop(void*) {
 #endif  // HW_UNIFIED_S3
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
+#ifdef HW_UNIFIED_S3
+      // After handle_contactors(), which raises the event itself when a reset opened contactors
+      monitor_io_expanders();
+#endif  // HW_UNIFIED_S3
       if (precharge_control_enabled) {
         handle_precharge_control(currentMillis);  //Drive the hia4v1 via PWM
       }
@@ -809,6 +813,7 @@ void setup() {
     init_equipment_stop_button();
 #ifdef HW_UNIFIED_S3
     init_psu_monitor();
+    start_io_expanders();  // Once all of the above have set up their pins
   } else {
     logging.println("No hardware configuration loaded - upload one from the web UI to enable the rest");
   }

@@ -2,6 +2,8 @@
 #include "../../battery/BATTERIES.h"
 #include "../../datalayer/battery_aggregate.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_expander.h"
+#include "../../devboard/hal/io_pins.h"
 #include "../../devboard/hal/pin_levels.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/led_handler.h"
@@ -81,22 +83,38 @@ const uint32_t bmsWarmupDuration = 3000;
 #define BMS_RESET_CAN_KEEPALIVE_INTERVAL_MS ((unsigned long)(CAN_STILL_ALIVE - 1) * 1000UL)
 unsigned long lastCanKeepaliveTime = 0;
 
+bool contactor_uses_pwm(int pin) {
+  return pwm_contactor_control && !io_on_expander(pin);
+}
+
 void set(uint8_t pin, bool direction, uint32_t pwm_freq = 0xFFFF) {
 
   if (contactor_control_inverted_logic) {
     direction = !direction;  //Invert direction for NC contactors
   }
 
-  if (pwm_contactor_control) {
+  if (contactor_uses_pwm(pin)) {
     if (pwm_freq != 0xFFFF) {
       ledcWrite(pin, pwm_freq);
       return;
     }
   }
   if (direction == 1) {
-    digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
+    io_write(pin, OUTPUT_LEVEL(pin, HIGH));
   } else {  // 0
-    digitalWrite(pin, OUTPUT_LEVEL(pin, LOW));
+    io_write(pin, OUTPUT_LEVEL(pin, LOW));
+  }
+}
+
+// Sets up the output of a contactor, released
+static void init_contactor_output(gpio_num_t pin, uint8_t pwm_channel) {
+  if (contactor_uses_pwm(pin)) {
+    ledcAttachChannel(pin, pwm_frequency, PWM_RESOLUTION, pwm_channel);
+    APPLY_PWM_POLARITY(pin);
+    ledcWrite(pin, PWM_OFF_DUTY);
+  } else {
+    io_pin_mode(pin, OUTPUT);
+    set(pin, OFF);
   }
 }
 
@@ -129,26 +147,12 @@ bool init_contactors(bool cold_start) {
       return false;
     }
 
-    if (pwm_contactor_control) {
-      // Setup PWM Channel Frequency and Resolution
-      ledcAttachChannel(posPin, pwm_frequency, PWM_RESOLUTION, PWM_Positive_Channel);
-      ledcAttachChannel(negPin, pwm_frequency, PWM_RESOLUTION, PWM_Negative_Channel);
-      APPLY_PWM_POLARITY(posPin);
-      APPLY_PWM_POLARITY(negPin);
-      // Set all pins OFF (0% PWM)
-      ledcWrite(posPin, PWM_OFF_DUTY);
-      ledcWrite(negPin, PWM_OFF_DUTY);
-      set_indicator_led(IndicatorLed::CONTACTOR_POS, false);
-      set_indicator_led(IndicatorLed::CONTACTOR_NEG, false);
-    } else {  //Normal CONTACTOR_CONTROL
-      pinMode(posPin, OUTPUT);
-      set(posPin, OFF);
-      set_indicator_led(IndicatorLed::CONTACTOR_POS, false);
-      pinMode(negPin, OUTPUT);
-      set(negPin, OFF);
-      set_indicator_led(IndicatorLed::CONTACTOR_NEG, false);
-    }  // Precharge never has PWM regardless of setting
-    pinMode(precPin, OUTPUT);
+    init_contactor_output(posPin, PWM_Positive_Channel);
+    set_indicator_led(IndicatorLed::CONTACTOR_POS, false);
+    init_contactor_output(negPin, PWM_Negative_Channel);
+    set_indicator_led(IndicatorLed::CONTACTOR_NEG, false);
+    // Precharge never has PWM regardless of setting
+    io_pin_mode(precPin, OUTPUT);
     set(precPin, OFF);
     set_indicator_led(IndicatorLed::PRECHARGE, false);
   }
@@ -160,14 +164,7 @@ bool init_contactors(bool cold_start) {
       return false;
     }
 
-    if (pwm_contactor_control) {
-      ledcAttachChannel(second_contactors, pwm_frequency, PWM_RESOLUTION, PWM_Battery2_Channel);
-      APPLY_PWM_POLARITY(second_contactors);
-      ledcWrite(second_contactors, PWM_OFF_DUTY);
-    } else {
-      pinMode(second_contactors, OUTPUT);
-      set(second_contactors, OFF);
-    }
+    init_contactor_output(second_contactors, PWM_Battery2_Channel);
   }
 
   if (contactor_control_enabled_triple_battery) {
@@ -177,14 +174,7 @@ bool init_contactors(bool cold_start) {
       return false;
     }
 
-    if (pwm_contactor_control) {
-      ledcAttachChannel(triple_contactors, pwm_frequency, PWM_RESOLUTION, PWM_Battery3_Channel);
-      APPLY_PWM_POLARITY(triple_contactors);
-      ledcWrite(triple_contactors, PWM_OFF_DUTY);
-    } else {
-      pinMode(triple_contactors, OUTPUT);
-      set(triple_contactors, OFF);
-    }
+    init_contactor_output(triple_contactors, PWM_Battery3_Channel);
   }
 
   // Init BMS contactor
@@ -206,7 +196,7 @@ bool init_contactors(bool cold_start) {
     if (cold_start && uptime_ms < BMS_POWER_COLD_START_MS) {
       delay(BMS_POWER_COLD_START_MS - uptime_ms);
     }
-    pinMode(pin, OUTPUT);
+    io_pin_mode(pin, OUTPUT);
 #else
     pinMode(pin, OUTPUT);
     if (cold_start && millis() < BMS_POWER_COLD_START_MS) {
@@ -214,7 +204,7 @@ bool init_contactors(bool cold_start) {
       delay(BMS_POWER_COLD_START_MS - millis());
     }
 #endif
-    digitalWrite(pin, OUTPUT_LEVEL(pin, HIGH));
+    io_write(pin, OUTPUT_LEVEL(pin, HIGH));
     bms_power_on_ms = millis();
     set_indicator_led(IndicatorLed::BMS_POWER, true);
   }
@@ -352,6 +342,19 @@ static void run_contactors() {
       timeSpentInFaultedMode = 0;
     }
 
+#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has GPIO expanders
+    // An expander that lost power or was reset has let go of the contactors on it. They may only close
+    // in their sequence, and what made it happen can do so again, so this latches like a fault does.
+    for (gpio_num_t pin : {posPin, negPin, prechargePin, esp32hal->SECOND_BATTERY_CONTACTORS_PIN(),
+                           esp32hal->TRIPLE_BATTERY_CONTACTORS_PIN()}) {
+      if (io_take_dropped(pin) && contactorStatus != DISCONNECTED && contactorStatus != SHUTDOWN_REQUESTED) {
+        dbg_contactors("OPEN (GPIO expander was reset, latched)");
+        set_event_latched(EVENT_GPIO_EXPANDER_RESET, expander_of(pin));
+        contactorStatus = SHUTDOWN_REQUESTED;
+      }
+    }
+#endif  // HW_UNIFIED_S3 || UNIT_TEST
+
     //handle contactor control SHUTDOWN_REQUESTED. Logged on entry only: the fault counter keeps
     //counting while latched, so this condition stays true on every following pass
     if ((timeSpentInFaultedMode > MAX_ALLOWED_FAULT_TICKS) && (contactorStatus != SHUTDOWN_REQUESTED)) {
@@ -430,6 +433,19 @@ static void run_contactors() {
       return;
     }
 
+    // A contactor on a GPIO expander switches a moment after its step, and not at all while the expander does not
+    // answer. The steps are timed from when all contactors are where they should be, so that none closes without
+    // the one before it.
+    if (!io_settled(negPin) || !io_settled(prechargePin) || !io_settled(posPin)) {
+      prechargeStartTime = currentTime;
+      negativeStartTime = currentTime;
+      prechargeCompletedTime = currentTime;
+      if (contactorStatus == START_PRECHARGE) {
+        contactorStatus = DISCONNECTED;  // Nothing is closed yet, so what has to allow it is asked again
+      }
+      return;
+    }
+
     // Handle actual state machine. This first turns on Negative, then Precharge, then Positive, and finally turns OFF precharge
     switch (contactorStatus) {
       case START_PRECHARGE:
@@ -495,7 +511,7 @@ void handle_contactors() {
    close once the main ladder reaches COMPLETED. Every set() here passes an explicit duty so the
    PWM path is taken when the user enabled economizing: full duty to pull the coil in, hold duty
    once it has closed, and 0% to release it. Without PWM the duty argument is ignored and set()
-   falls back to digitalWrite exactly as before, so one call site serves both modes.
+   falls back to io_write exactly as before, so one call site serves both modes.
    Note that millis() is read here rather than reusing the file-scope currentTime: these handlers
    run before handle_contactors() refreshes it, and it is not refreshed at all on the COMPLETED
    pass, which is precisely when these contactors are closed.
@@ -584,12 +600,12 @@ During that time we also set the emulator state to paused in order to not try an
 Feature is only used if user has enabled PERIODIC_BMS_RESET */
 
 void bms_power_off() {
-  digitalWrite(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), LOW));
+  io_write(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), LOW));
   set_indicator_led(IndicatorLed::BMS_POWER, false);
 }
 
 void bms_power_on() {
-  digitalWrite(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), HIGH));
+  io_write(esp32hal->BMS_POWER(), OUTPUT_LEVEL(esp32hal->BMS_POWER(), HIGH));
   bms_power_on_ms = millis();
   set_indicator_led(IndicatorLed::BMS_POWER, true);
 }
@@ -853,6 +869,9 @@ static bool should_hold_pin(gpio_num_t pin) {
 }
 
 void hold_pins_across_reset() {
+#ifdef HW_UNIFIED_S3
+  hold_io_expander_outputs();  // Those need no latch, as an expander does not restart with the ESP32
+#endif
   const auto pins = esp32hal->reset_hold_pins();
   if (pins.empty()) {
     return;
