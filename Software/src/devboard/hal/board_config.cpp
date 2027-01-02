@@ -55,6 +55,10 @@ bool pin_is_usb(int) {
   return false;  // no USB port of its own
 }
 
+bool pin_is_wrover_psram(int pin) {
+  return pin == 16 || pin == 17;
+}
+
 bool pin_is_rtc(int pin) {
   return pin == 0 || pin == 2 || pin == 4 || (pin >= 12 && pin <= 15) || (pin >= 25 && pin <= 27) ||
          (pin >= 32 && pin <= 39);
@@ -121,6 +125,10 @@ bool pin_is_input_only(int) {
 bool pin_is_usb(int pin) {
   // D- and D+ of the USB Serial/JTAG port, which has them from reset.
   return pin == 19 || pin == 20;
+}
+
+bool pin_is_wrover_psram(int) {
+  return false;  // those modules have an ESP32
 }
 
 bool pin_is_rtc(int pin) {
@@ -272,6 +280,12 @@ class Validator {
 
     if (pin_is_uart0(pin)) {
       warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + CHIP_UART0_FINDING);
+    }
+
+    if (pin_is_wrover_psram(pin)) {
+      warn(port,
+           std::string(role_name) + ": IO" + std::to_string(pin) +
+               " is wired to the PSRAM on ESP32-WROVER series modules and cannot be used for anything else there");
     }
 
     if (pin_is_usb(pin)) {

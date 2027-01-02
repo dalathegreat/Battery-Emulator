@@ -429,7 +429,11 @@ chip as well.
 | 5, 15 | Strapping pins too, but only for the ROM's boot log and the timing of an SDIO slave | none |
 | 0, 1, 3, 5, 14, 15 driven by a port that switches something | Pulled up from reset until the firmware starts, so a contactor on it can close at every reset, unless the output is `active_low` | warning |
 | 1, 3 | UART0, which boards wire to their USB serial port: ROM bootloader output appears here after reset, and USB logging ends once the port is set up | warning |
-| 16, 17 | Taken on modules with PSRAM: both on an ESP32-WROVER, 16 on the Stark CMR v2. The firmware cannot tell | none |
+| 16, 17 | Wired to the PSRAM on ESP32-WROVER series modules, where they cannot be used for anything else. On the Stark CMR v2 only 16 is | warning |
+
+The firmware cannot tell which module it runs on, so 16 and 17 get their warning on boards
+where they are free as well. All the ESP32 files here get it, for pins that are free on their
+boards.
 
 The ports that switch something are the contactor ports, `bms_power`,
 `precharge_control`, `battery_wakeup` and `chademo`.
