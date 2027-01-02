@@ -102,7 +102,7 @@ bool init_CAN() {
     if (errorCode == 0) {
       native_can_initialized = true;
       logging.println("Native CAN OK");
-/**
+      /**
       logging.print("Bit Rate prescaler: ");
       logging.println(settingsespcan->mBitRatePrescaler);
       logging.print("Time Segment 1:     ");
