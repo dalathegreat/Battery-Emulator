@@ -88,6 +88,9 @@ protected:
     virtual void _sockPoll(void) {}           // Action to take on idle socket activity poll
     virtual void _sockDelayedConnect(void) {} // Action to take on DNS-resolve finished
 
+    // False once the object was deleted, as the web server does when a connection is closed in a callback
+    static bool _exists(const AsyncSocketBase * s);
+
     virtual bool _pendingWrite(void) { return false; }  // Test if there is data pending to be written
     virtual bool _isServer(void) { return false; }      // Will a read from this socket result in one more client?
 
@@ -226,7 +229,7 @@ class AsyncClient : public AsyncSocketBase
     bool _flushWriteQueue(void);
     void _clearWriteQueue(void);
     void _collectNotifyWrittenBuffers(std::deque<notify_writebuf> &, int &);
-    void _notifyWrittenBuffers(std::deque<notify_writebuf> &, int);
+    bool _notifyWrittenBuffers(std::deque<notify_writebuf> &, int);
     friend void _tcpsock_dns_found(const char * name, struct ip_addr * ipaddr, void * arg);
 };
 

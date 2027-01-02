@@ -148,6 +148,8 @@ void _asynctcpsock_task(void *)
                 }
             }
             for (it = sockList.begin(); it != sockList.end(); it++) {
+                // Deleted in the callback of another connection? A new CAN log closes the old one.
+                if (!AsyncSocketBase::_exists(*it)) continue;
                 (*it)->_sock_lastactivity = millis();
                 (*it)->_sockIsReadable();
                 nActive++;
@@ -212,6 +214,14 @@ std::list<AsyncSocketBase *> & AsyncSocketBase::_getSocketBaseList(void)
     // List of monitored socket objects
     static std::list<AsyncSocketBase *> _socketBaseList;
     return _socketBaseList;
+}
+
+bool AsyncSocketBase::_exists(const AsyncSocketBase * s)
+{
+    for (auto * p : _getSocketBaseList()) {
+        if (p == s) return true;
+    }
+    return false;
 }
 
 AsyncSocketBase::~AsyncSocketBase()
@@ -550,7 +560,8 @@ bool AsyncClient::_sockIsWriteable(void)
         }
         xSemaphoreGive(_write_mutex);
 
-        _notifyWrittenBuffers(notifylist, sent_errno);
+        // No activity to note on a client that is gone
+        if (!_notifyWrittenBuffers(notifylist, sent_errno)) activity = false;
 
         break;
     }
@@ -634,16 +645,23 @@ void AsyncClient::_collectNotifyWrittenBuffers(std::deque<notify_writebuf> & not
     }
 }
 
-void AsyncClient::_notifyWrittenBuffers(std::deque<notify_writebuf> & notifyqueue, int write_errno)
+// False when this client is gone: a callback closed the connection and the client was deleted.
+// Nothing of it may be used after that.
+bool AsyncClient::_notifyWrittenBuffers(std::deque<notify_writebuf> & notifyqueue, int write_errno)
 {
     while (notifyqueue.size() > 0) {
         if (notifyqueue.front().length > 0 && _sent_cb) {
             _sent_cb(_sent_cb_arg, this, notifyqueue.front().length, notifyqueue.front().delay);
+            if (!_exists(this)) return false;
         }
         notifyqueue.pop_front();
     }
 
-    if (write_errno != 0) _error(write_errno);
+    if (write_errno != 0) {
+        _error(write_errno);
+        return _exists(this);
+    }
+    return true;
 }
 
 void AsyncClient::_sockIsReadable(void)
@@ -686,9 +704,8 @@ void AsyncClient::_sockPoll(void)
     }
     xSemaphoreGive(_write_mutex);
 
-    _notifyWrittenBuffers(notifylist, sent_errno);
-
     /* Connection migh be closed after ACK notification. */
+    if (!_notifyWrittenBuffers(notifylist, sent_errno)) return;
     if (!connected()) return;
 
     uint32_t now = millis();
