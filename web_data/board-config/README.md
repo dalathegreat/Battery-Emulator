@@ -59,11 +59,7 @@ LilyGo T-CAN485, the ESP32 DevKit V1 and the Stark CMR v1.
 
 ## The hardware page
 
-`/hardware` starts with the chip the firmware runs on, as in `ESP32-D0WD (revision v1.0),
-Flash size: 8MB, MAC: 4c:11:ae:e5:e5:34`. The flash size is what the flash chip reports,
-so it is the one for a file's `board.flash_mb`, even where the image is built for less.
-
-Below a thin line comes the board's `name`, followed by its `pin_layout` when the file
+`/hardware` is headed by the board's `name`, followed by its `pin_layout` when the file
 gives one, as in `Waveshare ESP32-S3-RS485-CAN - Triple battery`: files describing
 different wirings of the same board share the name and differ in the pin layout. Below
 that the page lists every port type the firmware supports. First come the ports the file
@@ -80,10 +76,16 @@ Then come the port types the file does not mention, by type alone, as **not conf
 without a file, in minimal mode, that is all of them. The help button next to **Ports**,
 above the table, links to the port reference in the wiki.
 
-Below that come the validation findings, each prefixed `Error:` or `Warning:`, the
-**Upload a configuration** card, whose help button links to the compatible boards in
-the wiki for the ready-made files, and a **Backup** card listing every file on the
-partition with a download link. The quickest way to support a new board is to download
+Below that comes the validation card. On top it names the chip the firmware runs on, as in
+`ESP32-D0WD (revision v1.0), Flash size: 8MB, MAC: 4c:11:ae:e5:e5:34`. The flash size is
+what the flash chip reports, so it is the one for a file's `board.flash_mb`, even where the
+image is built for less. Under **Validation** follow the findings, each prefixed `Error:`
+or `Warning:`, or the title reads **Validation passed** when there are none. Without a file
+there is nothing to validate, and the card only names the chip.
+
+Last come the **Upload a configuration** card, whose help button links to the compatible
+boards in the wiki for the ready-made files, and a **Backup** card listing every file on
+the partition with a download link. The quickest way to support a new board is to download
 the closest existing file, change the pins and upload it back. `GET /board.json` also
 serves the active file directly.
 

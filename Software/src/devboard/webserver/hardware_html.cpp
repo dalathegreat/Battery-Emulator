@@ -113,8 +113,6 @@ String hardware_processor(const String& var) {
   // knows, as not configured. Driven by what the parser recorded and the types
   // it knows, so a port type can never be missing from this table.
   content += "<div class='card'>";
-  content += "<small>" + chip_description() + "</small>";
-  content += "<hr style='border:0;border-top:1px solid #505E67;margin:10px 0'>";
   if (cfg.valid) {
     content += "<h3 style='margin-bottom:2px'>" + html_escape(cfg.title().c_str()) + "</h3>";
     if (!cfg.revision.empty()) {
@@ -182,8 +180,9 @@ String hardware_processor(const String& var) {
   content += "</div>";
 
   // ── Validation findings ────────────────────────────────────────────────────
+  content += "<div class='card'><small>" + chip_description() + "</small>";
   if (!cfg.issues.empty()) {
-    content += "<div class='card'><h3>Validation</h3><ul style='text-align:left'>";
+    content += "<h3 style='margin:10px 0 0'>Validation</h3><ul style='text-align:left'>";
     for (const auto& issue : cfg.issues) {
       content += "<li class='";
       content += (issue.level == ConfigIssueLevel::Error) ? "err" : "warn";
@@ -195,8 +194,11 @@ String hardware_processor(const String& var) {
       content += html_escape(issue.text.c_str());
       content += "</li>";
     }
-    content += "</ul></div>";
+    content += "</ul>";
+  } else if (cfg.valid) {
+    content += "<h3 style='margin:10px 0 0'>Validation passed</h3>";
   }
+  content += "</div>";
 
   // ── Upload ─────────────────────────────────────────────────────────────────
   // Built here, emitted last, and only when the partition holds something.
