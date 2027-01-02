@@ -13,6 +13,7 @@
 #include "../mqtt/mqtt.h"
 #include "../network/hostname.h"  // default_hostname()
 #include "../network/ntp.h"       // ntp_dhcp_server()
+#include "../safety/tesla_lfp_soc100.h"
 #include "html_escape.h"
 #include "hw_settings_filter.h"
 #include "index_html.h"
@@ -168,6 +169,11 @@ static const std::map<int, String> tesla_mapregion = {
 static const std::map<int, String> tesla_chassis = {{0, "Model S"}, {1, "Model X"}, {2, "Model 3"}, {3, "Model Y"}};
 
 static const std::map<int, String> tesla_pack = {{0, "50 kWh"}, {2, "62 kWh"}, {1, "74 kWh"}, {3, "100 kWh"}};
+
+static const std::map<int, String> tesla_lfp_versions = {{0, "Other / not known"},
+                                                         {1, "60 kWh CATL (108 cells)"},
+                                                         {2, "55 kWh CATL (106 cells)"},
+                                                         {3, "BYD Blade (105 cells)"}};
 
 static const std::map<int, String> sungrow_models = {
     {0, "SBR064 (6.4 kWh, 2 modules)"},  {1, "SBR096 (9.6 kWh, 3 modules)"},  {2, "SBR128 (12.8 kWh, 4 modules)"},
@@ -553,6 +559,10 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
     return options_from_map(settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy), tesla_pack);
   }
 
+  if (var == "TESLALFPVER") {
+    return options_from_map(settings.getUInt("TESLALFPVER", 0), tesla_lfp_versions);
+  }
+
   // One per pack. Unsaved, the 2nd and 3rd show what their pack is running with, i.e. pack 1's.
   if (var == "CHGSTARQ") {
     return options_from_map(settings.getUInt("CHGSTARQ", user_selected_LEAF_chg_sta_rq[0]), leaf_chg_sta_rq);
@@ -819,20 +829,11 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "CHGTAPERMAX") {
-    return (battery && battery->mandatory_charge_taper()) ? "85" : "99";
+    return String((battery && battery->mandatory_charge_taper()) ? battery->max_charge_taper_start_percent() : 99);
   }
 
   if (var == "CHGTAPERSTART") {
-    uint32_t start = settings.getUInt("CHGTAPERSTART", 95);
-    if (battery && battery->mandatory_charge_taper()) {
-      if (start > 85) {
-        start = 85;
-      }
-      if (start < 50) {
-        start = 50;
-      }
-    }
-    return String(start);
+    return String(settings.getUInt("CHGTAPERSTART", 95));  // The script of the page limits it
   }
 
   if (var == "CHGTAPERFLOOR") {
@@ -1362,6 +1363,18 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "DIGITALHVIL") {
     return settings.getBool("DIGITALHVIL") ? "checked" : "";
+  }
+
+  if (var == "TESLABAL100" || var == "TESLABALRES") {
+    return settings.getBool(var.c_str()) ? "checked" : "";
+  }
+
+  if (var == "TESLABALMV") {
+    return String(user_selected_tesla_lfp_balancing_delta_mV);
+  }
+
+  if (var == "TESLABALHOURS") {
+    return String(user_selected_tesla_lfp_balancing_hours);
   }
 
   if (var == "GTWRHD") {
@@ -1914,6 +1927,13 @@ String qnhck_zero_text(uint16_t zero_mV) {
             ch();
           });
 
+          // Closing needs the balancing. Numbers in hidden rows are not sent, so a wrong one cannot block saving
+          document.addEventListener('change', function() {
+            var resume = document.getElementById('TESLABALRES');
+            if (resume.checked && !document.getElementById('TESLABAL100').checked) { resume.click(); }
+            document.querySelectorAll('.if-teslabal100 [type=number]').forEach(function(n) { n.disabled = !n.offsetParent; });
+          });
+
           // A shunt type hidden for the selected battery/inverter must not stay selected
           function syncShunt() {
             var s = document.querySelector('select[name=shunttype]'), o = s && s.options[s.selectedIndex];
@@ -1923,6 +1943,21 @@ String qnhck_zero_text(uint16_t zero_mV) {
             sel.addEventListener('change', syncShunt);
           });
           syncShunt();
+
+          // Tesla 3/Y (32): the LFP version chosen above decides how late the charge taper may start
+          (function() {
+            var s = document.querySelector('[name=CHGTAPERSTART]'), other = s.max, start = s.value;
+            function limit() {
+              var d = s.form.dataset;
+              s.max = d.battery != 32 ? other : d.battchem == 3 && d.teslalfpver != 0 ? 95 : 85;
+              if (start !== '') { s.value = Math.max(s.min, Math.min(start, s.max)); }
+            }
+            s.addEventListener('input', function() { start = s.value; });
+            document.querySelectorAll('[name=battery],[name=BATTCHEM],[name=TESLALFPVER]').forEach(function(sel) {
+              sel.addEventListener('change', limit);
+            });
+            limit();
+          })();
           %IFACEFILTER%)rawliteral" PORT_NOTE_SCRIPT R"rawliteral(
     </script>
 )rawliteral"
@@ -2017,6 +2052,17 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     form .if-tesla { display: none; }
     form[data-battery="32"] .if-tesla, form[data-battery="33"] .if-tesla {
+      display: contents;
+    }
+
+    /* Tesla Model 3/Y (32) with LFP chemistry (3), or with another one */
+    form .if-tesla3y-lfp, form .if-tesla3y-nolfp { display: none; }
+    form .if-teslalfpver, form .if-teslabal100, form .if-teslabalres { display: none; }
+    form[data-battery="32"][data-battchem="3"] .if-tesla3y-lfp,
+    form[data-battery="32"]:not([data-battchem="3"]) .if-tesla3y-nolfp,
+    form:not([data-teslalfpver="0"]) .if-teslalfpver,
+    form[data-teslabal100="true"] .if-teslabal100,
+    form[data-teslabalres="true"] .if-teslabalres {
       display: contents;
     }
 
@@ -2513,6 +2559,29 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <label>Battery chemistry: </label><select name='BATTCHEM'>
         %BATTCHEM%
         </select>
+        <div class="if-tesla3y-nolfp">
+        <small style='grid-column: 2; text-align: left'>LFP battery? Choose LFP, then its version, and the balancing
+        settings appear.</small>
+        </div>
+        <div class="if-tesla3y-lfp">
+        <label for='TESLALFPVER'>LFP battery version: </label><select name='TESLALFPVER' id='TESLALFPVER'>
+        %TESLALFPVER%
+        </select>
+        <div class="if-teslalfpver">
+          <label for='TESLABAL100'>Balancing at full charge: </label>
+          <input type='checkbox' name='TESLABAL100' id='TESLABAL100' value='on' %TESLABAL100% />
+          <div class="if-teslabal100">
+          <label for='TESLABALRES'>Close contactors after balancing: </label>
+          <input type='checkbox' name='TESLABALRES' id='TESLABALRES' value='on' %TESLABALRES% />
+          <label for='TESLABALMV'>Stop balancing at cell delta (mV): </label>
+          <input type='number' name='TESLABALMV' id='TESLABALMV' value="%TESLABALMV%" min="5" max="50" step="1" required />
+          <div class="if-teslabalres">
+          <label for='TESLABALHOURS'>Stop balancing after (hours, 0 = no limit): </label>
+          <input type='number' name='TESLABALHOURS' id='TESLABALHOURS' value="%TESLABALHOURS%" min="0" max="72" step="1" required />
+          </div>
+          </div>
+        </div>
+        </div>
         </div>
         </div>
 

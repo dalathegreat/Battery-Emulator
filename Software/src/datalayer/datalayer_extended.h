@@ -532,6 +532,7 @@ struct DATALAYER_INFO_TESLA {
   uint16_t bol_0x392_x10;
   bool temperature_seen;    // 0x332 mux 0 received; false = the calculated values show N/A
   bool soh_estimate_known;  // SOH estimate calculated; false = 99 % sent, pages say unknown
+  uint16_t bms_soh_x10;     // SOH of the BMS (0x492), 0.1 %, used instead of the estimate, 0 = none received
   uint8_t battery_battTempPct;
   uint8_t battery_BrickVoltageMaxNum;
   uint8_t battery_BrickVoltageMinNum;
@@ -539,6 +540,7 @@ struct DATALAYER_INFO_TESLA {
   uint8_t cac_max_brick_id;         // 1 based
   uint8_t cac_raw_min_brick_id[2];  // 1 based (raw + 1), 3/Y only, same layout index as cac_raw_*
   uint8_t cac_raw_max_brick_id[2];
+  uint8_t cac_source;  // 0x3B2 page 65: 1 = measured at rest, 2 = ageing model of the BMS, 0 = unknown
   uint8_t cac_layout;  // 0 = unknown, 1 = 2022 layout, 2 = 2024.8.9+ layout (3/Y)
   bool cac_valid;      // A CAC frame has been decoded
   uint8_t battery_BrickTempMaxNum;

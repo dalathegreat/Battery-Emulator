@@ -15,6 +15,7 @@
 #include "../../devboard/network/hostname.h"
 #include "../../devboard/network/ntp.h"
 #include "../../devboard/safety/safety.h"
+#include "../../devboard/safety/tesla_lfp_soc100.h"
 #include "../../devboard/utils/logging.h"
 #include "../../devboard/webserver/webserver.h"
 #include "../../devboard/wifi/wifi.h"
@@ -189,6 +190,12 @@ void init_stored_settings() {
   user_selected_use_estimated_SOC = settings.getBool("SOCESTIMATED", false);
   user_selected_use_estimated_charge_limits = settings.getBool("CHGESTIMATED", false);
   user_selected_tesla_digital_HVIL = settings.getBool("DIGITALHVIL", false);
+  load_tesla_lfp_balancing_settings(settings);
+  tesla_lfp_balancing_rearm = settings.getUInt("TESLABALREARM", 0);
+  const uint32_t run_mV = settings.getUInt("TESLABALRUNMV", 0);
+  tesla_lfp_balancing_history = {settings.getUInt("TESLABALCHECK", 0),
+                                 (TeslaLfpCheckResult)settings.getUInt("TESLABALRESULT", 0),
+                                 settings.getUInt("TESLABALRUN", 0), (uint16_t)(run_mV >> 16), (uint16_t)run_mV};
 #ifndef SMALL_FLASH_DEVICE
   user_selected_bmw_i3_soc_havrla = settings.getUInt("BMWI3SOCHAVR", user_selected_bmw_i3_soc_havrla);
   if (user_selected_bmw_i3_soc_havrla > 2) {
@@ -210,6 +217,7 @@ void init_stored_settings() {
   user_selected_tesla_GTW_mapRegion = settings.getUInt("GTWMAPREG", user_selected_tesla_GTW_mapRegion);
   user_selected_tesla_GTW_chassisType = settings.getUInt("GTWCHASSIS", user_selected_tesla_GTW_chassisType);
   user_selected_tesla_GTW_packEnergy = settings.getUInt("GTWPACK", user_selected_tesla_GTW_packEnergy);
+  user_selected_tesla_lfp_version = settings.getUInt("TESLALFPVER", 0);
   user_selected_primo_gen24 = settings.getBool("PRIMOGEN24", false);
   user_selected_accept_inverter_reboot = settings.getBool("INVACCREB", false);
 #ifndef SMALL_FLASH_DEVICE
@@ -445,6 +453,27 @@ void clear_wifi_sta_settings() {
   for (auto key : STATIC_IP_KEYS) {
     settings.saveString(key, "");
   }
+}
+
+void load_tesla_lfp_balancing_settings(BatteryEmulatorSettingsStore& settings) {
+  user_selected_tesla_lfp_balancing_soc100 = settings.getBool("TESLABAL100", false);
+  user_selected_tesla_lfp_balancing_resume = settings.getBool("TESLABALRES", false);
+  user_selected_tesla_lfp_balancing_delta_mV = constrain((int32_t)settings.getUInt("TESLABALMV", 10), 5, 50);
+  user_selected_tesla_lfp_balancing_hours = constrain((int32_t)settings.getUInt("TESLABALHOURS", 0), 0, 72);
+}
+
+void store_settings_tesla_lfp_balancing_rearm() {
+  BatteryEmulatorSettingsStore settings(false);
+  settings.saveUInt("TESLABALREARM", tesla_lfp_balancing_rearm);
+}
+
+void store_settings_tesla_lfp_balancing_history() {
+  const TeslaLfpBalancingHistory& history = tesla_lfp_balancing_history;
+  BatteryEmulatorSettingsStore settings(false);
+  settings.saveUInt("TESLABALCHECK", history.check_utc_s);
+  settings.saveUInt("TESLABALRESULT", (uint32_t)history.result);
+  settings.saveUInt("TESLABALRUN", history.run_end_utc_s);
+  settings.saveUInt("TESLABALRUNMV", (uint32_t)history.run_start_mV << 16 | history.run_end_mV);
 }
 
 void store_settings_equipment_stop() {

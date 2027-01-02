@@ -10,6 +10,7 @@
 #include "../../inverter/INVERTERS.h"
 #include "../utils/events.h"
 #include "../utils/ota_confirm_gate.h"
+#include "tesla_lfp_soc100.h"
 
 static bool battery_full_event_fired = false;
 static bool battery_empty_event_fired = false;
@@ -22,6 +23,8 @@ static bool battery_empty_event_fired = false;
 #define LOWEST_ALLOWED_CELLVOLTAGE_RECOVERY_CHARGE_MV 2000  //If cells are below this, recovery charge not allowed
 #define HYSTERESIS_OFFSET_DV 20
 #define CELL_HYSTERESIS_MV 20  // Re-allow charge only once max cell drops this far below limit (avoids chatter at knee)
+// With "Balancing at full charge", also per cell for the pack voltage: the BMS needs a rest to tell its bleed time
+#define CELL_HYSTERESIS_BALANCING_MV 60
 
 //battery pause status begin
 bool emulator_pause_request_ON = false;
@@ -117,18 +120,29 @@ static void check_battery_temperatures(uint32_t currentMillis) {
 /* Pack voltage against the pack's own design window, the same for every pack. The joined packs
    share one link, but each has its own window, and the link must stay inside all of them. */
 static void check_pack_voltage(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
+  static bool overvoltage_charge_blocked[3] = {false, false, false};
+  bool& charge_blocked = overvoltage_charge_blocked[number - 1];
+  const bool balancing = tesla_lfp_soc100_active() && !datalayer.battery_settings.user_requests_balancing;
+  const int hysteresis_dV = balancing ? CELL_HYSTERESIS_BALANCING_MV * pack.info.number_of_cells / 100 : 0;
+
   // Battery voltage is over designed max voltage!
   if (pack.status.voltage_dV > pack.info.max_design_voltage_dV) {
     set_event(EVENT_BATTERY_OVERVOLTAGE, pack.status.voltage_dV, number);
-    pack.status.max_charge_power_W = 0;
-  } else {
+    charge_blocked = true;
+  } else if (pack.status.voltage_dV <= pack.info.max_design_voltage_dV - hysteresis_dV) {
     clear_event(EVENT_BATTERY_OVERVOLTAGE, number);
+    charge_blocked = false;
+  }
+  if (charge_blocked) {
+    pack.status.max_charge_power_W = 0;
   }
 
   // Battery voltage is under designed min voltage! 0 means not decoded yet: nothing to
   // discharge against, but nothing to report either
   if (pack.status.voltage_dV < pack.info.min_design_voltage_dV) {
-    if (pack.status.voltage_dV > 0) {
+    if (pack.status.voltage_is_output_side) {
+      clear_event(EVENT_BATTERY_UNDERVOLTAGE, number);  // The contactors are open. The cell voltages are still checked
+    } else if (pack.status.voltage_dV > 0) {
       set_event(EVENT_BATTERY_UNDERVOLTAGE, pack.status.voltage_dV, number);
     }
     pack.status.max_discharge_power_W = 0;
@@ -155,7 +169,9 @@ static void check_cell_voltages(DATALAYER_BATTERY_TYPE& pack, uint8_t number) {
   if (pack.status.cell_max_voltage_mV >= pack.info.max_cell_voltage_mV) {
     set_event(EVENT_CELL_OVER_VOLTAGE, 0, number);
     charge_blocked = true;  // Latch at the ceiling
-  } else if (pack.status.cell_max_voltage_mV < (pack.info.max_cell_voltage_mV - CELL_HYSTERESIS_MV)) {
+  } else if (pack.status.cell_max_voltage_mV <
+             pack.info.max_cell_voltage_mV -
+                 (tesla_lfp_soc100_active() ? CELL_HYSTERESIS_BALANCING_MV : CELL_HYSTERESIS_MV)) {
     charge_blocked = false;                        // Release only once well below the ceiling
     clear_event(EVENT_CELL_OVER_VOLTAGE, number);  // The warning follows the block
   }
@@ -396,6 +412,7 @@ void update_machineryprotection(uint32_t currentMillis) {
   // Start checking that the battery is within reason. Incase we see any funny business, raise an event!
   // Don't check any battery issues if battery is not configured
   if (battery) {
+    update_tesla_lfp_soc100(currentMillis);  // "Balancing at full charge"
 
     // Pause function is on OR we have a critical fault event active
     if (emulator_pause_request_ON || (datalayer.system.status.system_status == FAULT)) {
@@ -697,6 +714,10 @@ void sync_state_events() {
 //battery pause status begin
 void setBatteryPause(bool pause_battery, bool pause_CAN, EquipmentStop equipment_stop, bool store_settings) {
   DEBUG_PRINTF("Battery pause sequence %d %d %d %d\n", pause_battery, pause_CAN, equipment_stop, store_settings);
+
+  if (pause_battery || equipment_stop == STOP) {
+    tesla_lfp_soc100_note_pause_request();
+  }
 
   // First handle equipment stop / resume
   if (equipment_stop == STOP && !datalayer.system.info.equipment_stop_active) {

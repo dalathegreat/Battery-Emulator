@@ -172,11 +172,17 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   led_mode_enum led_mode = CLASSIC;
   /** Balancing status */
   balancing_status_enum balancing_status = BALANCING_STATUS_UNKNOWN;
+  /** Bleed time the BMS still needs per cell in s, -1 = not known. Not available for all battery types. */
+  int32_t balancing_time_s = -1;
 
   /** True once the battery integration has decoded a valid
    * insulation_resistance_kOhm sample. Not available for all battery types.
    */
   bool insulation_resistance_available = false;
+  /** The pack's own contactors are open and voltage_dV is measured behind them: a low value says nothing about the pack */
+  bool voltage_is_output_side = false;
+  /** The pack's own contactors, when the integration knows them. They decide the colour of the main page too */
+  pack_contactors_enum pack_contactors = PACK_CONTACTORS_NOT_MONITORED;
 
   /** False while the integration has not yet decoded a real state of health, so the
    * webserver, MQTT and ESP-NOW can report it as unknown instead of showing the soh_pptt default

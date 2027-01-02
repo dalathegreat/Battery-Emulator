@@ -34,6 +34,7 @@
 #include "../network/hostname.h"
 #include "../network/local_peer.h"
 #include "../network/network_status.h"
+#include "../safety/tesla_lfp_soc100.h"
 #include "../sdcard/sdcard.h"
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
@@ -716,7 +717,7 @@ void init_webserver() {
       "GTWCHASSIS",    "GTWPACK",       "LEDMODE",    "GPIOOPT1",   "GPIOOPT2",     "GPIOOPT3",      "INVSUNTYPE",
       "GPIOOPT4",      "PYLONBAUD",     "PYLONBRAND", "DALYPWRPCT", "DALYPWRDV",    "DALYDVSTART",   "DALYPWRDEG",
       "DALYPWR0C",     "GPIOOPT5",      "GPIOOPT6",   "INVICNT",    "FOXESSTYPE",   "FOXESSSUBTYPE", "FOXESSMODULES",
-      "CHGTAPERSTART", "CHGTAPERFLOOR", "SYSLOGPORT", "SYSLOGFAC",  "PERBMSRESETH",
+      "CHGTAPERSTART", "CHGTAPERFLOOR", "SYSLOGPORT", "SYSLOGFAC",  "PERBMSRESETH", "TESLALFPVER",
 #ifndef SMALL_FLASH_DEVICE
       "CTVNOM",        "CTANOM",        "QNHIPN",     "QNHVO",      "BMWI3SOCHAVR", "BMWI3ENDCHGW",  "BMWI3RAMPMV",
 #endif  // SMALL_FLASH_DEVICE
@@ -1013,6 +1014,20 @@ void init_webserver() {
         }
 
         settingsUpdated = settings.were_settings_updated();
+
+        // In use as soon as they are saved, so they do not ask for a reboot: it would cancel the closing after balancing
+        for (const char* name : {"TESLABAL100", "TESLABALRES"}) {
+          const bool value = request->hasParam("TESLABAL100", true) && request->hasParam(name, true);
+          if (settings.getBool(name) != value) {
+            settings.saveBool(name, value);
+          }
+        }
+        for (const char* name : {"TESLABALMV", "TESLABALHOURS"}) {
+          if (request->hasParam(name, true)) {
+            settings.saveUInt(name, request->getParam(name, true)->value().toInt());
+          }
+        }
+        load_tesla_lfp_balancing_settings(settings);
         request->redirect("/settings");
       });
 
@@ -2119,9 +2134,13 @@ static bool render_live(CheckedHtml& content) {
 
     content += "<h4>System status: ";
     switch (datalayer.system.status.system_status) {
-      case ACTIVE:
-        content += String("OK");
+      case ACTIVE: {
+        static const char* const texts[] = {
+            "OK", "OK", "CONTACTORS OPEN", "CONTACTORS CLOSING",
+            "CONTACTORS NOT CLOSED <button onclick='Events()'>Inspect reason</button>"};  // pack_contactors_enum
+        content += texts[get_pack_contactors()];
         break;
+      }
       case UPDATING:
         content += String("UPDATING");
         break;
@@ -2147,6 +2166,14 @@ static bool render_live(CheckedHtml& content) {
       content += " OFF GRID";
     }
     content += " </h4>";
+
+    if (tesla_lfp_soc100_active()) {
+      content +=
+          "<h4 style='background:rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;margin:.6em auto;"
+          "max-width:25em";
+      content += tesla_lfp_soc100_warning() ? ";color:#F5CC00'>" : "'>";
+      content += String(get_tesla_lfp_soc100_status_text().c_str()) + "</h4>";
+    }
 
     content += "<h4>Emulator allows contactor closing: ";
     if (datalayer.system.status.system_status == FAULT) {
@@ -2338,6 +2365,7 @@ button:hover{background-color:#3A4A52}
 h2{font-size:1.2em;margin:.3em 0 .5em}
 h4{margin:.6em 0;line-height:1.2}
 #live{cursor:pointer;transition:opacity .2s;-webkit-tap-highlight-color:transparent}
+#live div[style*='#F5CC00'] h4:not([style*=red]){color:#111!important}
 </style>
 <h2><a href='https://dalathegreat.github.io/Battery-Emulator-Wiki/' target='_blank' rel='noopener' style='color:inherit'>Battery Emulator</a></h2>
 <div id='bxUpd' style='text-align:center'></div><h4 id='note' hidden style='color:#F5CC00'></h4><div id='live'>)html";

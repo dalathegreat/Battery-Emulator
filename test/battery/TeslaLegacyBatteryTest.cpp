@@ -352,7 +352,7 @@ TEST_F(TeslaLegacyBatteryTest, NominalFullEnergyIsHeldDuringABurstAndUnknownAfte
   EXPECT_EQ(datalayer_extended.tesla.nominal_full_held_x10, 0);
   EXPECT_EQ(datalayer_extended.tesla.battery_nominal_full_pack_energy, 1023);  // the detail page shows what is received
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);
+  EXPECT_FALSE(datalayer.battery.status.soh_available);
 
   pack_->handle_incoming_can_frame(RealNominal());  // back
   pack_->update_values();
@@ -387,7 +387,7 @@ TEST_F(TeslaLegacyBatteryTest, SohEstimateIsNominalEnergyOverConfiguredCapacity)
   EXPECT_NE(page().find("Calculated SOH: unknown (99% passed to inverter)"), std::string::npos);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
 
   feed(721);
   EXPECT_NE(page().find("Calculated SOH: 84.8% (72.1 kWh / 85.0 kWh)"), std::string::npos);
@@ -399,8 +399,8 @@ TEST_F(TeslaLegacyBatteryTest, SohEstimateIsNominalEnergyOverConfiguredCapacity)
   EXPECT_NE(page().find("Calculated SOH: unknown (99% passed to inverter)"), std::string::npos);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
-  feed(855);                                            // 85.5 kWh, 100.6 %
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
+  feed(855);                                             // 85.5 kWh, 100.6 %
   EXPECT_NE(page().find("Calculated SOH: 100.0% (85.5 kWh / 85.0 kWh)"), std::string::npos);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 10000);
   feed(1023);  // not available: the last plausible energy stays
@@ -427,7 +427,7 @@ TEST_F(TeslaLegacyBatteryTest, SohEstimateStaysUnknownForAnImplausibleNominalEne
     pack_->update_values();
     EXPECT_EQ(datalayer_extended.tesla.nominal_full_held_x10, step.held_x10) << (int)step.low;
     EXPECT_EQ(datalayer_extended.tesla.soh_estimate_known, step.known) << (int)step.low;
-    EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+    EXPECT_EQ(datalayer.battery.status.soh_available, step.known) << (int)step.low;
     EXPECT_EQ(datalayer.battery.status.soh_pptt, step.soh_pptt) << (int)step.low;
   }
 }

@@ -31,6 +31,8 @@ extern uint16_t user_selected_tesla_GTW_packEnergy;
 class TeslaBattery : public CanBattery {
  public:
   bool mandatory_charge_taper() { return true; }
+  uint8_t max_charge_taper_start_percent() override;
+  uint32_t cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) override;
   // Use the default constructor to create the first or single battery.
   TeslaBattery() : renderer(&datalayer_extended.tesla, &datalayer.battery) {
     datalayer_battery = &datalayer.battery;
@@ -66,6 +68,7 @@ class TeslaBattery : public CanBattery {
   bool supports_manual_balancing() { return true; }
 
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
+  String cellmonitor_json() override;
 
   // Beginning of life energy (SOH estimate reference): 0x392 mux 1 (new fw) wins over 0x292 (legacy fw, reads 0 or 0.1
   // kWh on some firmware). The source is sticky: it depends only on the pack firmware, so once 0x392 mux 1 has given a
@@ -117,8 +120,8 @@ class TeslaBattery : public CanBattery {
   // An SOH estimate above 101.00 % (0.01 %) is not credible: unknown. 100.00-101.00 % is sent as 100.00 %.
   static constexpr uint32_t SohEstimateMax_pptt = 10100;
   // SOH sent to the inverter (soh_pptt, 0.01 %) = nominal_full_x10 * 10000 / beginning_of_life_x10, both in 0.1 kWh:
-  // 72.1 kWh over 85.0 kWh is 8482 = 84.82 %. When it cannot be calculated the inverter gets 99 % as on master
-  // (soh_available stays true, only the web card says unknown). Returns whether the estimate could be calculated.
+  // 72.1 kWh over 85.0 kWh is 8482 = 84.82 %. When it cannot be calculated the inverter gets 99 % as on master, and
+  // soh_available is false: the pages say unknown. Returns whether the estimate could be calculated.
   static bool apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uint32_t nominal_full_x10,
                                  uint32_t beginning_of_life_x10);
   // The nominal remaining energy (Wh, 0 = unknown) is plausible when above 0 and not above the nominal full energy (0.1
@@ -164,6 +167,7 @@ class TeslaBattery : public CanBattery {
       2950;                                      //Battery is put into emergency stop if one cell goes below this value
   static const int MAX_CELL_VOLTAGE_LFP = 3650;  //Battery is put into emergency stop if one cell goes over this value
   static const int MIN_CELL_VOLTAGE_LFP = 2800;  //Battery is put into emergency stop if one cell goes below this value
+  static int max_pack_voltage_3y_lfp();
 
   DATALAYER_BATTERY_TYPE* datalayer_battery;
 
@@ -205,7 +209,9 @@ class TeslaBattery : public CanBattery {
   static const uint8_t CAR_DRIVE = 1;
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
-  uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
+  uint8_t powerDownSeconds = 9;   // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
+  int contactorsWaitSeconds = 0;  // How long the contactors have not been closed while they should be
+  void update_pack_contactors(bool close_requested);
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
   //0x334 UI
@@ -596,6 +602,17 @@ class TeslaBattery : public CanBattery {
   uint8_t index_1CF = 0;
   uint8_t index_118 = 0;
   uint8_t contactor_counter = 0;
+  uint8_t BMS_balanceState = 0;
+  uint16_t BMS_bleedNeeded_s = 0;
+  bool BMS_bleedActive = false;
+  uint8_t balance_state_age_s = 255;
+  uint8_t bleed_active_age_s = 255;
+  uint8_t bleed_needed_age_s = 255;
+  bool self_test = false;
+  uint32_t self_test_first_ms = 0;
+  uint32_t self_test_last_ms = 0;
+  bool cell_voltages_valid();
+
   uint8_t stateMachineClearIsolationFault = 0xFF;
   uint8_t stateMachineBMSReset = 0xFF;
   uint8_t stateMachineSOCReset = 0xFF;
@@ -662,6 +679,7 @@ class TeslaBattery : public CanBattery {
   bool battery_temp_seen = false;                // 0x332 mux 0 (thermistor min/max) received
   uint16_t battery_beginning_of_life = 0;        // 0.1 kWh, from 0x392 mux 1 else 0x292 (0 = unavailable)
   uint8_t battery_beginning_of_life_source = 0;  // 0 = unavailable, SohReferenceLegacyFw or SohReferenceNewFw
+  uint16_t bms_soh_x10 = 0;  // 0x492, 0.1 %, the last plausible value (0 = none received). Used instead of the estimate
   uint16_t bol_0x292_x10 = 0;  // raw capacity when new of 0x292 and 0x392 mux 1, 0.1 kWh (detail page)
   uint16_t bol_0x392_x10 = 0;
   // Raw 0x292 SOC fields, 0.1 %, 1023 = not available / not received yet. The detail page shows them as received
@@ -680,6 +698,9 @@ class TeslaBattery : public CanBattery {
   //0x332: 818 BattBrickMinMax:BMS_bmbMinMax
   int16_t battery_max_temp = 0;  // C*
   int16_t battery_min_temp = 0;  // C*
+  static const uint8_t PACK_TEMP_SENSORS = 30;
+  int16_t BMS_packTemperature[PACK_TEMP_SENSORS] = {};        // 0.01 °C
+  uint8_t BMS_packTemperatureStatus[PACK_TEMP_SENSORS] = {};  // 0 missing, 1 bad, 2 nominal, 3 bypassed
   uint16_t battery_BrickVoltageMax = 0;
   uint16_t battery_BrickVoltageMin = 0;
   uint8_t battery_BrickTempMaxNum = 0;
@@ -747,8 +768,9 @@ class TeslaBattery : public CanBattery {
   uint8_t BMS_state = 0;
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
-  bool BMS_chargeRequest = false;    //Change to bool
-  bool BMS_keepWarmRequest = false;  //Change to bool
+  bool isolation_from_0x32A = false;  // Newer firmware sends it there and has other data in 0x212
+  bool BMS_chargeRequest = false;     //Change to bool
+  bool BMS_keepWarmRequest = false;   //Change to bool
   uint8_t BMS_uiChargeStatus = 0;
   bool BMS_diLimpRequest = false;   //Change to bool
   bool BMS_okToShipByAir = false;   //Change to bool

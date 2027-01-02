@@ -5,6 +5,7 @@
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"  //For Advanced Battery Insights webpage
+#include "../devboard/safety/tesla_lfp_soc100.h"
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
 
@@ -389,6 +390,20 @@ void dayOfYearToDate(int year, int dayOfYear, char* out, size_t out_len) {
   snprintf(out, out_len, "%04d-%02d-%02d", safeYear, safeMonth, safeDay);
 }
 
+// By the setting, not by the number of cells counted: known from the start. Nothing of it is sent to the battery
+uint8_t tesla_lfp_cells() {
+  static const uint8_t CELLS[] = {0, 108, 106, 105};  // Other or not known, 60 kWh CATL, 55 kWh CATL, BYD Blade
+  const bool lfp = user_selected_battery_type == BatteryType::TeslaModel3Y &&
+                   user_selected_battery_chemistry == battery_chemistry_enum::LFP;
+  return lfp && user_selected_tesla_lfp_version < sizeof(CELLS) ? CELLS[user_selected_tesla_lfp_version] : 0;
+}
+
+// 3593 mV per cell with 108 cells. The versions with fewer cells get the same per cell, 380.8 and 377.2 V: at 388.0 V their
+// cells would be above 3650 mV
+int TeslaBattery::max_pack_voltage_3y_lfp() {
+  return MAX_PACK_VOLTAGE_3Y_LFP * (tesla_lfp_cells() != 0 ? tesla_lfp_cells() : 108) / 108;
+}
+
 bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uint32_t nominal_full_x10,
                                       uint32_t beginning_of_life_x10) {
   // Unknown without a plausible energy or reference, and above 101 % (not credible); 100-101 % is sent as 100
@@ -396,11 +411,32 @@ bool TeslaBattery::apply_soh_estimate(DATALAYER_BATTERY_STATUS_TYPE& status, uin
   const uint32_t estimate =
       nominal_plausible && beginning_of_life_x10 > 0 ? (nominal_full_x10 * 10000UL) / beginning_of_life_x10 : 0;
   const bool valid = estimate > 0 && estimate <= SohEstimateMax_pptt;
-  // Master's contract: a Tesla always has an soh_pptt to send, 9900 when it is not known, and soh_available stays true
-  // (never cleared) so the aggregate, MQTT and ESP-NOW treat the pack as on master. "Known" is only for the web page.
-  status.soh_available = true;
+  // There is always an soh_pptt to send to the inverter, 9900 when it is not known. The pages, MQTT and ESP-NOW then say
+  // unknown, because soh_available is false
+  status.soh_available = valid;
   status.soh_pptt = valid ? (uint16_t)std::min<uint32_t>(estimate, 10000) : 9900;
   return valid;
+}
+
+// Model 3/Y LFP has four modules in series: in a 108-cell pack the cell voltages step at 26|27, 54|55 and 82|83. The cells
+// run in a snake: module 1 from the rear end to the front, module 2 back, 3 and 4 the same. Under load the voltages follow the
+// temperature along that path. Each module has three sensors
+String TeslaBattery::cellmonitor_json() {
+  String json;
+  const uint8_t cells = datalayer_battery->info.number_of_cells;
+  if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP && (cells == 106 || cells == 108)) {
+    json += cells == 108 ? ",\"m\":[26,28,28,26]" : ",\"m\":[25,28,28,25]";
+    json += ",\"o\":\"Top: rear end of the pack (BMS), bottom: front end\"";
+  }
+  uint8_t sensors = PACK_TEMP_SENSORS;
+  while (sensors > 0 && BMS_packTemperatureStatus[sensors - 1] == 0) {
+    sensors--;
+  }
+  for (uint8_t i = 0; i < sensors; i++) {
+    json += i == 0 ? ",\"s\":[" : ",";
+    json += BMS_packTemperatureStatus[i] == 2 ? String((int)BMS_packTemperature[i]) : String("null");
+  }
+  return sensors > 0 ? json + "]" : json;
 }
 
 void TeslaBattery::hold_energy(EnergyHold& hold, uint32_t received, bool plausible) {
@@ -425,6 +461,22 @@ uint32_t TeslaBattery::remaining_Wh(uint16_t real_soc, uint32_t nominal_full_x10
   }
   const uint32_t base_Wh = full_known ? nominal_full_x10 * 100 : total_capacity_Wh;
   return static_cast<uint32_t>((static_cast<double>(real_soc) / 10000) * base_Wh);
+}
+
+// The taper by SOC can start later when the power also follows the highest cell
+uint8_t TeslaBattery::max_charge_taper_start_percent() {
+  return tesla_lfp_cells() != 0 ? 95 : Battery::max_charge_taper_start_percent();
+}
+
+// Known LFP versions: from 3450 mV on the highest cell the power drops linearly, to min_W at 3600 mV. In an imbalanced pack
+// that is far below 100 % SOC. Never to 0 W, which would end the charge before it is full
+uint32_t TeslaBattery::cell_voltage_taper_W(uint32_t full_W, uint32_t min_W) {
+  const uint32_t cell_mV = std::clamp<uint32_t>(datalayer_battery->status.cell_max_voltage_mV, 3450, 3600);
+  min_W = std::min(full_W, min_W > 0 ? min_W : 400);
+  // "Manual LFP balancing" has its own charge power
+  return tesla_lfp_cells() == 0 || datalayer.battery_settings.user_requests_balancing
+             ? full_W
+             : min_W + (uint64_t)(full_W - min_W) * (3600 - cell_mV) / 150;
 }
 
 void TeslaBattery::SocHold::on_frame(uint16_t soc_ui_x10, uint16_t soc_min_x10) {
@@ -464,6 +516,31 @@ void TeslaBattery::SocHold::update(bool pack_on_bus, uint8_t battery_index) {
   expired = seconds_held >= SocHoldLimit_s;
 }
 
+// Tells whether the contactors in the pack are really closed. Runs once per second. A normal closing takes 55 s, because
+// the BMS checks the isolation first with one contactor at a time
+void TeslaBattery::update_pack_contactors(bool close_requested) {
+  static const int CLOSING_LIMIT_S = 120;
+  static const int FAULT_LIMIT_S = 10;  // The BMS can still be in FAULT from before when the closing starts
+  // 0x212 BMS_contactorState 4 = CLOSED. 0x20A 4 = PULLED_IN, 6 = ECONOMIZED, both 0 = not received
+  const uint8_t positive = battery_packContPositiveState;
+  const uint8_t negative = battery_packContNegativeState;
+  const bool both_closed = (positive == 4 || positive == 6) && (negative == 4 || negative == 6);
+  const bool closed = BMS_contactorState == 4 && (both_closed || (positive == 0 && negative == 0));
+  contactorsWaitSeconds = closed || !close_requested ? 0 : std::min(contactorsWaitSeconds + 1, CLOSING_LIMIT_S);
+  const bool failed =
+      contactorsWaitSeconds >= CLOSING_LIMIT_S || (contactorsWaitSeconds >= FAULT_LIMIT_S && BMS_state == 6);
+
+  pack_contactors_enum& state = datalayer_battery->status.pack_contactors;
+  if (!failed) {
+    clear_event(EVENT_CONTACTORS_NOT_CLOSED, battery_index);
+    state = closed ? PACK_CONTACTORS_CLOSED : close_requested ? PACK_CONTACTORS_CLOSING : PACK_CONTACTORS_OPEN;
+  } else if (state != PACK_CONTACTORS_NOT_CLOSED) {  // Once, so that the event keeps the time when it happened
+    // BMS_a151 comes just before the FAULT, when the isolation check has failed
+    set_event(EVENT_CONTACTORS_NOT_CLOSED, BMS_a151_SW_external_isolation ? 151 : BMS_state, battery_index);
+    state = PACK_CONTACTORS_NOT_CLOSED;
+  }
+}
+
 void TeslaBattery::
     update_values() {  //This function maps all the values fetched via CAN to the correct parameters used for modbus
   //After values are mapped, we perform some safety checks, and do some serial printouts
@@ -483,6 +560,11 @@ void TeslaBattery::
               nominal_remaining_plausible(received_remaining_Wh, nominal_full_x10));
   datalayer_tesla->soh_estimate_known =
       apply_soh_estimate(datalayer_battery->status, nominal_full_x10, battery_beginning_of_life);
+  datalayer_tesla->bms_soh_x10 = bms_soh_x10;
+  if (bms_soh_x10 > 0) {
+    datalayer_battery->status.soh_pptt = std::min(bms_soh_x10 * 10, 10000);
+    datalayer_battery->status.soh_available = true;
+  }
 
   // Total capacity: the current full energy, as the remaining energy is. Else the capacity when new
   // (0x392 or 0x292), else the obsolete GTW setting. The capacity when new stays the SOH reference.
@@ -505,6 +587,15 @@ void TeslaBattery::
       soc_hold.expired ? 0
                        : remaining_Wh(datalayer_battery->status.real_soc, nominal_full_x10,
                                       nominal_remaining_hold.value, datalayer_battery->info.total_capacity_Wh);
+
+  // With the SOH of the BMS the present capacity is the capacity when new x SOH. The remaining energy gets the same scale,
+  // because inverters calculate the SOC from the two
+  if (bms_soh_x10 > 0 && energy_x10_plausible(battery_beginning_of_life)) {
+    const uint32_t present_Wh = battery_beginning_of_life * datalayer_battery->status.soh_pptt / 100UL;
+    datalayer_battery->status.remaining_capacity_Wh = (uint64_t)datalayer_battery->status.remaining_capacity_Wh *
+                                                      present_Wh / datalayer_battery->info.total_capacity_Wh;
+    datalayer_battery->info.total_capacity_Wh = present_Wh;
+  }
 
   // Define the allowed discharge power
   datalayer_battery->status.max_discharge_power_W = (battery_max_discharge_current * (battery_volts / 10));
@@ -572,6 +663,12 @@ void TeslaBattery::
     clear_event(EVENT_CONTACTOR_WELDED, battery_index);
   }
 
+  // 0x132 is measured after the contactors: about 10 V while they are OPEN (1), OPENING (2), CLOSING (3) or BLOCKED (6).
+  // 0x20A tells it first: one of them OPEN (1)
+  datalayer_battery->status.voltage_is_output_side =
+      battery_contactor == 1 || battery_contactor == 2 || battery_contactor == 3 || battery_contactor == 6 ||
+      battery_packContPositiveState == 1 || battery_packContNegativeState == 1;
+
   // Pack-internal contactors: DC bus is live only when the BMS confirms CLOSED (4).
   // Guarded so the GPIO contactor state machine stays authoritative when enabled.
   if (!contactor_control_enabled) {
@@ -588,7 +685,7 @@ void TeslaBattery::
 
     //Once cell chemistry is determined, set maximum and minimum total pack voltage safety limits
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {
-      datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_3Y_LFP;
+      datalayer_battery->info.max_design_voltage_dV = max_pack_voltage_3y_lfp();
       datalayer_battery->info.min_design_voltage_dV = MIN_PACK_VOLTAGE_3Y_LFP;
       datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP;
       datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_LFP;
@@ -648,8 +745,21 @@ void TeslaBattery::
   }
 
   //Update 0x333 UI_chargeTerminationPct (bit 16, width 10) value to SOC max value - expose via UI?
-  //One firmware version this was seen at bit 17 width 11
-  write_signal_value(&TESLA_333, 16, 10, static_cast<int64_t>(datalayer.battery_settings.max_percentage / 10), false);
+  //One firmware version this was seen at bit 17 width 11. "Balancing at full charge" needs the full charge
+  write_signal_value(&TESLA_333, 16, 10,
+                     tesla_lfp_soc100_active() ? 1000 : datalayer.battery_settings.max_percentage / 10, false);
+
+  // Older pages do not count. State 0 is idle, also in the rests of 5 min while balancing. When the state is missing or not
+  // a known one, page 36 of 0x3B2 tells the same every 30 s
+  const bool state_known = balance_state_age_s < 10 && (BMS_balanceState <= 1 || BMS_balanceState == 12);
+  datalayer_battery->status.balancing_status = !state_known && bleed_active_age_s >= 120 ? BALANCING_STATUS_UNKNOWN
+                                               : (state_known ? BMS_balanceState == 1 : BMS_bleedActive)
+                                                   ? BALANCING_STATUS_ACTIVE
+                                                   : BALANCING_STATUS_READY;
+  datalayer_battery->status.balancing_time_s = bleed_needed_age_s < 120 ? BMS_bleedNeeded_s : -1;
+  balance_state_age_s += balance_state_age_s < 255;
+  bleed_active_age_s += bleed_active_age_s < 255;
+  bleed_needed_age_s += bleed_needed_age_s < 255;
 
   // Update webserver datalayer
   //datalayer_tesla->BMS_hvilFault = BMS_a036_SW_HvpHvilFault;
@@ -1177,8 +1287,13 @@ void TeslaBattery::
   datalayer_tesla->CP_alertMatrixActive[95] = CP_a096_pilotWake;
 
   //Safety checks for CAN message sending
-  if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
-      (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
+  const bool close_requested = datalayer.system.status.inverter_allows_contactor_closing &&
+                               datalayer.system.status.system_status != FAULT &&
+                               !datalayer.system.info.equipment_stop_active;
+  if (!contactor_control_enabled) {
+    update_pack_contactors(close_requested);
+  }
+  if (close_requested) {
     // Carry on: 0x221 DRIVE state & reset power down timer
     vehicleState = CAR_DRIVE;
     powerDownSeconds = 9;
@@ -1274,6 +1389,15 @@ static void tesla_decode_cac_frame(const CAN_frame& rx_frame, DATALAYER_INFO_TES
   }
 }
 
+// In its self test of the voltage sensing (0x372 state 12, for 2 s, for example 25 s after the contactors opened) the BMS
+// sends false cell voltages, in one pack up to 116 mV too high. They end up to 0.5 s after it. The last good ones are kept
+// meanwhile, but never for more than 10 s
+bool TeslaBattery::cell_voltages_valid() {
+  const uint32_t now = millis();
+  self_test = self_test && now - self_test_last_ms <= 2500;
+  return !self_test || now - self_test_first_ms > 10000;
+}
+
 void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
   // mux, temp, mux0_read, mux1_read are instance member variables (TESLA-BATTERY.h)
 
@@ -1359,6 +1483,14 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       battery_fcCtrsResetRequestRequired = ((rx_frame.data.u8[3] >> 2) & (0x01U));  //26|1@1+ (1,0) [0|1] ""  Receiver
       battery_fcLinkAllowedToEnergize = ((rx_frame.data.u8[5] >> 4) & (0x03U));     //44|2@1+ (1,0) [0|2] ""  Receiver
       break;
+    case 0x492:  //1170 BMS_stateOfHealth: 7 (layout: talas9/tesla-can-signal-db, firmware 2025.20.8 and 2026.26.6.5)
+      if (rx_frame.DLC == 7) {
+        const uint16_t soh_x10 = tesla_le_bits(rx_frame.data.u8, 0, 10);  //0|10@1+ (0.1,0) "%", 1023 = not available
+        if (soh_x10 >= 300 && soh_x10 <= 1010) {  // Below 30 % is not credible, and close to the 25 % of EVENT_SOH_LOW
+          bms_soh_x10 = soh_x10;
+        }
+      }
+      break;
     case 0x212:  //530 BMS_status: 8
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       BMS_hvacPowerRequest = (rx_frame.data.u8[0] & (0x01U));
@@ -1378,11 +1510,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       //0 "STANDBY" 1 "DRIVE" 2 "SUPPORT" 3 "CHARGE" 4 "FEIM" 5 "CLEAR_FAULT" 6 "FAULT" 7 "WELD" 8 "TEST" 9 "SNA" 10 "BMS_DIAG";
       BMS_hvState = (rx_frame.data.u8[2] & (0x07U));
       //0 "DOWN" 1 "COMING_UP" 2 "GOING_DOWN" 3 "UP_FOR_DRIVE" 4 "UP_FOR_CHARGE" 5 "UP_FOR_DC_CHARGE" 6 "UP" ;
-      BMS_isolationResistance =
-          ((rx_frame.data.u8[3] & (0x1FU)) << 5) |
-          ((rx_frame.data.u8[2] >> 3) & (0x1FU));  //19|10@1+ (10,0) [0|0] "kOhm"/to datalayer_extended
-      datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
-      datalayer_battery->status.insulation_resistance_available = true;
+      if (!isolation_from_0x32A) {
+        BMS_isolationResistance =
+            ((rx_frame.data.u8[3] & (0x1FU)) << 5) |
+            ((rx_frame.data.u8[2] >> 3) & (0x1FU));  //19|10@1+ (10,0) [0|0] "kOhm"/to datalayer_extended
+        datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
+        datalayer_battery->status.insulation_resistance_available = true;
+      }
       //BMS_chargeRequest = ((rx_frame.data.u8[3] >> 5) & (0x01U));
       BMS_chargeRequest = static_cast<bool>(extract_signal_value(rx_frame.data.u8, 29, 1));
       BMS_keepWarmRequest = ((rx_frame.data.u8[3] >> 6) & (0x01U));
@@ -1480,11 +1614,20 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
                               rx_frame.data.u8[4]);
       //32|32@1+ (0.001,0) [0|4294970] "kWh"
       break;
+    case 0x32A:                 //810 BMS_vehicleNotifications
+      if (rx_frame.DLC == 5) {  // 8 bytes: DAS_warningMatrix0 of the car
+        isolation_from_0x32A = true;
+        BMS_isolationResistance =
+            static_cast<uint16_t>(extract_signal_value(rx_frame.data.u8, 6, 10));  //6|10@1+ (10,0) "kOhm"
+        datalayer_battery->status.insulation_resistance_kOhm = BMS_isolationResistance * 10;
+        datalayer_battery->status.insulation_resistance_available = BMS_isolationResistance < 1023;
+      }
+      break;
     case 0x332:  //min/max hist values //BattBrickMinMax:  (tesla-m3-pack-findings fw 2019.20.4.2 names 0x332 = BMS_bmbMinMax)
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
       mux = (rx_frame.data.u8[0] & 0x03);  //BattBrickMultiplexer M : 0|2@1+ (1,0) [0|0] ""
 
-      if (mux == 1)  //Cell voltages
+      if (mux == 1 && cell_voltages_valid())  //Cell voltages
       {
         temp = ((rx_frame.data.u8[1] << 6) | (rx_frame.data.u8[0] >> 2));
         temp = (temp & 0xFFF);
@@ -1526,6 +1669,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         battery_BrickModelTMax = (rx_frame.data.u8[4] & (0xFFU));  //to datalayer_extended
         //BattBrickModelTMin m0 : 40|8@1+ (0.5,-40) [0|0] "C" (_d[5] & (0xFFU));
         battery_BrickModelTMin = (rx_frame.data.u8[5] & (0xFFU));  //to datalayer_extended
+      }
+      break;
+    case 0x712:  //1810 BMS_packTemperatureMeasurements: 8, mux 0|8. Three sensors per page
+      for (uint8_t k = 0; k < 3 && rx_frame.data.u8[0] < PACK_TEMP_SENSORS / 3; k++) {
+        const uint8_t sensor = rx_frame.data.u8[0] * 3 + k;
+        BMS_packTemperatureStatus[sensor] = (rx_frame.data.u8[1] >> (2 * k)) & 0x03;     //8|2, 10|2, 12|2
+        BMS_packTemperature[sensor] = tesla_le_bits(rx_frame.data.u8, 16 + 16 * k, 16);  //16|16@1- (0.01,0) C
       }
       break;
     case 0x312:  // 786 BMS_thermalStatus
@@ -1647,6 +1797,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       if (mux >= 64) {
         break;  // never index past the cell array, will crash. mux is normally 0-31
       }
+      if (!cell_voltages_valid()) {
+        break;
+      }
       if (rx_frame.data.u8[1] == 0x2A)  // full frame, 3 cell voltages
       {
         brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
@@ -1753,11 +1906,32 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
              (0x1F));  //8|5@1+ (1,0) [0|31] ""//0 "BMS_CONFIG_0" 1 "BMS_CONFIG_1" 10 "BMS_CONFIG_10" 11 "BMS_CONFIG_11" 12 "BMS_CONFIG_12" 13 "BMS_CONFIG_13" 14 "BMS_CONFIG_14" 15 "BMS_CONFIG_15" 16 "BMS_CONFIG_16" 17 "BMS_CONFIG_17" 18 "BMS_CONFIG_18" 19 "BMS_CONFIG_19" 2 "BMS_CONFIG_2" 20 "BMS_CONFIG_20" 21 "BMS_CONFIG_21" 22 "BMS_CONFIG_22" 23 "BMS_CONFIG_23" 24 "BMS_CONFIG_24" 25 "BMS_CONFIG_25" 26 "BMS_CONFIG_26" 27 "BMS_CONFIG_27" 28 "BMS_CONFIG_28" 29 "BMS_CONFIG_29" 3 "BMS_CONFIG_3" 30 "BMS_CONFIG_30" 31 "BMS_CONFIG_31" 4 "BMS_CONFIG_4" 5 "BMS_CONFIG_5" 6 "BMS_CONFIG_6" 7 "BMS_CONFIG_7" 8 "BMS_CONFIG_8" 9 "BMS_CONFIG_9" ;
       }
       break;
+    case 0x372:  // BMS_log1, multiplexed. Page 3 has the balancing state, sent every second
+      if (rx_frame.DLC == 8 && rx_frame.data.u8[0] == 3) {
+        BMS_balanceState = rx_frame.data.u8[1] & 0x0F;  //8|4@1+ (1,0) 0 idle, 1 bleeding cells, 12 self test
+        balance_state_age_s = 0;
+        if (BMS_balanceState == 12) {
+          self_test_last_ms = millis();
+          self_test_first_ms = self_test ? self_test_first_ms : self_test_last_ms;
+          self_test = true;
+        }
+      }
+      break;
     case 0x3B2:  // BMS_log2, multiplexed. Mux page 0 carries the pack CAC, a page is sent about every 30 s
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+      if ((rx_frame.data.u8[0] & 0x7F) == 65 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        datalayer_tesla->cac_source = tesla_le_bits(rx_frame.data.u8, 60, 2);
+      }
       // Mux 0 has the low 6 bits zero in both layouts (bit 6 is checked in the decoder)
       if ((rx_frame.data.u8[0] & 0x3F) == 0) {
         tesla_decode_cac_frame(rx_frame, datalayer_tesla);
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 36 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        // Pages 36 and 37 are not in any DBC, worked out from the logs of a 2022 LFP pack
+        BMS_bleedActive = extract_signal_value(rx_frame.data.u8, 8, 48) != 0;  //8|48@1+ only while cells are bled
+        bleed_active_age_s = 0;
+      } else if ((rx_frame.data.u8[0] & 0x7F) == 37 && rx_frame.DLC == 8 && datalayer_tesla->cac_layout == 2) {
+        BMS_bleedNeeded_s = tesla_le_bits(rx_frame.data.u8, 24, 16);  //24|16@1+ (1,0) s, frozen while a current flows
+        bleed_needed_age_s = 0;
       }
       break;
     case 0x7AA:  //1962 HVP_debugMessage:
@@ -3120,7 +3294,7 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
   if (user_selected_battery_type == BatteryType::TeslaModel3Y) {
     strncpy(datalayer.system.info.battery_protocol, Name3Y, 63);
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {
-      datalayer_battery->info.max_design_voltage_dV = MAX_PACK_VOLTAGE_3Y_LFP;
+      datalayer_battery->info.max_design_voltage_dV = max_pack_voltage_3y_lfp();
       datalayer_battery->info.min_design_voltage_dV = MIN_PACK_VOLTAGE_3Y_LFP;
       datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP;
       datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_LFP;

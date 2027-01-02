@@ -17,6 +17,14 @@ enum balancing_status_enum {
   BALANCING_STATUS_ACTIVE = 3,  //Balancing active!
   BALANCING_STATUS_BLOCKED = 4  //Balancing blocked, cells not yet at rest
 };
+/** The contactors inside a pack that closes them itself. In order of importance: the worst pack is shown */
+enum pack_contactors_enum {
+  PACK_CONTACTORS_NOT_MONITORED,  //The integration does not tell
+  PACK_CONTACTORS_CLOSED,
+  PACK_CONTACTORS_OPEN,  //Not closed, and the emulator does not ask for it
+  PACK_CONTACTORS_CLOSING,
+  PACK_CONTACTORS_NOT_CLOSED  //Did not close when the emulator asked for it
+};
 enum battery_chemistry_enum { Autodetect = 0, NCA = 1, NMC = 2, LFP = 3, ZEBRA = 4, Highest };
 
 enum class comm_interface {

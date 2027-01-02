@@ -212,6 +212,15 @@ static InstallationLimits installation_limits(void) {
           (b.status.voltage_dV > 10) ? b.status.voltage_dV : b.info.max_design_voltage_dV};
 }
 
+// Lowest charge power that the highest cell of any pack allows. Most batteries do not use this
+static uint32_t cell_voltage_taper_W(uint32_t full_W) {
+  uint32_t charge_W = full_W;
+  for (Battery* pack : {battery, battery2, battery3}) {
+    charge_W = pack ? std::min(charge_W, pack->cell_voltage_taper_W(full_W, charge_taper_floor_W)) : charge_W;
+  }
+  return charge_W;
+}
+
 /* Linear charge power taper over the top of the SOC window: full power at
    (100.00% - band), reaching 0W at 100.00% scaled SOC. Battery integration
    independent - operates on the installation's limits (installation_limits()),
@@ -235,7 +244,9 @@ static void filter_charge_taper_soc(void) {
   if (band > 10000) {
     band = 10000;
   }
-  if (soc >= (10000 - band)) {
+  const bool in_soc_band = soc >= (10000 - band);
+  taper_engaged_logged &= soc >= (10000 - band - 50);  // 0.5% hysteresis before re-arming the log entry
+  if (in_soc_band || cell_voltage_taper_W(UINT32_MAX) < UINT32_MAX) {
     InstallationLimits limits = installation_limits();
     uint32_t charge_W = limits.charge_W;
 
@@ -254,7 +265,7 @@ static void filter_charge_taper_soc(void) {
 
     uint32_t base_W = charge_W;  // Allowance entering the taper, after the user/remote cap
     // 64 bit: with several packs this can be their combined limit
-    charge_W = (uint32_t)(((uint64_t)charge_W * (uint32_t)(10000 - soc)) / band);
+    charge_W = (uint32_t)(((uint64_t)charge_W * std::min<uint32_t>(10000 - soc, band)) / band);
 
     /* Optional float charge power: hold a minimum charge power through the
        tail of the band, dropping to 0W only at 100.00% scaled SOC. Keeps
@@ -264,8 +275,14 @@ static void filter_charge_taper_soc(void) {
        full. Only applied when the allowance entering the taper is non-zero,
        so it never overrides a zero coming from the BMS itself or from the
        safety layer (cell overvoltage, battery full, pause states). */
-    if (base_W > 0 && charge_taper_floor_W > 0 && soc < 10000 && charge_W < charge_taper_floor_W) {
+    if (in_soc_band && base_W > 0 && charge_taper_floor_W > 0 && soc < 10000 && charge_W < charge_taper_floor_W) {
       charge_W = charge_taper_floor_W;
+    }
+
+    // The highest cell can be nearly full long before the SOC is, in an imbalanced pack
+    charge_W = std::min(charge_W, cell_voltage_taper_W(base_W));
+    if (!in_soc_band && charge_W == base_W) {
+      return;
     }
 
     limits.charge_W = charge_W;
@@ -281,13 +298,11 @@ static void filter_charge_taper_soc(void) {
       }
     }
 
-    if (!taper_engaged_logged) {
+    if (in_soc_band && !taper_engaged_logged) {
       logging.printf("Charge power tapering based on SOC engaged at %.1f (real) %.1f (scaled)\n",
                      datalayer.aggregate.real_soc / 100.0f, soc / 100.0f);
       taper_engaged_logged = true;
     }
-  } else if (soc < (10000 - band - 50)) {  // 0.5% hysteresis before re-arming the log entry
-    taper_engaged_logged = false;
   }
 }
 
@@ -782,16 +797,17 @@ void setup() {
 
     /* Some battery types mandate the SOC-based charge power taper. Enforce at
        runtime regardless of stored settings, and restrict the start SOC to
-       50-85% (band 1500-5000 pptt) for them. The settings UI reflects this by
-       rendering the checkbox checked and disabled. */
+       50-85% (band 1500-5000 pptt) for them, 50-95% for a known Tesla LFP version.
+       The settings UI reflects this by rendering the checkbox checked and disabled. */
     if (battery && battery->mandatory_charge_taper()) {
       if (!charge_taper_soc) {
         charge_taper_soc = true;
         logging.println("Charge power tapering based on SOC is mandatory for this battery type, enabling");
       }
-      if (charge_taper_band_pptt < 1500) {
-        charge_taper_band_pptt = 1500;  // Start SOC capped at 85% for mandatory-taper batteries
-        logging.println("Charge taper start SOC limited to 85% for this battery type");
+      const uint8_t max_start_percent = battery->max_charge_taper_start_percent();
+      if (charge_taper_band_pptt < (100 - max_start_percent) * 100) {
+        charge_taper_band_pptt = (100 - max_start_percent) * 100;  // 85% for most mandatory-taper batteries
+        logging.printf("Charge taper start SOC limited to %d%% for this battery type\n", max_start_percent);
       } else if (charge_taper_band_pptt > 5000) {
         charge_taper_band_pptt = 5000;  // Start SOC raised to 50% minimum
       }

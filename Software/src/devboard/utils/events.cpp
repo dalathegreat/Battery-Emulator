@@ -1,7 +1,9 @@
 #include "events.h"
 #include <Arduino.h>
 #include <string.h>  // memchr, for the notice_events lookup
+#include <algorithm>
 #include <atomic>
+#include "../../battery/Battery.h"
 #include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
@@ -197,6 +199,8 @@ void init_events(void) {
   events.entries[EVENT_CAN_INVERTER_DETECTED].level = EVENT_LEVEL_INFO;
   set_battery_event_level(EVENT_CONTACTOR_WELDED, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_CONTACTOR_OPEN, EVENT_LEVEL_WARNING);
+  // Not an error: an error makes the emulator open the contactors, and the pack may still close them by itself
+  set_battery_event_level(EVENT_CONTACTORS_NOT_CLOSED, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_WATER_INGRESS, EVENT_LEVEL_ERROR);
   set_battery_event_level(EVENT_CHARGE_LIMIT_EXCEEDED, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_DISCHARGE_LIMIT_EXCEEDED, EVENT_LEVEL_INFO);
@@ -303,6 +307,10 @@ void init_events(void) {
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_CANCELLED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_NOT_STARTED].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_STOPPED_EARLY].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_BALANCING_NOT_CLOSED].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
 }
@@ -461,9 +469,16 @@ void set_event_MQTTpublished(EVENTS_ENUM_TYPE event) {
   events.entries[event].MQTTpublished = true;
 }
 
+// "Balancing at full charge" of a Tesla LFP pack passes the cell delta as data. Other batteries pass 0 or a cell number
+static String with_cell_delta(const char* text, int16_t data) {
+  const bool is_delta = user_selected_battery_type == BatteryType::TeslaModel3Y && data > 0;
+  return is_delta ? String(text) + ". Cell delta " + String(data) + " mV" : String(text);
+}
+
 static String get_event_base_message(EVENTS_ENUM_TYPE event) {
   // One label per event: the 2/3 variants share their base's text, the pack number is
   // appended by get_event_message_string().
+  const int16_t data = events.entries[event].data;
   event = battery_event_base(event);
   switch (event) {
     case EVENT_CANMCP2518FD_INIT_FAILURE:
@@ -504,6 +519,11 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Contactors sticking/welded. Inspect battery with caution!";
     case EVENT_CONTACTOR_OPEN:
       return "Battery decided to open contactors. Inspect battery!";
+    case EVENT_CONTACTORS_NOT_CLOSED:
+      return String("The battery did not close its contactors") +
+             (data == 151 ? ": its isolation check failed (BMS_a151)" : "") +
+             ". Open them, switch forced charging in the inverter off and close them again. If that does not help, use "
+             "BMS Reset before closing";
     case EVENT_CHARGE_LIMIT_EXCEEDED:
       return "Inverter is charging faster than battery is allowing.";
     case EVENT_DISCHARGE_LIMIT_EXCEEDED:
@@ -521,9 +541,20 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
     case EVENT_KWH_PLAUSIBILITY_ERROR:
       return "kWh remaining reported by battery not plausible. Battery needs cycling.";
     case EVENT_BALANCING_START:
-      return "Balancing has started";
+      return with_cell_delta("Balancing has started", data);
     case EVENT_BALANCING_END:
-      return "Balancing has ended";
+      return with_cell_delta("Balancing has ended", data);
+    case EVENT_BALANCING_CANCELLED:
+      return with_cell_delta(
+          "Balancing was cancelled. The current did not go below 1 A, so the contactors were not opened", data);
+    case EVENT_BALANCING_NOT_STARTED:
+      return with_cell_delta("Balancing did not start. See the main page for what to do", data);
+    case EVENT_BALANCING_STOPPED_EARLY:
+      return with_cell_delta("The battery stopped balancing before it was finished", data);
+    case EVENT_BALANCING_NOT_CLOSED:
+      return with_cell_delta(
+          "The contactors were not closed automatically after balancing. Check the other events before you close them",
+          data);
     case EVENT_BATTERY_EMPTY:
       return "Battery is completely discharged";
     case EVENT_BATTERY_FULL:
@@ -818,7 +849,17 @@ EVENTS_LEVEL_TYPE get_event_level(EVENTS_ENUM_TYPE event) {
   return effective_level(event);
 }
 
+pack_contactors_enum get_pack_contactors() {
+  return std::max({datalayer.battery.status.pack_contactors, datalayer.battery2.status.pack_contactors,
+                   datalayer.battery3.status.pack_contactors});
+}
+
 EMULATOR_STATUS get_emulator_status() {
+  // The events alone would say OK while the contactors in the pack are open
+  const pack_contactors_enum contactors = get_pack_contactors();
+  if (contactors > PACK_CONTACTORS_CLOSED && events.level <= EVENT_LEVEL_WARNING) {
+    return contactors == PACK_CONTACTORS_NOT_CLOSED ? EMULATOR_STATUS::STATUS_ERROR : EMULATOR_STATUS::STATUS_WARNING;
+  }
   switch (events.level) {
     case EVENT_LEVEL_DEBUG:
     case EVENT_LEVEL_INFO:

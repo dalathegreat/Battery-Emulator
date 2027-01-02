@@ -7,8 +7,12 @@
 #include "../../Software/src/datalayer/battery_aggregate.h"
 #include "../../Software/src/datalayer/datalayer.h"
 #include "../../Software/src/datalayer/datalayer_extended.h"
+#include "../../Software/src/devboard/safety/tesla_lfp_soc100.h"
 #include "../../Software/src/devboard/utils/events.h"
 #include "../../Software/src/devboard/utils/types.h"
+
+void clear_transmitted_frames();
+const std::vector<CAN_frame>& get_transmitted_frames();
 
 // Host tests for the Model 3/Y and newer S/X driver (TeslaBattery).
 //
@@ -253,6 +257,7 @@ class TeslaBatteryTest : public ::testing::Test {
     user_selected_battery_chemistry = saved_chemistry_;
     user_selected_tesla_GTW_chassisType = saved_chassis_;
     user_selected_tesla_GTW_packEnergy = saved_pack_energy_;
+    user_selected_tesla_lfp_version = 0;
     datalayer.battery_settings.user_requests_balancing = saved_balancing_;
     contactor_control_enabled = saved_contactor_control_;
   }
@@ -373,6 +378,53 @@ TEST_F(TeslaBatteryTest, CellCountAndChassisSelectTheVoltageWindow) {
   }
 }
 
+// The LFP version the user has chosen decides, not the number of cells that has been counted
+TEST_F(TeslaBatteryTest, LfpVersionsWithFewerCellsHaveALowerPackVoltageLimit) {
+  const struct {
+    uint8_t cells;
+    uint16_t max_dV;
+  } versions[] = {{0, 3880}, {108, 3880}, {106, 3808}, {105, 3772}, {0, 3880}};  // The last one does not exist
+  for (uint16_t version = 0; version < 5; version++) {
+    user_selected_tesla_lfp_version = version;
+    user_selected_battery_chemistry = datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+    LocalPack pack;
+    EXPECT_EQ(tesla_lfp_cells(), versions[version].cells);
+    EXPECT_EQ(datalayer.battery.info.max_design_voltage_dV, versions[version].max_dV) << "At the start, " << version;
+    ScanFullFrames(pack.get(), 34);
+    pack->update_values();
+    EXPECT_EQ(datalayer.battery.info.max_design_voltage_dV, versions[version].max_dV) << version;
+
+    user_selected_battery_chemistry = battery_chemistry_enum::NCA;  // LFP only found by the number of cells
+    EXPECT_EQ(tesla_lfp_cells(), 0);
+    pack->update_values();
+    ExpectLfpLimits();
+  }
+}
+
+// Known LFP versions: full power until 3450 mV, then linear to the float charge power at 3600 mV, whatever the SOC
+TEST_F(TeslaBatteryTest, ChargePowerFollowsTheHighestLfpCell) {
+  const struct {
+    uint16_t cell_mV;
+    uint32_t full_W, float_W, expected_W;
+  } steps[] = {{3380, 8000, 500, 8000},  {3450, 8000, 500, 8000}, {3500, 8000, 500, 5500}, {3550, 8000, 500, 3000},
+               {3600, 8000, 500, 500},   {3700, 8000, 500, 500},  {3640, 8000, 0, 400},  // Never 0 W
+               {3640, 300, 500, 300},    {3640, 0, 500, 0},                              // Never more than before
+               {3525, 200000, 0, 100200}};                                               // Several packs
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  for (const auto& step : steps) {
+    datalayer.battery.status.cell_max_voltage_mV = step.cell_mV;
+    user_selected_tesla_lfp_version = 3;
+    EXPECT_EQ(pack_->max_charge_taper_start_percent(), 95);
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.expected_W) << step.cell_mV;
+    datalayer.battery_settings.user_requests_balancing = true;  // It has its own charge power
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.full_W);
+    datalayer.battery_settings.user_requests_balancing = false;
+    user_selected_tesla_lfp_version = 0;
+    EXPECT_EQ(pack_->max_charge_taper_start_percent(), 85);
+    EXPECT_EQ(pack_->cell_voltage_taper_W(step.full_W, step.float_W), step.full_W);
+  }
+}
+
 // State 4 is CLOSED, state 1 is OPEN, state 5 is WELDED. With contactor
 // control off, the bus is live only while the BMS says closed. State 5
 // latches the welded-contactor event, and the following OPEN leaves that
@@ -428,6 +480,105 @@ TEST_F(TeslaBatteryTest, ContactorStatePublishesTheDcBusAndAWeldLatch) {
   pack_->update_values();
   EXPECT_TRUE(datalayer.system.status.dc_bus_live);
   EXPECT_EQ(EventState(EVENT_CONTACTOR_WELDED), EVENT_STATE_ACTIVE_LATCHED);
+}
+
+// 0x212 with the contactor state (1 open, 3 closing, 4 closed) and the BMS state (1 drive, 4 isolation check, 6 fault), and
+// 0x20A with the two contactors (1 open, 2 precharge, 4 pulled in, 6 economized)
+TEST_F(TeslaBatteryTest, MainPageIsGreenOnlyWithClosedContactors) {
+  emulator_pause_request_ON = false;  // Of other tests, as the events
+  reset_all_events();
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  auto feed = [this](int seconds, uint8_t contactors, uint8_t bms, uint8_t positive, uint8_t negative) {
+    for (int i = 0; i < seconds; i++) {
+      CAN_frame status = BmsStatus(contactors);
+      status.data.u8[4] = bms;
+      pack_->handle_incoming_can_frame(status);
+      CAN_frame both = Frame(0x20A);
+      both.data.u8[0] = (uint8_t)(positive << 3 | negative);
+      pack_->handle_incoming_can_frame(both);
+      pack_->handle_incoming_can_frame(SocFields(300, 303, 306, 303));  // Else there is an event for the missing SOC
+      pack_->update_values();
+    }
+  };
+  const EMULATOR_STATUS green = EMULATOR_STATUS::STATUS_OK, yellow = EMULATOR_STATUS::STATUS_WARNING,
+                        red = EMULATOR_STATUS::STATUS_ERROR;
+  const struct {
+    int seconds;
+    uint8_t contactors, bms, positive, negative;
+    pack_contactors_enum state;
+    EMULATOR_STATUS colour;
+    int events;
+  } steps[] = {
+      // A normal closing: one contactor at a time for the isolation check, then precharge
+      {21, 1, 4, 1, 6, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {10, 1, 4, 1, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {21, 1, 4, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {2, 3, 0, 2, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 4, 1, 6, 6, PACK_CONTACTORS_CLOSED, green, 0},
+      {1, 4, 1, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},  // One closed contactor is not enough
+      {1, 4, 1, 1, 4, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 4, 1, 0, 0, PACK_CONTACTORS_CLOSED, green, 0},  // Without 0x20A the BMS decides alone
+      // Stuck in the isolation check, then the BMS gives up, and later it closes after all
+      {119, 1, 4, 6, 1, PACK_CONTACTORS_CLOSING, yellow, 0},
+      {1, 1, 4, 6, 1, PACK_CONTACTORS_NOT_CLOSED, red, 1},
+      {300, 1, 6, 1, 1, PACK_CONTACTORS_NOT_CLOSED, red, 1},
+      {1, 4, 1, 6, 6, PACK_CONTACTORS_CLOSED, green, 1},
+      // The BMS may still be in FAULT from before when the closing starts
+      {9, 1, 6, 1, 1, PACK_CONTACTORS_CLOSING, yellow, 1},
+      {1, 1, 6, 1, 1, PACK_CONTACTORS_NOT_CLOSED, red, 2},
+  };
+  for (const auto& step : steps) {
+    feed(step.seconds, step.contactors, step.bms, step.positive, step.negative);
+    const int row = &step - steps;
+    EXPECT_EQ(datalayer.battery.status.pack_contactors, step.state) << row;
+    EXPECT_EQ(get_emulator_status(), step.colour) << row;
+    EXPECT_EQ(get_event_pointer(EVENT_CONTACTORS_NOT_CLOSED)->occurences, step.events) << row;
+    EXPECT_EQ(EventState(EVENT_CONTACTORS_NOT_CLOSED) == EVENT_STATE_ACTIVE, step.colour == red) << row;
+  }
+  EXPECT_EQ(datalayer.system.status.system_status, ACTIVE)
+      << "Only shown. In FAULT the emulator would open the contactors";
+
+  // BMS_a151 comes just before the FAULT, when the isolation check has failed
+  auto event_has = [](const char* text) {
+    return std::string(get_event_message_string(EVENT_CONTACTORS_NOT_CLOSED).c_str()).find(text) != std::string::npos;
+  };
+  EXPECT_FALSE(event_has("BMS_a151"));
+  CAN_frame alerts = Frame(0x320);
+  alerts.data.u8[0] = 2;
+  alerts.data.u8[4] = 0x04;
+  pack_->handle_incoming_can_frame(alerts);
+  feed(1, 4, 1, 6, 6);
+  feed(10, 1, 6, 1, 1);
+  EXPECT_TRUE(event_has("its isolation check failed (BMS_a151)"));
+  set_event(EVENT_CONTACTORS_NOT_CLOSED, 6, 2);
+  EXPECT_EQ(std::string(get_event_message_string(EVENT_CONTACTORS_NOT_CLOSED_BAT2).c_str()).find("a151"),
+            std::string::npos);  // The second pack has its own reason
+  clear_event(EVENT_CONTACTORS_NOT_CLOSED, 2);
+
+  // Opened on purpose, or the inverter does not allow closing: no time limit
+  datalayer.system.info.equipment_stop_active = true;
+  feed(300, 1, 0, 1, 1);
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_OPEN);
+  EXPECT_EQ(get_emulator_status(), yellow);
+  EXPECT_NE(EventState(EVENT_CONTACTORS_NOT_CLOSED), EVENT_STATE_ACTIVE);
+  datalayer.system.info.equipment_stop_active = false;
+  feed(119, 1, 4, 1, 6);
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_CLOSING) << "A new closing gets its full time";
+
+  // The worst pack decides
+  feed(1, 4, 1, 6, 6);
+  EXPECT_EQ(get_emulator_status(), green);
+  datalayer.battery2.status.pack_contactors = PACK_CONTACTORS_NOT_CLOSED;
+  EXPECT_EQ(get_emulator_status(), red);
+  datalayer.battery2.status.pack_contactors = PACK_CONTACTORS_NOT_MONITORED;
+}
+
+// Contactors switched by the emulator itself: only the events decide, as before
+TEST_F(TeslaBatteryTest, PackContactorsAreNotMonitoredWithContactorControl) {
+  contactor_control_enabled = true;
+  pack_->handle_incoming_can_frame(BmsStatus(1));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.pack_contactors, PACK_CONTACTORS_NOT_MONITORED);
 }
 
 // Still-alive, an opened HVIL, the pyro window, and the 12 V rail. 0x001 is
@@ -594,6 +745,35 @@ TEST_F(TeslaBatteryTest, BrickVoltagesLandInTheCellArray) {
   EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[12], 1111);
   EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[13], 0);
   EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[14], 0);
+}
+
+// What the Cellmonitor gets. 0x712 has three sensors per page, frames from EV-CANlogs tesla-model3-battery-only.log
+TEST_F(TeslaBatteryTest, CellmonitorShowsSensorsAndModules) {
+  auto feed = [this](std::initializer_list<uint8_t> bytes) {
+    CAN_frame frame = Frame(0x712);
+    std::copy(bytes.begin(), bytes.end(), frame.data.u8);
+    pack_->handle_incoming_can_frame(frame);
+  };
+  auto json = [this] {
+    return std::string(pack_->cellmonitor_json().c_str());
+  };
+  EXPECT_EQ(json(), "");
+  feed({0x00, 0x2A, 0x48, 0x03, 0x02, 0x03, 0x66, 0x03});
+  feed({0x01, 0x2A, 0xA2, 0x03, 0x98, 0x03, 0x52, 0x03});
+  feed({0x02, 0x0A, 0x16, 0x03, 0x48, 0x03, 0x00, 0x00});  // The third one is not fitted
+  feed({0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+  EXPECT_EQ(json(), ",\"s\":[840,770,870,930,920,850,790,840]");
+  // Not from a log: -5.20 C, then a bad and a bypassed sensor
+  feed({0x00, 0x02 | (0x01 << 2) | (0x03 << 4), 0xF8, 0xFD, 0x10, 0x27, 0x10, 0x27});
+  EXPECT_EQ(json(), ",\"s\":[-520,null,null,930,920,850,790,840]");
+
+  // The modules of a Model 3/Y LFP pack
+  datalayer.battery.info.number_of_cells = 108;
+  EXPECT_EQ(json().find("\"m\""), std::string::npos) << "Not LFP";
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  EXPECT_EQ(json().find(",\"m\":[26,28,28,26],\"o\":\"Top: rear end"), 0u);
+  datalayer.battery.info.number_of_cells = 106;
+  EXPECT_EQ(json().find(",\"m\":[25,28,28,25]"), 0u);
 }
 
 // ---- Alerts, balancing and the CAC decode ----
@@ -836,7 +1016,7 @@ static bool DetailPageContains(TeslaBattery& pack, const char* text) {
 TEST_F(TeslaBatteryTest, SohEstimateIsUnknownWhenNoPlausibleBeginningOfLife) {
   pack_->update_values();  // nothing received yet: the 99 % default, estimate not known
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
 
   FeedNominalFullPackEnergy(*pack_, 3034);
@@ -848,7 +1028,7 @@ TEST_F(TeslaBatteryTest, SohEstimateIsUnknownWhenNoPlausibleBeginningOfLife) {
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 0);
   EXPECT_TRUE(CalculatedContains(*pack_, "Calculated SOH: unknown (99% passed to inverter)"));
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   // The calculated values have no capacity when new: N/A, not the GTW setting. The raw rows show what each frame sent,
   // even an implausible value
@@ -1167,8 +1347,36 @@ TEST_F(TeslaBatteryTest, SohEstimateAbove100PercentIsClampedUpTo101ThenUnknown) 
   FeedNominalFullPackEnergy(*pack_, 4500);  // 90 kWh against 82.1 kWh
   pack_->update_values();
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+  EXPECT_FALSE(datalayer.battery.status.soh_available);  // the pages say unknown, 9900 is sent as on master
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
+}
+
+// Real frame of an LFP pack from 2022: 0x492 [7] 95 03 ff 2f 28 00 00 = 91.7 %, with 61.0 kWh now and 60.5 kWh when new
+TEST_F(TeslaBatteryTest, SohOfTheBmsWinsOverTheEstimate) {
+  auto feed = [this](uint16_t soh_x10, uint8_t dlc) {
+    CAN_frame frame = FrameWith(0x492, {(uint8_t)soh_x10, (uint8_t)(soh_x10 >> 8), 0xFF, 0x2F, 0x28, 0x00, 0x00, 0x00});
+    frame.DLC = dlc;
+    pack_->handle_incoming_can_frame(frame);
+    pack_->update_values();
+  };
+  FeedNominalFullPackEnergy(*pack_, 3050, 1000);  // 61.0 kWh full, 20.0 kWh remaining
+  pack_->handle_incoming_can_frame(Frame292(605));
+  feed(917, 8);  // Not this frame
+  for (uint16_t not_available : {0, 299, 1011, 1023}) {
+    feed(not_available, 7);
+    EXPECT_EQ(datalayer.battery.status.soh_pptt, 10000) << not_available;  // The estimate, 100.8 %
+    EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 61000u);
+  }
+
+  for (uint16_t raw : {917, 1023}) {  // The last value stays
+    feed(raw, 7);
+    EXPECT_EQ(datalayer.battery.status.soh_pptt, 9170) << raw;
+  }
+  // Remaining / total must stay the SOC of the BMS: 20.0 / 61.0 kWh
+  EXPECT_EQ(datalayer.battery.info.total_capacity_Wh, 55478u);  // 60.5 kWh x 91.7 %
+  EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 18189u);
+  EXPECT_TRUE(CalculatedContains(*pack_, "<h4>SOH: 91.7% (from the BMS)</h4>"));
+  EXPECT_TRUE(CalculatedContains(*pack_, "<h4>Current total capacity: 55.5 kWh (when new x SOH)</h4>"));
 }
 
 // A nominal full energy outside 38.0 to 150.0 kWh (a garbage frame) is not an energy: the SOH is unknown (99 % to the
@@ -1187,16 +1395,16 @@ TEST_F(TeslaBatteryTest, SohEstimateIsUnknownForAnImplausibleNominalFullEnergy) 
     FeedNominalFullPackEnergy(*pack_, step.counts_002kwh);
     pack_->update_values();
     EXPECT_EQ(datalayer_extended.tesla.soh_estimate_known, step.known) << step.counts_002kwh;
-    EXPECT_TRUE(datalayer.battery.status.soh_available);  // as on master, 9900 is sent
+    EXPECT_EQ(datalayer.battery.status.soh_available, step.known) << step.counts_002kwh;
     EXPECT_EQ(datalayer.battery.status.soh_pptt, step.soh_pptt) << step.counts_002kwh;
   }
 
   DATALAYER_BATTERY_STATUS_TYPE status = {};
   EXPECT_FALSE(TeslaBattery::apply_soh_estimate(status, 1501, 1500));  // 150.1 kWh, 100.07 % would be credible
-  EXPECT_TRUE(status.soh_available);
+  EXPECT_FALSE(status.soh_available);
   EXPECT_EQ(status.soh_pptt, 9900);
   EXPECT_FALSE(TeslaBattery::apply_soh_estimate(status, 65916, 8210));  // does not wrap to 38.0 kWh as a 16 bit value
-  EXPECT_TRUE(status.soh_available);
+  EXPECT_FALSE(status.soh_available);
   EXPECT_EQ(status.soh_pptt, 9900);
 }
 
@@ -1399,6 +1607,185 @@ TEST_F(TeslaBatteryTest, DetailPageShowsAGenuineZeroAsZero) {
   EXPECT_TRUE(DetailPageContains(*pack_, "<h4>Nominal Energy Remaining (0x352 mux 0): 0.00 kWh</h4>"));
 }
 
+// Real frames of an LFP pack from 2022 with newer firmware: 0x212 has other data at the old place of the isolation
+TEST_F(TeslaBatteryTest, IsolationComesFrom0x32AWhenThePackSendsIt) {
+  const auto& status = datalayer.battery.status;
+  pack_->handle_incoming_can_frame(FrameWith(0x212, {0x79, 0x44, 0x27, 0x00, 0x81, 0xFF, 0x77, 0x31}));
+  EXPECT_EQ(status.insulation_resistance_kOhm, 40);
+  CAN_frame isolation = FrameWith(0x32A, {0x04, 0xF9, 0xFF, 0x0F, 0xA7});
+  pack_->handle_incoming_can_frame(isolation);  // 8 bytes: another message, not from the battery
+  EXPECT_EQ(status.insulation_resistance_kOhm, 40);
+  isolation.DLC = 5;
+  pack_->handle_incoming_can_frame(isolation);
+  pack_->handle_incoming_can_frame(FrameWith(0x212, {0x79, 0x44, 0x27, 0x00, 0x81, 0xFF, 0x77, 0x31}));
+  EXPECT_EQ(status.insulation_resistance_kOhm, 9960);
+  EXPECT_NE(DetailPage(*pack_).find("Isolation Resistance: 9960 kOhm<"), std::string::npos);
+  isolation.data.u8[0] = 0xD2;  // 1023 = not available
+  isolation.data.u8[1] = 0xFF;
+  pack_->handle_incoming_can_frame(isolation);
+  EXPECT_FALSE(status.insulation_resistance_available);
+  EXPECT_NE(DetailPage(*pack_).find("Isolation Resistance: N/A<"), std::string::npos);
+}
+
+// Page 0 gives every cell 176.5 Ah, page 65 says that this is a model value
+TEST_F(TeslaBatteryTest, TellsWhenTheCacIsNotMeasured) {
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  EXPECT_TRUE(CalculatedContains(*pack_, "CAC Imbalance: 0.0 Ah (0%)"));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x41, 0x00, 0xE5, 0x06, 0x50, 0x6E, 0xE5, 0x26}));
+  EXPECT_TRUE(CalculatedContains(*pack_, " (model, the cells are not measured)</h4>"));
+  EXPECT_FALSE(CalculatedContains(*pack_, "CAC Imbalance"));
+}
+
+// Frames of a pack with software of about 2022, bleeding with closed contactors (openinverter forum, 4 May 2023). Its page
+// 37 is empty although it bleeds, so there is no bleed time to show
+TEST_F(TeslaBatteryTest, DetailPageTellsTheBleedingOfOlderSoftwareWithoutATime) {
+  datalayer_extended.tesla.cac_layout = 0;  // Can be left over from another test
+  auto rows = [&] {
+    pack_->update_values();
+    const std::string page = DetailPage(*pack_);
+    const size_t start = page.find("<h4>Bleed");
+    return start == std::string::npos ? "" : page.substr(start, page.find("<h4>Isolation Resistance") - start);
+  };
+  EXPECT_EQ(rows(), "");  // Not heard from yet
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0xC0, 0xFE, 0xB9, 0x3F, 0x5D, 0xFF, 0x07, 0x52}));
+  EXPECT_EQ(datalayer_extended.tesla.cac_layout, 1);
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x24, 0x82, 0x03, 0x21, 0x03, 0x2F, 0x1B, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x01, 0x07, 0x00, 0x00, 0x04, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: Yes</h4>");
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: No</h4>");
+  for (int second = 0; second < 10; second++) {
+    pack_->update_values();
+  }
+  EXPECT_EQ(rows(), "");  // No news any more
+
+  // Newer software tells both
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  EXPECT_EQ(rows(), "<h4>Bleeding cells now: Yes</h4><h4>Bleed time needed: 0 h 34 min</h4>");
+}
+
+// The main values are open, the rest is behind "Show all values", the faults come after it
+TEST_F(TeslaBatteryTest, DetailPageShowsTheMainValuesFirst) {
+  datalayer.battery.status.balancing_time_s = 17319;
+  user_selected_battery_type = BatteryType::TeslaModel3Y;
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  user_selected_tesla_lfp_version = 1;
+  user_selected_tesla_lfp_balancing_soc100 = true;
+  const std::string page = DetailPage(*pack_);
+  size_t at = 0;
+  for (const char* text : {"Calculated values", "Bleed time needed: 4 h 48 min",
+                           "Last balanced: ", "Last balance check: ", "Isolation Resistance", "12 V Supply",
+                           "Positive Contactor", "<details>", "BMS State", "</details>", "Active Faults"}) {
+    const size_t next = page.find(text, at);
+    EXPECT_NE(next, std::string::npos) << text;
+    at = next;
+  }
+  user_selected_tesla_lfp_balancing_soc100 = false;
+}
+
+// "Balancing at full charge": frames of an LFP pack from 2022 on 25 Dec 2026
+TEST_F(TeslaBatteryTest, ReadsTheBalancingStateAndTheBleedTime) {
+  const auto& status = datalayer.battery.status;
+  auto update = [&](int seconds) {
+    while (seconds--) {
+      pack_->update_values();
+    }
+  };
+  datalayer_extended.tesla.cac_layout = 0;  // Can be left over from another test
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x04, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_time_s, -1);  // Page numbers are only known for the 2024.8.9+ layout, page 0 tells it
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);  // Another page
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x00, 0xE5, 0x06, 0xE5, 0x06, 0x50, 0x6E, 0x00}));
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x25, 0x00, 0x00, 0x1D, 0x08, 0x80, 0x9A, 0x0C}));
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x11, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(10);
+  EXPECT_EQ(status.balancing_time_s, 2077);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  update(1);  // No news
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+  update(110);
+  EXPECT_EQ(status.balancing_time_s, -1);
+
+  // Page 36 tells it too, when 0x372 is missing or has an unknown state
+  const CAN_frame bleeding = FrameWith(0x3B2, {0x24, 0x0F, 0x00, 0x0E, 0x00, 0x98, 0x1D, 0x7D});
+  pack_->handle_incoming_can_frame(bleeding);
+  update(120);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_UNKNOWN);
+  pack_->handle_incoming_can_frame(bleeding);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x15, 0x0B, 0x50, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_ACTIVE);
+  pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, 0x10, 0x07, 0x58, 0x00, 0x00, 0x00, 0x00}));
+  update(1);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+  pack_->handle_incoming_can_frame(FrameWith(0x3B2, {0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7D}));
+  update(20);
+  EXPECT_EQ(status.balancing_status, BALANCING_STATUS_READY);
+}
+
+// 0x333 tells the BMS its charge limit: the SOC max setting, or 100 % for "Balancing at full charge"
+TEST_F(TeslaBatteryTest, BalancingAtFullChargeAllowsTheFullCharge) {
+  datalayer.battery_settings.max_percentage = 8000;
+  user_selected_battery_type = BatteryType::TeslaModel3Y;
+  user_selected_battery_chemistry = battery_chemistry_enum::LFP;
+  struct {
+    bool on;
+    uint16_t version, limit_x10;
+  } const all[] = {{true, 1, 1000}, {true, 0, 800}, {false, 1, 800}};
+  for (const auto& one : all) {
+    user_selected_tesla_lfp_balancing_soc100 = one.on;
+    user_selected_tesla_lfp_version = one.version;
+    pack_->update_values();
+    int limit_x10 = -1;
+    for (uint32_t ms = 1000; ms < 2000; ms += 10) {
+      clear_transmitted_frames();
+      pack_->transmit_can(ms);
+      for (const CAN_frame& frame : get_transmitted_frames()) {
+        limit_x10 = frame.ID == 0x333 ? (frame.data.u8[2] | frame.data.u8[3] << 8) & 0x3FF : limit_x10;
+      }
+    }
+    EXPECT_EQ(limit_x10, one.limit_x10);
+  }
+}
+
+// Values and times of 23 Dec: during the self test (state 12) the highest cell read 3720 mV instead of 3608
+TEST_F(TeslaBatteryTest, CellVoltagesOfTheBmsSelfTestAreIgnored) {
+  auto highest_at = [&](uint32_t ms, uint16_t max_mV) {
+    set_millis64(5000000 + ms);
+    pack_->handle_incoming_can_frame(CellMinMax(max_mV / 2, 3568 / 2));
+    const uint8_t low = (max_mV * 10) & 0xFF, high = (max_mV * 10) >> 8;
+    pack_->handle_incoming_can_frame(FrameWith(0x401, {0, 0x2A, low, high, low, high, low, high}));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.cell_voltages_mV[0], datalayer.battery.status.cell_max_voltage_mV);
+    return datalayer.battery.status.cell_max_voltage_mV;
+  };
+  auto state_at = [&](uint32_t ms, uint8_t state) {
+    set_millis64(5000000 + ms);
+    pack_->handle_incoming_can_frame(FrameWith(0x372, {0x03, state}));
+  };
+  EXPECT_EQ(highest_at(810, 3610), 3610);
+  state_at(1000, 12);
+  EXPECT_EQ(highest_at(1810, 3720), 3610);
+  state_at(2000, 12);
+  state_at(3000, 0);
+  EXPECT_EQ(highest_at(3520, 3698), 3610);
+  EXPECT_EQ(highest_at(5810, 3608), 3608);
+  for (uint32_t s = 20; s < 40; s++) {  // A state that never ends must not hide a real voltage
+    state_at(s * 1000, 12);
+    EXPECT_EQ(highest_at(s * 1000, 3700), s <= 30 ? 3608 : 3700) << s;
+  }
+}
+
 // The remaining capacity is the pack's nominal energy remaining (49.34 kWh, 2467 counts of 0.02 kWh) when plausible,
 // not SOC x nominal full energy (80 % of 61.1 kWh = 48.88 kWh).
 TEST_F(TeslaBatteryTest, RemainingCapacityIsTheNominalEnergyRemainingOfTheMuxedFormat) {
@@ -1525,7 +1912,7 @@ TEST_F(TeslaBatteryTest, NominalFullEnergyIsHeldDuringABurstAndUnknownAfter30Sec
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9900);
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 65680u);  // 80 % of 82.1 kWh
   EXPECT_FALSE(datalayer_extended.tesla.soh_estimate_known);
-  EXPECT_TRUE(datalayer.battery.status.soh_available);
+  EXPECT_FALSE(datalayer.battery.status.soh_available);
 
   FeedNominalFullPackEnergy(*pack_, 3053);  // back
   pack_->update_values();
