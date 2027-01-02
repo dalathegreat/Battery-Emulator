@@ -1,9 +1,10 @@
 #include "board_config.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <memory>
@@ -16,7 +17,7 @@ BoardConfig board_config;
 
 namespace {
 
-// ── ESP32-S3 pin capabilities ────────────────────────────────────────────────
+// ── Pin capabilities ─────────────────────────────────────────────────────────
 //
 // Everything here is a property of the chip, not of any particular board, which
 // is why it lives in code rather than in the configuration file.
@@ -25,6 +26,88 @@ namespace {
 // strapping pin and letting external equipment drive it are different hazards,
 // and a bus pin is driven by us but only after boot.
 enum class PinRole : uint8_t { Output, Input, Bus };
+
+#ifdef CONFIG_IDF_TARGET_ESP32
+
+#define CHIP_NAME "ESP32"
+#define CHIP_MCU "esp32"  // board.mcu in the files for this chip
+#define CHIP_RTC_PINS "IO0, 2, 4, 12-15, 25-27, 32, 33"
+#define CHIP_ADC1_PINS "IO32-39"
+#define CHIP_UART0_FINDING                                                                                 \
+  " is UART0, which boards wire to their USB serial port: ROM bootloader output appears here after every " \
+  "reset, and USB logging stops once this port is set up"
+
+bool pin_exists(int pin) {
+  // 24 and 28-31 do not exist, and only the ESP32-PICO-V3 has a pin for GPIO20.
+  return (pin >= 0 && pin <= 19) || (pin >= 21 && pin <= 23) || (pin >= 25 && pin <= 27) || (pin >= 32 && pin <= 39);
+}
+
+bool pin_is_flash(int pin) {
+  return pin >= 6 && pin <= 11;
+}
+
+bool pin_is_input_only(int pin) {
+  // These have no pull resistors either.
+  return pin >= 34 && pin <= 39;
+}
+
+bool pin_is_usb(int) {
+  return false;  // no USB port of its own
+}
+
+bool pin_is_wrover_psram(int pin) {
+  return pin == 16 || pin == 17;
+}
+
+bool pin_is_rtc(int pin) {
+  return pin == 0 || pin == 2 || pin == 4 || (pin >= 12 && pin <= 15) || (pin >= 25 && pin <= 27) ||
+         (pin >= 32 && pin <= 39);
+}
+
+bool pin_has_latch(int pin) {
+  // gpio_hold_en() reaches the other outputs as well, which have latches of their own.
+  return !pin_is_input_only(pin);
+}
+
+bool pin_is_adc1(int pin) {
+  return pin >= 32 && pin <= 39;
+}
+
+bool pin_is_uart0(int pin) {
+  return pin == 1 || pin == 3;
+}
+
+bool pin_is_pulled_up_at_reset(int pin) {
+  return pin == 0 || pin == 1 || pin == 3 || pin == 5 || pin == 14 || pin == 15;
+}
+
+// The strapping pins but for GPIO0, whose rule in take() is the same on every
+// chip: what this use of one risks, or nullptr when it does no harm.
+const char* strapping_finding(int pin, PinRole role) {
+  switch (pin) {
+    case 2:
+      // Only looked at when GPIO0 asks for download mode.
+      return role == PinRole::Input ? " straps the boot mode; equipment driving it high at reset keeps the chip out of "
+                                      "download mode, so it cannot be flashed over serial"
+                                    : nullptr;
+    case 12:
+      return role == PinRole::Input
+                 ? " straps the flash voltage; equipment driving it high at reset keeps the chip from booting"
+                 : " straps the flash voltage; anything pulling it high at reset keeps the chip from booting";
+    case 5:   // timing of an SDIO slave, which this firmware is not
+    case 15:  // the same, and whether the ROM prints its boot log
+    default:
+      return nullptr;
+  }
+}
+
+#else  // ESP32-S3
+
+#define CHIP_NAME "ESP32-S3"
+#define CHIP_MCU "esp32s3"
+#define CHIP_RTC_PINS "IO0-21"
+#define CHIP_ADC1_PINS "IO1-10"
+#define CHIP_UART0_FINDING " is UART0, so ROM bootloader output appears here after every reset"
 
 bool pin_exists(int pin) {
   // GPIO0-21 and GPIO26-48. 22-25 are not bonded out on the S3.
@@ -35,13 +118,25 @@ bool pin_is_flash(int pin) {
   return pin >= 26 && pin <= 32;
 }
 
+bool pin_is_input_only(int) {
+  return false;
+}
+
 bool pin_is_usb(int pin) {
   // D- and D+ of the USB Serial/JTAG port, which has them from reset.
   return pin == 19 || pin == 20;
 }
 
+bool pin_is_wrover_psram(int) {
+  return false;  // those modules have an ESP32
+}
+
 bool pin_is_rtc(int pin) {
   return pin >= 0 && pin <= 21;
+}
+
+bool pin_has_latch(int pin) {
+  return pin_is_rtc(pin);
 }
 
 bool pin_is_adc1(int pin) {
@@ -52,26 +147,76 @@ bool pin_is_uart0(int pin) {
   return pin == 43 || pin == 44;
 }
 
-const char* strapping_reason(int pin) {
+bool pin_is_pulled_up_at_reset(int) {
+  // GPIO0, 43 and 44 are, but only GPIO20 is reported on this chip, with the USB pins.
+  return false;
+}
+
+// The strapping pins but for GPIO0, whose rule in take() is the same on every
+// chip: what this use of one risks, or nullptr when it does no harm.
+const char* strapping_finding(int pin, PinRole role) {
+  const bool input = role == PinRole::Input;
   switch (pin) {
-    case 0:
-      return "boot mode";
     case 3:
-      return "JTAG source select";
+      // Sampled at reset, when an output of ours is still high impedance, so
+      // only a pin something else drives can move the strap. Ignored anyway
+      // unless EFUSE_STRAP_JTAG_SEL has been burned.
+      return input ? " straps the JTAG source; equipment driving it at reset can change it" : nullptr;
     case 45:
-      return "VDD_SPI voltage";
+      return input ? " straps the VDD_SPI voltage; equipment driving it high at reset changes how the chip boots"
+                   : " straps the VDD_SPI voltage; its level at reset decides how the chip boots";
     case 46:
-      return "boot mode";
+      return input ? " straps the boot mode; equipment driving it high at reset changes how the chip boots"
+                   : " straps the boot mode; its level at reset decides how the chip boots";
     default:
       return nullptr;
   }
+}
+
+#endif  // CONFIG_IDF_TARGET_ESP32
+
+// ── GPIO expanders ───────────────────────────────────────────────────────────
+
+// Whether a pin of a port may be on this type of expander.
+bool may_be_on_expander(const ExpanderModel& model, const char* type, const char* role) {
+  for (const auto& port : model.pin_roles) {
+    if (strcmp(port.type, type) == 0) {
+      return std::any_of(std::begin(port.pins), std::end(port.pins),
+                         [role](const char* pin) { return pin && strcmp(pin, role) == 0; });
+    }
+  }
+  return false;
+}
+
+// An expander's pins go by the letter of their bank and a digit: with banks A and
+// B, bit 0 is A0 and bit 15 is B7. Without banks they go by their number alone.
+std::string expander_pin_name(const ExpanderModel& model, int bit) {
+  const std::string number = std::to_string(bit % model.bank_size);
+  return *model.banks ? model.banks[bit / model.bank_size] + number : number;
+}
+
+// The bit of a pin by its name, or -1 for what is none.
+int expander_pin_bit(const ExpanderModel& model, const std::string& name) {
+  const int count = model.bank_size * std::max<int>(1, strlen(model.banks));
+  for (int bit = 0; bit < std::min(count, EXPANDER_PIN_COUNT); bit++) {
+    if (expander_pin_name(model, bit) == name) {
+      return bit;
+    }
+  }
+  return -1;
+}
+
+// The name of a pin as a file gives it: "B1", or 5 on an expander without banks.
+std::string expander_pin_text(JsonVariantConst pin) {
+  return pin.is<int>() ? std::to_string(pin.as<int>()) : std::string(pin | "");
 }
 
 // ── Validation state ─────────────────────────────────────────────────────────
 
 class Validator {
  public:
-  Validator(std::vector<ConfigIssue>& issues, bool strict) : issues_(issues), strict_(strict) {}
+  Validator(std::vector<ConfigIssue>& issues, bool strict, const std::vector<IoExpanderConfig>& expanders)
+      : issues_(issues), strict_(strict), expanders_(expanders) {}
 
   void warn(const std::string& port, const std::string& text) {
     // In strict mode the user has asked for every finding to stop the port.
@@ -93,12 +238,19 @@ class Validator {
     if (pin < 0) {
       return GPIO_NUM_NC;  // absent, which is legitimate for optional pins
     }
+    if (io_on_expander(pin)) {
+      return take_on_expander(port, role_name, pin, role);
+    }
     if (!pin_exists(pin)) {
-      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " does not exist on the ESP32-S3");
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " does not exist on the " CHIP_NAME);
       return GPIO_NUM_NC;
     }
     if (pin_is_flash(pin)) {
       error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " is wired to the SPI flash");
+      return GPIO_NUM_NC;
+    }
+    if (role != PinRole::Input && pin_is_input_only(pin)) {
+      error(port, std::string(role_name) + ": IO" + std::to_string(pin) + " can only be an input on the " CHIP_NAME);
       return GPIO_NUM_NC;
     }
 
@@ -109,41 +261,31 @@ class Validator {
     }
     claims_[pin] = port + " " + role_name;
 
-    const char* strap = strapping_reason(pin);
-    if (strap != nullptr) {
-      if (pin == 0) {
-        // GPIO0 has an internal pull-up and selects download mode when it is low
-        // at reset. Driving it ourselves cannot move that, since the pin is high
-        // impedance until the firmware runs - a status LED here is fine. What
-        // does move it is equipment holding it low while the chip resets, which
-        // leaves the board in download mode instead of booting. The boot button
-        // is the exception: a momentary switch is only ever held deliberately,
-        // and it is what this pin is for.
-        if (role == PinRole::Input && type_ != "longpress_reset") {
-          error(port, std::string(role_name) +
-                          ": IO0 selects download mode when held low at reset, so it cannot read an "
-                          "external signal. Only the boot button belongs here.");
-        }
-      } else if (pin == 3) {
-        // Sampled at reset, when an output of ours is still high impedance, so
-        // only a pin something else drives can move the strap. Ignored anyway
-        // unless EFUSE_STRAP_JTAG_SEL has been burned.
-        if (role == PinRole::Input) {
-          warn(port,
-               std::string(role_name) + ": IO3 straps the JTAG source; equipment driving it at reset can change it");
-        }
-      } else if (role == PinRole::Input) {
-        warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + " straps the " + strap +
-                       "; equipment driving it high at reset changes how the chip boots");
-      } else {
-        warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + " straps the " + strap +
-                       "; its level at reset decides how the chip boots");
+    if (pin == 0) {
+      // GPIO0 has an internal pull-up and selects download mode when it is low
+      // at reset. Driving it ourselves cannot move that, since the pin is high
+      // impedance until the firmware runs - a status LED here is fine. What
+      // does move it is equipment holding it low while the chip resets, which
+      // leaves the board in download mode instead of booting. The boot button
+      // is the exception: a momentary switch is only ever held deliberately,
+      // and it is what this pin is for.
+      if (role == PinRole::Input && type_ != "longpress_reset") {
+        error(port, std::string(role_name) +
+                        ": IO0 selects download mode when held low at reset, so it cannot read an "
+                        "external signal. Only the boot button belongs here.");
       }
+    } else if (const char* strap = strapping_finding(pin, role)) {
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + strap);
     }
 
     if (pin_is_uart0(pin)) {
-      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) +
-                     " is UART0, so ROM bootloader output appears here after every reset");
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) + CHIP_UART0_FINDING);
+    }
+
+    if (pin_is_wrover_psram(pin)) {
+      warn(port,
+           std::string(role_name) + ": IO" + std::to_string(pin) +
+               " is wired to the PSRAM on ESP32-WROVER series modules and cannot be used for anything else there");
     }
 
     if (pin_is_usb(pin)) {
@@ -158,13 +300,34 @@ class Validator {
       }
     }
 
+    if (role == PinRole::Output && pin_is_pulled_up_at_reset(pin) && switches_on_high(role_name)) {
+      warn(port, std::string(role_name) + ": IO" + std::to_string(pin) +
+                     " is pulled up from reset until the firmware starts, which can switch on what it drives");
+    }
+
     return static_cast<gpio_num_t>(pin);
   }
 
-  void begin_port(const char* type) {
+  // An input can only have the pull resistors its pin has, or those of the chip that the pin is on.
+  void check_pull(const std::string& port, gpio_num_t pin, uint8_t pull) {
+    if (io_on_expander(pin)) {
+      if (pull == INPUT_PULLDOWN && !expanders_[expander_of(pin)].model->pull_down) {
+        error(port,
+              std::string("pull cannot be down on the ") + expanders_[expander_of(pin)].model->type +
+                  ", which has pull-ups only: set it to none and fit a resistor to GND, or to up for a signal that "
+                  "pulls the input to GND");
+      }
+    } else if (pull != INPUT && pin_is_input_only(pin)) {
+      error(port, "IO" + std::to_string(pin) +
+                      " has no pull resistors: fit one on the board, and set pull to none to say that it is there");
+    }
+  }
+
+  void begin_port(const char* type, JsonObjectConst port) {
     port_failed_ = false;
     port_on_usb_pins_ = false;
     type_ = type;
+    port_ = port;
   }
 
   const std::string& type() const { return type_; }
@@ -173,11 +336,54 @@ class Validator {
   bool claimed(int pin) const { return claims_.count(pin) != 0; }
 
  private:
+  // As take(), for a pin on a GPIO expander.
+  gpio_num_t take_on_expander(const std::string& port, const char* role_name, int pin, PinRole role) {
+    const IoExpanderConfig& expander = expanders_[expander_of(pin)];
+    const int bit = expander_bit(pin);
+    const std::string label =
+        std::string(role_name) + ": " + expander.id + " " + expander_pin_name(*expander.model, bit);
+
+    auto claimed = claims_.find(pin);
+    if (claimed != claims_.end()) {
+      error(port, label + " is already used by " + claimed->second);
+      return GPIO_NUM_NC;
+    }
+    claims_[pin] = port + " " + role_name;
+    if (role == PinRole::Input && ((expander.model->output_only >> bit) & 1)) {
+      error(port, label + " can only be an output of the " + expander.model->type);
+      return GPIO_NUM_NC;
+    }
+    return static_cast<gpio_num_t>(pin);
+  }
+
+  // Whether a high level on this output of the port switches something on, such
+  // as a contactor or the BMS supply.
+  bool switches_on_high(const char* role_name) const {
+    static const char* const switching_types[] = {"contactor_control",
+                                                  "contactor_second_battery",
+                                                  "contactor_third_battery",
+                                                  "bms_power",
+                                                  "precharge_control",
+                                                  "battery_wakeup",
+                                                  "chademo"};
+    bool switches = false;
+    for (const char* type : switching_types) {
+      switches |= type_ == type;
+    }
+    JsonVariantConst active_low = port_["active_low"];
+    for (JsonVariantConst inverted : active_low.as<JsonArrayConst>()) {
+      switches &= strcmp(inverted | "", role_name) != 0;
+    }
+    return switches && !(active_low | false);
+  }
+
   std::vector<ConfigIssue>& issues_;
   bool strict_;
+  const std::vector<IoExpanderConfig>& expanders_;
   bool port_failed_ = false;
   bool port_on_usb_pins_ = false;
   std::string type_;
+  JsonObjectConst port_;
   std::map<int, std::string> claims_;
 };
 
@@ -203,8 +409,108 @@ int pin_of(JsonObjectConst gpio, const char* key) {
   return gpio[key] | -1;
 }
 
+// The pins a port names: those of the ESP32 under gpio, and those on GPIO
+// expanders under keys such as mcp23017_io.
+struct PortPins {
+  JsonObjectConst gpio;
+  std::vector<std::pair<std::string, int>> expander_pins;  // role and pin, or -1 when that pin cannot be used
+
+  bool isNull() const { return gpio.isNull(); }
+  operator JsonObjectConst() const { return gpio; }
+};
+
+bool on_expander(const PortPins& pins, const char* key) {
+  return std::any_of(pins.expander_pins.begin(), pins.expander_pins.end(),
+                     [key](const auto& pin) { return pin.first == key; });
+}
+
+int pin_of(const PortPins& pins, const char* key) {
+  for (const auto& [role, pin] : pins.expander_pins) {
+    if (role == key) {
+      return pin;
+    }
+  }
+  return pin_of(pins.gpio, key);
+}
+
+// A port gives its pins on expanders of one type as an object, or as a list of
+// them when they are on several. Anything else reads as an object without keys.
+std::vector<JsonObjectConst> expander_entries(JsonVariantConst io) {
+  std::vector<JsonObjectConst> entries;
+  if (io.is<JsonArrayConst>()) {
+    for (JsonVariantConst entry : io.as<JsonArrayConst>()) {
+      entries.push_back(entry.as<JsonObjectConst>());
+    }
+  } else if (!io.isNull()) {
+    entries.push_back(io.as<JsonObjectConst>());
+  }
+  return entries;
+}
+
+// Reads the pins a port takes from GPIO expanders, for each type of expander:
+//   "mcp23017_io": {"mcp23017_id": "expander_1", "precharge": "B1"}
+void read_expander_pins(const BoardConfig& cfg, JsonObjectConst port, const char* type, const char* name,
+                        PortPins& pins, Validator& v, std::span<const ExpanderModel> models = EXPANDER_MODELS) {
+  // The numbers these pins go by are none that a file can give as a pin of the ESP32
+  for (JsonPairConst kv : pins.gpio) {
+    const int pin = kv.value() | -1;
+    if (io_on_expander(pin)) {
+      v.error(name, std::string(kv.key().c_str()) + ": IO" + std::to_string(pin) + " does not exist on the " CHIP_NAME);
+      pins.expander_pins.push_back({kv.key().c_str(), -1});
+    }
+  }
+
+  for (const ExpanderModel& model : models) {
+    const std::string io_key = std::string(model.type) + "_io";
+    const std::string id_key = std::string(model.type) + "_id";
+    if (!port[id_key].isNull()) {
+      v.error(name, id_key + " belongs in " + io_key + ", next to the pins to use on that expander");
+    }
+    for (JsonObjectConst entry : expander_entries(port[io_key])) {
+      const char* id = entry[id_key] | "";
+      size_t index = 0;
+      while (index < cfg.expanders.size() && (cfg.expanders[index].model != &model || cfg.expanders[index].id != id)) {
+        index++;
+      }
+      const bool found = index < cfg.expanders.size();
+      if (*id == '\0') {
+        v.error(name, io_key + " needs " + id_key + ": the id of the " + model.type + " port its pins are on");
+      } else if (!found) {
+        v.error(name, id_key + " \"" + id + "\" is not the id of an enabled " + model.type + " port");
+      }
+
+      bool empty = true;
+      for (JsonPairConst kv : entry) {
+        const char* role = kv.key().c_str();
+        if (id_key == role) {
+          continue;
+        }
+        empty = false;
+        int pin = -1;
+        const int bit = expander_pin_bit(model, expander_pin_text(kv.value()));
+        if (!may_be_on_expander(model, type, role)) {
+          v.error(name, std::string(role) + " of " + type + " cannot be on a GPIO expander of type " + model.type);
+        } else if (pin_of(pins.gpio, role) >= 0 || on_expander(pins, role)) {
+          v.error(name, std::string(role) + " is given twice");
+        } else if (bit < 0) {
+          const std::string quote = *model.banks ? "\"" : "";
+          v.error(name, std::string(role) + " must be a pin of the " + model.type + ", such as " + quote +
+                            expander_pin_name(model, 0) + quote);
+        } else if (found) {
+          pin = expander_pin(index, bit);
+        }
+        pins.expander_pins.push_back({role, pin});
+      }
+      if (empty && *id != '\0') {
+        v.error(name, io_key + " names no pins to use on " + id);
+      }
+    }
+  }
+}
+
 // The pins each port type cannot work without: the ones board-config-schema-1.json
-// requires in its gpio object. The two must list the same.
+// requires in its gpio object, or allows on a GPIO expander instead. The two must
+// list the same.
 struct RequiredPins {
   const char* type;
   const char* pins[5];
@@ -236,12 +542,12 @@ const RequiredPins kRequiredPins[] = {
 
 // The finding for the required pins a port leaves out, such as "tx and rx are
 // required"; empty when it gives them all.
-std::string missing_pins(const char* type, JsonObjectConst gpio) {
+std::string missing_pins(const char* type, const PortPins& gpio) {
   std::vector<const char*> missing;
   for (const auto& required : kRequiredPins) {
     if (strcmp(required.type, type) == 0) {
       for (const char* pin : required.pins) {
-        if (pin && pin_of(gpio, pin) < 0) {
+        if (pin && pin_of(gpio, pin) < 0 && !on_expander(gpio, pin)) {
           missing.push_back(pin);
         }
       }
@@ -255,9 +561,10 @@ std::string missing_pins(const char* type, JsonObjectConst gpio) {
   return missing.empty() ? s : s + (missing.size() == 1 ? " is required" : " are required");
 }
 
-// Renders whatever pins a port names, whatever its type, as "role: IOn", then
-// the id a bus port gives its bus or the id of the bus a device names, so the
-// page shows which devices sit on which bus whether they are enabled or not.
+// Renders whatever pins a port names, whatever its type, as "role: IOn", or as
+// "role: expander_1 B1" on a GPIO expander, then the id a bus port or an expander
+// has or the id of the bus a device names, so the page shows which devices sit on
+// which bus whether they are enabled or not.
 // Generic on purpose: a hand-written formatter per type is one more place for a
 // port to go missing.
 std::string describe_port(JsonObjectConst port) {
@@ -270,18 +577,33 @@ std::string describe_port(JsonObjectConst port) {
       pins.push_back({kv.key().c_str(), pin});
     }
   }
+  std::vector<std::pair<std::string, std::string>> places;
+  for (const auto& [role, pin] : pins) {
+    places.push_back({role, "IO" + std::to_string(pin)});
+  }
+  for (const ExpanderModel& model : EXPANDER_MODELS) {
+    const std::string id_key = std::string(model.type) + "_id";
+    for (JsonObjectConst entry : expander_entries(port[std::string(model.type) + "_io"])) {
+      const std::string expander = entry[id_key] | "";
+      for (JsonPairConst kv : entry) {
+        if (id_key != kv.key().c_str()) {
+          places.push_back({kv.key().c_str(), expander + " " + expander_pin_text(kv.value())});
+        }
+      }
+    }
+  }
   // A port whose only pin is called "pin" says nothing more with the role name.
   // Any other role is kept, so a port that gives one of several pins, such as
   // wup2 of battery_wakeup, still says which.
-  if (pins.size() == 1 && pins[0].first == "pin" && !*id && !*bus) {
-    return "IO" + std::to_string(pins[0].second);
+  if (places.size() == 1 && places[0].first == "pin" && !*id && !*bus) {
+    return places[0].second;
   }
   std::string s;
   auto add = [&s](const std::string& part) {
     s += (s.empty() ? "" : ", ") + part;
   };
-  for (const auto& [role, pin] : pins) {
-    add(role + ": IO" + std::to_string(pin));
+  for (const auto& [role, place] : places) {
+    add(role + ": " + place);
   }
   if (*id) {
     add(std::string("id: ") + id);
@@ -360,7 +682,7 @@ struct BusPort {
   std::string name;
   size_t row = 0;
   bool spi = false;
-  int controller = -1;  // spi only: 0 fspi, 1 hspi, or -1 for whichever is free
+  int controller = -1;  // spi only: its place in SPI_CONTROLLERS, or -1 for whichever is free
   gpio_num_t pins[3] = {GPIO_NUM_NC, GPIO_NUM_NC, GPIO_NUM_NC};  // sck, mosi, miso - or sda, scl
   uint32_t hz = 0;                                               // i2c only: SCL clock for every device on the bus
   bool usable = true;
@@ -422,6 +744,104 @@ int read_i2c_address(JsonObjectConst port, int fallback, const char* name, std::
   return address;
 }
 
+// The finding for a device whose bus is missing or is no enabled port of that kind.
+std::string missing_bus(const std::string& id, const char* kind) {
+  if (id.empty()) {
+    return std::string("bus is required: the id of the ") + kind + " port it sits on";
+  }
+  return "bus \"" + id + "\" is not the id of an enabled " + kind + " port";
+}
+
+// Reads the I2C bus a GPIO expander is on, and its address there.
+bool read_i2c_connection(const BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObjectConst port,
+                         const char* name, IoExpanderConfig& expander, Validator& v, std::vector<ConfigIssue>& issues) {
+  const ExpanderModel& model = *expander.model;
+  const int address = read_i2c_address(port, 0, name, issues);
+  if (address < 0) {
+    return false;
+  }
+  if (address < model.first_i2c_address || address > model.last_i2c_address) {
+    char text[80];
+    snprintf(text, sizeof(text), "address must be 0x%02X-0x%02X, as the address pins of the %s are wired",
+             model.first_i2c_address, model.last_i2c_address, model.type);
+    v.error(name, text);
+  }
+  expander.address = address;
+
+  const std::string bus = port["bus"] | "";
+  const auto on = std::find_if(buses.begin(), buses.end(), [&](const BusPort& b) { return !b.spi && b.id == bus; });
+  if (on == buses.end()) {
+    v.error(name, missing_bus(bus, "i2c"));
+    return false;
+  }
+  expander.sda = on->pins[0];
+  expander.scl = on->pins[1];
+  expander.i2c_hz = on->hz;
+  for (const IoExpanderConfig& other : cfg.expanders) {
+    if (other.sda == expander.sda && other.address == expander.address) {
+      v.error(name, "address is the same as that of " + other.id + ", on the same bus");
+    }
+  }
+  return true;
+}
+
+// Reads the port of a GPIO expander, whose pins other ports then name by its id.
+bool read_expander(BoardConfig& cfg, const std::vector<BusPort>& buses, JsonObjectConst port, const PortPins& gpio,
+                   const char* name, const ExpanderModel& model, Validator& v, std::vector<ConfigIssue>& issues) {
+  IoExpanderConfig expander;
+  expander.model = &model;
+  expander.id = port["id"] | "";
+  if (!valid_bus_id(expander.id.c_str())) {
+    v.error(name, std::string("id is required, in letters, digits, _ and -: ports name it in ") + model.type + "_id");
+  }
+
+  // For a chip that is not on I2C, what it is wired to has to be looked up here instead
+  if (model.first_i2c_address != 0 && !read_i2c_connection(cfg, buses, port, name, expander, v, issues)) {
+    return false;
+  }
+
+  // One interrupt pin can serve several expanders. They must not drive it against each other then, so all of them
+  // only pull it low.
+  expander.open_drain_interrupt = port["open_drain_interrupt"] | false;
+  bool all_open_drain = expander.open_drain_interrupt;
+  std::vector<IoExpanderConfig*> sharing;
+  const int interrupt_pin = pin_of(gpio, "interrupt_pin");
+  const int reset_pin = pin_of(gpio, "reset_pin");
+  for (IoExpanderConfig& other : cfg.expanders) {
+    if (interrupt_pin >= 0 && other.interrupt_pin == interrupt_pin) {
+      sharing.push_back(&other);
+      all_open_drain &= other.open_drain_interrupt;
+    }
+    if (reset_pin >= 0 && other.reset_pin == reset_pin) {
+      expander.reset_pin = other.reset_pin;  // One can serve several expanders as well
+    }
+  }
+  if (expander.reset_pin == GPIO_NUM_NC) {
+    expander.reset_pin = v.take(name, "reset_pin", reset_pin, PinRole::Output);
+  }
+  if (sharing.empty()) {
+    expander.interrupt_pin = v.take(name, "interrupt_pin", interrupt_pin, PinRole::Input);
+  } else {
+    expander.interrupt_pin = sharing[0]->interrupt_pin;
+    if (!all_open_drain) {
+      v.warn(name, "interrupt_pin is shared with " + sharing[0]->id +
+                       ", so open_drain_interrupt is used on both, which takes a pull-up resistor to 3.3 V");
+    }
+  }
+  if (cfg.expanders.size() == MAX_IO_EXPANDERS) {
+    v.error(name, "the firmware supports " + std::to_string(MAX_IO_EXPANDERS) + " GPIO expanders at most");
+  }
+
+  if (v.port_failed()) {
+    return false;
+  }
+  for (IoExpanderConfig* other : sharing) {
+    other->open_drain_interrupt = expander.open_drain_interrupt = true;
+  }
+  cfg.expanders.push_back(expander);
+  return true;
+}
+
 // A device port still written the way files were before bus ports had ids.
 bool lists_spi_lines(JsonObjectConst gpio, const char* clock, const char* out, const char* in) {
   return pin_of(gpio, clock) >= 0 || pin_of(gpio, out) >= 0 || pin_of(gpio, in) >= 0;
@@ -450,7 +870,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
     if (b.spi && b.controller >= 0) {
       if (!controller_of[b.controller].empty()) {
         reject(b.row, b.name,
-               std::string("spi_bus ") + (b.controller == 0 ? "fspi" : "hspi") + " is already taken by " +
+               std::string("spi_bus ") + SPI_CONTROLLERS[b.controller].name + " is already taken by " +
                    controller_of[b.controller]);
         b.usable = false;
         continue;
@@ -463,14 +883,13 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       b.controller = controller_of[0].empty() ? 0 : controller_of[1].empty() ? 1 : -1;
       if (b.controller < 0) {
         reject(b.row, b.name,
-               "the ESP32-S3 has two SPI buses, taken by " + controller_of[0] + " and " + controller_of[1]);
+               "the " CHIP_NAME " has two SPI buses, taken by " + controller_of[0] + " and " + controller_of[1]);
         b.usable = false;
         continue;
       }
       controller_of[b.controller] = b.name;
     }
   }
-  int i2c_ports = 0;
   for (BusPort& b : buses) {
     if (b.spi && b.usable) {
       SpiBus& bus = cfg.spi_buses[b.controller];
@@ -479,10 +898,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       bus.sck = b.pins[0];
       bus.mosi = b.pins[1];
       bus.miso = b.pins[2];
-      cfg.rows[b.row].pins += std::string(" (") + (b.controller == 0 ? "fspi" : "hspi") + ")";
-    } else if (!b.spi && ++i2c_ports > 2) {
-      reject(b.row, b.name, "the ESP32-S3 has two I2C controllers, both taken by other i2c ports");
-      b.usable = false;
+      cfg.rows[b.row].pins += std::string(" (") + SPI_CONTROLLERS[b.controller].name + ")";
     }
   }
 
@@ -495,11 +911,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
     return nullptr;
   };
   auto missing = [&](const BusUser& user) {
-    const char* kind = user.kind == BusUser::Kind::I2c ? "i2c" : "spi";
-    if (user.bus.empty()) {
-      return std::string("bus is required: the id of the ") + kind + " port it sits on";
-    }
-    return "bus \"" + user.bus + "\" is not the id of an enabled " + kind + " port";
+    return missing_bus(user.bus, user.kind == BusUser::Kind::I2c ? "i2c" : "spi");
   };
 
   // The CAN controllers first, so the SD card can be kept off their buses.
@@ -516,7 +928,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       continue;
     }
     McpPorts& m = *user.can;
-    m.bus = b->controller == 0 ? FSPI : HSPI;
+    m.bus = SPI_CONTROLLERS[b->controller].bus;
     m.sck = b->pins[0];
     m.sdi = b->pins[1];
     m.sdo = b->pins[2];
@@ -539,7 +951,7 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
       continue;
     }
     if (user.kind == BusUser::Kind::Sd) {
-      cfg.sd_bus = b->controller == 0 ? FSPI : HSPI;
+      cfg.sd_bus = SPI_CONTROLLERS[b->controller].bus;
       cfg.sd_sclk = b->pins[0];
       cfg.sd_mosi = b->pins[1];
       cfg.sd_miso = b->pins[2];
@@ -552,6 +964,39 @@ void resolve_buses(BoardConfig& cfg, std::vector<ConfigIssue>& issues, std::vect
 }
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
+
+// The ports in the order to read them, each with its place in the file. The ports
+// that use the pins of a GPIO expander need to find it, and an expander needs its
+// bus, so those are read ahead of the rest. All others stay in the order of the
+// file, which decides who gets a pin that two of them name.
+std::vector<std::pair<JsonObjectConst, size_t>> reading_order(JsonArrayConst ports) {
+  std::vector<std::string> expander_buses;
+  for (JsonObjectConst port : ports) {
+    if ((port["enabled"] | false) && find_expander_model(port["type"] | "") != nullptr) {
+      expander_buses.push_back(port["bus"] | "");
+    }
+  }
+  auto stage_of = [&](JsonObjectConst port) {
+    const char* type = port["type"] | "";
+    const char* id = port["id"] | "";
+    if (strcmp(type, "i2c") == 0 && std::count(expander_buses.begin(), expander_buses.end(), id) > 0) {
+      return 0;
+    }
+    return find_expander_model(type) != nullptr ? 1 : 2;
+  };
+
+  std::vector<std::pair<JsonObjectConst, size_t>> order;
+  for (int stage = 0; stage <= 2; stage++) {
+    size_t place = 0;
+    for (JsonObjectConst port : ports) {
+      if (stage_of(port) == stage) {
+        order.push_back({port, place});
+      }
+      place++;
+    }
+  }
+  return order;
+}
 
 // Fills cfg, which the caller passes in freshly constructed. Returns false when
 // the document cannot be used at all, as opposed to individual ports being
@@ -578,9 +1023,18 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
   }
 
   const char* mcu = doc["board"]["mcu"] | "";
-  if (strcmp(mcu, "esp32s3") != 0) {
+  if (strcmp(mcu, CHIP_MCU) != 0) {
     issues.push_back(
-        {ConfigIssueLevel::Error, "", std::string("board.mcu is \"") + mcu + "\", this firmware runs on esp32s3"});
+        {ConfigIssueLevel::Error, "", std::string("board.mcu is \"") + mcu + "\", this firmware runs on " CHIP_MCU});
+    return false;
+  }
+
+  const int flash_mb = doc["board"]["flash_mb"] | 0;
+  const int board_flash_mb = ESP.getFlashChipSize() / (1024 * 1024);  // 0 when the flash chip's id does not tell
+  if (board_flash_mb > 0 && flash_mb > board_flash_mb) {
+    issues.push_back({ConfigIssueLevel::Error, "",
+                      "board.flash_mb is " + std::to_string(flash_mb) + ", this board has " +
+                          std::to_string(board_flash_mb) + " MB of flash"});
     return false;
   }
 
@@ -595,7 +1049,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
   cfg.revision = doc["board"]["revision"] | "";
   cfg.notes = doc["board"]["notes"] | "";
 
-  Validator v(issues, doc["strict"] | false);
+  Validator v(issues, doc["strict"] | false, cfg.expanders);
   std::map<std::string, int> enabled_count;
   std::vector<BusPort> buses;
   std::vector<BusUser> bus_users;
@@ -607,11 +1061,13 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     cfg.rows.back().interface = iface;
   };
 
-  for (JsonObjectConst port : ports) {
+  const auto order = reading_order(ports);
+  for (const auto& [port, place] : order) {
     const char* type = port["type"] | "";
     const char* name = port["name"] | type;
     bool enabled = port["enabled"] | false;
-    JsonObjectConst gpio = port["gpio"];
+    const ExpanderModel* expander_model = find_expander_model(type);
+    PortPins gpio{port["gpio"], {}};
 
     cfg.rows.push_back({type, name, describe_port(port), PortStatus::Inactive});
 
@@ -630,6 +1086,9 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
     } else if (bus_port) {
       key = std::string("bus ") + (port["id"] | "");
       per = std::string(" with id \"") + (port["id"] | "") + "\"";
+    } else if (expander_model != nullptr) {  // of which there may be several too, each with an id
+      key += std::string(" ") + (port["id"] | "");
+      per = std::string(" with id \"") + (port["id"] | "") + "\"";
     }
     if (++enabled_count[key] > 1) {
       issues.push_back({ConfigIssueLevel::Error, name,
@@ -639,7 +1098,8 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
       continue;
     }
 
-    v.begin_port(type);
+    v.begin_port(type, port);
+    read_expander_pins(cfg, port, type, name, gpio, v);
 
     // A port without a pin its type cannot work without is rejected, rather than
     // left active with nothing behind it. The branches below still check the
@@ -684,6 +1144,11 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         bus.pins[1] = v.take(name, "scl", pin_of(gpio, "scl"), PinRole::Bus);
         if (v.port_failed())
           return false;
+        if (std::count_if(buses.begin(), buses.end(), [](const BusPort& b) { return !b.spi; }) == 2) {
+          issues.push_back({ConfigIssueLevel::Error, name,
+                            "the " CHIP_NAME " has two I2C controllers, both taken by other i2c ports"});
+          return false;
+        }
         // The ESP32-S3 runs I2C at up to 800 kHz; the default is the fast-mode
         // 400 kHz the display and the DAC are specified for.
         JsonVariantConst freq = port["freq_hz"];
@@ -694,11 +1159,14 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         }
         if (hz > 400000) {
           issues.push_back({ConfigIssueLevel::Warning, name,
-                            "freq_hz is above 400 kHz, as fast as the SSD1306, and the MCP4725 outside its "
-                            "high-speed mode, are specified to go"});
+                            "freq_hz is above 400 kHz, as fast as the SSD1306, the MCP23017 at 3.3 V, and the "
+                            "MCP4725 outside its high-speed mode, are specified to go"});
         }
         bus.hz = hz;
         buses.push_back(bus);
+
+      } else if (expander_model != nullptr) {
+        return read_expander(cfg, buses, port, gpio, name, *expander_model, v, issues);
 
       } else if (strcmp(type, "display_ssd1306") == 0 || strcmp(type, "precharge_dac") == 0) {
         if (!gpio.isNull()) {
@@ -736,6 +1204,9 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.precharge = pre;
         read_active_low(cfg, port["active_low"], name, {{"positive", pos}, {"negative", neg}, {"precharge", pre}},
                         issues);
+        for (gpio_num_t pin : {pos, neg, pre}) {
+          cfg.mark_on_expander(pin, &IoExpanderConfig::contactors);
+        }
 
       } else if (strcmp(type, "contactor_second_battery") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
@@ -743,6 +1214,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           return false;
         cfg.second_battery = pin;
         read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
+        cfg.mark_on_expander(pin, &IoExpanderConfig::contactors);
 
       } else if (strcmp(type, "contactor_third_battery") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
@@ -750,17 +1222,29 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
           return false;
         cfg.third_battery = pin;
         read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
+        cfg.mark_on_expander(pin, &IoExpanderConfig::contactors);
 
       } else if (strcmp(type, "bms_power") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Output);
         bool hold = port["reset_hold"] | false;
-        if (hold && pin != GPIO_NUM_NC && !pin_is_rtc(pin)) {
-          // The port stays usable, the latch does not: RTC hold only reaches GPIO0-21.
+        if (hold && pin != GPIO_NUM_NC && !io_on_expander(pin) && !pin_is_rtc(pin)) {
+          // The port stays usable, the latch does not: RTC hold only reaches these pins.
+          // A GPIO expander needs no latch, as it does not restart with the ESP32.
           // Reported as a warning for that reason - failing the whole port here would
           // take BMS power away over a feature the board can simply do without.
           issues.push_back({ConfigIssueLevel::Warning, name,
-                            "reset_hold needs an RTC-capable pin (IO0-21), so the latch is dropped"});
+                            "reset_hold needs an RTC-capable pin (" CHIP_RTC_PINS "), so the latch is dropped"});
           hold = false;
+        }
+        if (hold && io_on_expander(pin)) {
+          // Its reset pin does need the latch, if it has one: see hold_io_expander_outputs()
+          const gpio_num_t reset_pin = cfg.expanders[expander_of(pin)].reset_pin;
+          if (reset_pin != GPIO_NUM_NC && !pin_has_latch(reset_pin)) {
+            issues.push_back({ConfigIssueLevel::Warning, name,
+                              "reset_hold needs the reset_pin of the expander on an RTC-capable pin (" CHIP_RTC_PINS
+                              "), so the latch is dropped"});
+            hold = false;
+          }
         }
         if (v.port_failed())
           return false;
@@ -768,6 +1252,9 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         read_active_low(cfg, port["active_low"], name, {{"pin", pin}}, issues);
         cfg.bms_power_always_on = port["always_on"] | false;
         cfg.bms_power_reset_hold = hold;
+        if (hold) {
+          cfg.mark_on_expander(pin, &IoExpanderConfig::held);
+        }
 
       } else if (strcmp(type, "precharge_control") == 0) {
         gpio_num_t hia = v.take(name, "hia4v1", pin_of(gpio, "hia4v1"), PinRole::Output);
@@ -780,11 +1267,13 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
       } else if (strcmp(type, "sma_enable") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
         gpio_num_t led = v.take(name, "led", pin_of(gpio, "led"), PinRole::Output);
+        const uint8_t pull = pull_mode(port, "none", name, issues);
+        v.check_pull(name, pin, pull);
         if (v.port_failed())
           return false;
         cfg.sma_enable = pin;
         cfg.sma_led = led;
-        cfg.sma_enable_pull = pull_mode(port, "none", name, issues);
+        cfg.sma_enable_pull = pull;
         cfg.sma_enable_active_low = port["active_low"] | false;
 
       } else if (strcmp(type, "inverter_off_grid") == 0) {
@@ -792,10 +1281,12 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         // input up to 3.3 V while the inverter runs off grid, so the chip's pull-down holds it low
         // otherwise. An optocoupler pulling the input to GND instead goes with pull up and active_low.
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        const uint8_t pull = pull_mode(port, "down", name, issues);
+        v.check_pull(name, pin, pull);
         if (v.port_failed())
           return false;
         cfg.inverter_off_grid = pin;
-        cfg.inverter_off_grid_pull = pull_mode(port, "down", name, issues);
+        cfg.inverter_off_grid_pull = pull;
         cfg.inverter_off_grid_active_low = port["active_low"] | false;
         JsonVariantConst delay = port["return_delay"];
         long seconds = delay.isNull() ? 0 : delay.is<long>() ? delay.as<long>() : -1;
@@ -832,13 +1323,15 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         bus.row = cfg.rows.size() - 1;
         bus.spi = true;
         const char* controller = port["spi_bus"] | "";
-        if (strcmp(controller, "fspi") == 0) {
-          bus.controller = 0;
-        } else if (strcmp(controller, "hspi") == 0) {
-          bus.controller = 1;
-        } else if (*controller != '\0') {
+        for (int i = 0; i < 2; i++) {
+          if (strcmp(controller, SPI_CONTROLLERS[i].name) == 0) {
+            bus.controller = i;
+          }
+        }
+        if (*controller != '\0' && bus.controller < 0) {
           issues.push_back({ConfigIssueLevel::Error, name,
-                            "spi_bus must be \"fspi\" or \"hspi\", or left out for whichever is free"});
+                            std::string("spi_bus must be \"") + SPI_CONTROLLERS[0].name + "\" or \"" +
+                                SPI_CONTROLLERS[1].name + "\", or left out for whichever is free"});
           return false;
         }
         bus.pins[0] = v.take(name, "sck", pin_of(gpio, "sck"), PinRole::Bus);
@@ -858,6 +1351,11 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         }
         m.cs = v.take(name, "cs", pin_of(gpio, "cs"), PinRole::Output);
         m.intr = v.take(name, "int", pin_of(gpio, "int"), PinRole::Input);
+        if (io_on_expander(m.intr)) {
+          v.warn(name,
+                 "int is on a GPIO expander, too slow for this chip, which holds one received frame. So the chip is "
+                 "polled instead, which takes CPU time, and can lose frames on a busy bus");
+        }
         m.rst = v.take(name, "rst", pin_of(gpio, "rst"), PinRole::Output);
         if (v.port_failed())
           return false;
@@ -921,18 +1419,22 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
 
       } else if (strcmp(type, "e_stop") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        const uint8_t pull = pull_mode(port, "none", name, issues);
+        v.check_pull(name, pin, pull);
         if (v.port_failed())
           return false;
         cfg.equipment_stop = pin;
-        cfg.equipment_stop_pull = pull_mode(port, "none", name, issues);
+        cfg.equipment_stop_pull = pull;
         cfg.equipment_stop_active_low = port["active_low"] | true;
 
       } else if (strcmp(type, "longpress_reset") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        const uint8_t pull = pull_mode(port, "up", name, issues);
+        v.check_pull(name, pin, pull);
         if (v.port_failed())
           return false;
         cfg.ap_button = pin;
-        cfg.ap_button_pull = pull_mode(port, "up", name, issues);
+        cfg.ap_button_pull = pull;
 
       } else if (strcmp(type, "battery_wakeup") == 0) {
         gpio_num_t w1 = v.take(name, "wup1", pin_of(gpio, "wup1"), PinRole::Output);
@@ -943,14 +1445,14 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         cfg.wup2 = w2;
 
       } else if (strcmp(type, "chademo") == 0) {
-        gpio_num_t p2 = v.take(name, "pin2", pin_of(gpio, "pin2"), PinRole::Input);
+        gpio_num_t p2 = v.take(name, "pin2", pin_of(gpio, "pin2"), PinRole::Output);
         gpio_num_t p4 = v.take(name, "pin4", pin_of(gpio, "pin4"), PinRole::Input);
-        gpio_num_t p7 = v.take(name, "pin7", pin_of(gpio, "pin7"), PinRole::Output);
+        gpio_num_t p7 = v.take(name, "pin7", pin_of(gpio, "pin7"), PinRole::Input);
         gpio_num_t p10 = v.take(name, "pin10", pin_of(gpio, "pin10"), PinRole::Output);
         gpio_num_t lock = v.take(name, "lock", pin_of(gpio, "lock"), PinRole::Output);
         gpio_num_t ct = v.take(name, "ct", pin_of(gpio, "ct"), PinRole::Input);
         if (ct != GPIO_NUM_NC && !pin_is_adc1(ct)) {
-          v.error(name, "ct must be on ADC1 (IO1-10); ADC2 is unusable while Wi-Fi is up");
+          v.error(name, "ct must be on ADC1 (" CHIP_ADC1_PINS "); ADC2 is unusable while Wi-Fi is up");
         }
         if (v.port_failed())
           return false;
@@ -964,7 +1466,7 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
       } else if (strcmp(type, "current_sensor_adc") == 0) {
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
         if (pin != GPIO_NUM_NC && !pin_is_adc1(pin)) {
-          v.error(name, "pin must be on ADC1 (IO1-10); ADC2 is unusable while Wi-Fi is up");
+          v.error(name, "pin must be on ADC1 (" CHIP_ADC1_PINS "); ADC2 is unusable while Wi-Fi is up");
         }
         if (v.port_failed())
           return false;
@@ -988,11 +1490,13 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
         // signals, as the Mean Well DRC series does, so the chip's pull-up and active low suit
         // it as wired. A supply that signals the other way round sets active_low to false.
         gpio_num_t pin = v.take(name, "pin", pin_of(gpio, "pin"), PinRole::Input);
+        const uint8_t pull = pull_mode(port, "up", name, issues);
+        v.check_pull(name, pin, pull);
         if (v.port_failed())
           return false;
         PsuInput& input = strcmp(type, "powersupply_ac_ok") == 0 ? cfg.psu_ac_ok : cfg.psu_bat_low;
         input.pin = pin;
-        input.pull = pull_mode(port, "up", name, issues);
+        input.pull = pull;
         input.active_low = port["active_low"] | true;
 
       } else {
@@ -1012,6 +1516,13 @@ bool parse_document(const char* json, size_t length, BoardConfig& cfg, std::vect
   for (const PortRow& row : cfg.rows) {
     cfg.usb_pins_claimed |= row.on_usb_pins && row.status == PortStatus::Active;
   }
+
+  // From the order they were read in to that of the file
+  std::vector<PortRow> rows(cfg.rows.size());
+  for (size_t i = 0; i < rows.size(); i++) {
+    rows[order[i].second] = std::move(cfg.rows[i]);
+  }
+  cfg.rows = std::move(rows);
 
   cfg.valid = true;
   return true;
@@ -1033,6 +1544,7 @@ const char* name_for_port_status(PortStatus status) {
 const std::vector<const char*>& known_port_types() {
   static const std::vector<const char*> types = {"statusled",
                                                  "i2c",
+                                                 "mcp23017",
                                                  "display_ssd1306",
                                                  "precharge_dac",
                                                  "contactor_control",
@@ -1167,7 +1679,7 @@ bool store_board_config(const char* json, size_t length) {
 void init_board_config() {
   // The partition is labelled spiffs for backwards compatibility with the
   // existing partition tables, but LittleFS is what we put in it: it mounts in
-  // milliseconds where SPIFFS scans the whole 3.4 MB, and it survives a power
+  // milliseconds where SPIFFS scans the whole partition, and it survives a power
   // cut mid-write. Formatting on first boot after an upgrade takes a few
   // seconds and happens here, before any task that could be starved by it.
   if (!LittleFS.begin(true, "/littlefs", 10, "spiffs")) {
@@ -1224,4 +1736,4 @@ void init_board_config() {
   }
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

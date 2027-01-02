@@ -42,6 +42,10 @@ MCP2515_Lite::MCP2515_Lite(spi_host_device_t host, int sck, int mosi, int miso, 
     : AsyncSpiDevice(stepDevice), _host(host), _sck(sck), _mosi(mosi), _miso(miso), _cs(cs), _int_pin(int_pin) {}
 
 MCP2515_Lite::~MCP2515_Lite() {
+    if (_poll_timer) {
+        esp_timer_stop(_poll_timer);
+        esp_timer_delete(_poll_timer);
+    }
     if (bus) {
         bus->detachInt(this);
         bus->remove(this);
@@ -52,7 +56,9 @@ bool MCP2515_Lite::joinBus() {
     if (bus) {
         return true;
     }
-    pinMode(_int_pin, INPUT_PULLUP);
+    if (_int_pin >= 0) {
+        pinMode(_int_pin, INPUT_PULLUP);
+    }
     AsyncSpiBus* b = AsyncSpiBus::get(_host, _sck, _mosi, _miso);
     return b && b->add(this, _cs, MCP2515_LITE_SPI_HZ);
 }
@@ -69,12 +75,16 @@ uint32_t MCP2515_Lite::autodetectOscillatorFrequency() {
     frame[5] = 0x08; // DLC
     transferBlocking(frame, sizeof(frame));
 
-    // Send it, and wait for INT (TX done / RX full)
+    // Send it, and wait for INT (TX done / RX full), or for the flags behind it
+    const auto done = [this] {
+        return _int_pin >= 0 ? gpio_get_level((gpio_num_t)_int_pin) == 0
+                             : (readRegister(REG_CANINTF) & (CANINTF_RX0IF | CANINTF_TX0IF)) != 0;
+    };
     frame[0] = CMD_RTS_TXB0;
     const int64_t t1 = esp_timer_get_time();
     transferBlocking(frame, 1);
     int64_t t2 = t1;
-    while (gpio_get_level((gpio_num_t)_int_pin) != 0 && t2 - t1 < 100000) {
+    while (!done() && t2 - t1 < 100000) {
         t2 = esp_timer_get_time();
     }
 
@@ -90,13 +100,26 @@ bool MCP2515_Lite::begin(const MCP2515_Lite_Speed& speed, bool loopback) {
         return false;
     }
     if (!_started) {
-        if (!bus->attachInt(this, _int_pin)) {
+        if (_int_pin >= 0 ? !bus->attachInt(this, _int_pin) : !startPolling(speed.bitrate)) {
             return false;
         }
         _started = true;
     }
     requestStep();  // Anything already pending
     return true;
+}
+
+// Without an INT pin: step in intervals of 75 bits. RXB0 holds one frame, and another one, 111 bits with 8 bytes
+// of data, may follow right after it.
+bool MCP2515_Lite::startPolling(uint32_t bitrate) {
+    const uint64_t interval_us = 75 * 1000000ULL / bitrate;
+    if (_poll_timer) {
+        return esp_timer_restart(_poll_timer, interval_us) == ESP_OK;
+    }
+    const esp_timer_create_args_t args = {
+        .callback = [](void* self) { static_cast<MCP2515_Lite*>(self)->requestStep(); }, .arg = this, .name = "mcp2515"};
+    return esp_timer_create(&args, &_poll_timer) == ESP_OK &&
+           esp_timer_start_periodic(_poll_timer, interval_us) == ESP_OK;
 }
 
 // Disable the stepping (the interrupt-driven state machine that does the
@@ -264,6 +287,9 @@ void MCP2515_Lite::changeSpeed(const MCP2515_Lite_Speed& new_speed) {
         }
     }
     enableStepping();
+    if (_poll_timer) {
+        startPolling(new_speed.bitrate);
+    }
 }
 
 // Pause the chip, which stops all communication and prevents ACKing.
@@ -294,7 +320,7 @@ int MCP2515_Lite::debugState(char* buf, size_t n) {
                     canstat, canctrl, e[2], e[3], f[2], f[3], readRegister(0x30), readRegister(REG_CNF1),
                     readRegister(REG_CNF2), readRegister(REG_CNF3), _txb0_free, _paused, _stepping_disabled, _started,
                     (unsigned long)_tx.head, (unsigned long)_tx.tail, (unsigned long)_rx.head, (unsigned long)_rx.tail,
-                    state, pending, gpio_ll_get_level(&GPIO, _int_pin));
+                    state, pending, _int_pin >= 0 ? (int)gpio_ll_get_level(&GPIO, _int_pin) : -1);
 }
 
 // Blocking register access
@@ -434,7 +460,8 @@ bool IRAM_ATTR ASYNC_SPI_BUS_HOT MCP2515_Lite::step() {
                 // while no work is pending, in case it is stuck low, to avoid
                 // hogging the bus forever.
 
-                bool int_low = gpio_ll_get_level(&GPIO, _int_pin) == 0;
+                // Without an INT pin, go round again after any work.
+                bool int_low = _int_pin >= 0 ? gpio_ll_get_level(&GPIO, _int_pin) == 0 : _did_work;
                 // Increment if we did no work but INT is still low
                 _no_work_count = (_did_work || !int_low) ? 0 : _no_work_count + 1;
                 if ((int_low && _no_work_count < 3) || (_txb0_free && _tx.readSlot())) {

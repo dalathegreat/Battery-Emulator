@@ -1,0 +1,77 @@
+{
+  "$schema": "./board-config-schema-1.json",
+  "config_version": 1,
+  "board": {
+    "name": "DFRobot Edge101",
+    "pin_layout": "Default",
+    "mcu": "esp32",
+    "flash_mb": 16,
+    "notes": "ESP32-WROOM-32E, 16 MB flash, no PSRAM. No contactor, BMS power, equipment stop or wake-up ports, as on the board-specific firmware."
+  },
+  "ports": [
+    {
+      "type": "statusled",
+      "name": "Status LED",
+      "enabled": true,
+      "led_count": 1,
+      "max_brightness": 40,
+      "gpio": {
+        "pin": 15
+      }
+    },
+    {
+      "type": "longpress_reset",
+      "name": "Start AP/Wipe Net/Reset button",
+      "enabled": true,
+      "pull": "none",
+      "notes": "The USER button. IO38 has no pull resistors in the chip; the board fits its own.",
+      "gpio": {
+        "pin": 38
+      }
+    },
+    {
+      "type": "nativecan",
+      "name": "CAN (native)",
+      "enabled": true,
+      "notes": "Isolated TJA1050.",
+      "gpio": {
+        "tx": 32,
+        "rx": 35
+      }
+    },
+    {
+      "type": "rs485",
+      "name": "RS485",
+      "enabled": true,
+      "de_active_high": true,
+      "notes": "Isolated TPT75176H, with DE and /RE tied together on IO16.",
+      "gpio": {
+        "tx": 17,
+        "rx": 36,
+        "de_re": 16
+      }
+    },
+    {
+      "type": "spi",
+      "id": "spi_sd",
+      "name": "SPI (SD card)",
+      "enabled": true,
+      "spi_bus": "vspi",
+      "notes": "MOSI sits on IO12, the strapping pin of the flash voltage. The board is made for that, but the validator will warn.",
+      "gpio": {
+        "sck": 14,
+        "mosi": 12,
+        "miso": 39
+      }
+    },
+    {
+      "type": "sdcard",
+      "name": "MicroSD card",
+      "enabled": true,
+      "bus": "spi_sd",
+      "gpio": {
+        "cs": 5
+      }
+    }
+  ]
+}

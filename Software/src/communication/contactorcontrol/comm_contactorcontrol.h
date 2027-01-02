@@ -10,6 +10,8 @@ extern bool contactor_control_inverted_logic;
 extern bool contactor_control_enabled_double_battery;
 extern bool contactor_control_enabled_triple_battery;
 extern bool pwm_contactor_control;
+// Whether that applies to the contactor on this pin. A GPIO expander has no PWM.
+bool contactor_uses_pwm(int pin);
 extern bool periodic_bms_reset;
 // Interval between periodic BMS resets, in hours. Only 24 and 48 are offered in the UI.
 extern uint16_t periodic_bms_reset_interval_h;

@@ -1,6 +1,6 @@
 #include "spi_bus.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "board_config.h"
 #include "driver/gpio.h"
@@ -8,12 +8,13 @@
 
 bool reserve_spi_bus(uint8_t bus) {
   static bool reserved[2] = {false, false};
-  const int index = bus == FSPI ? 0 : 1;
+  const int index = bus == SPI_CONTROLLERS[0].bus ? 0 : 1;
   if (reserved[index]) {
     return true;
   }
   const SpiBus& lines = board_config.spi_buses[index];
-  if (!esp32hal->alloc_pins(index == 0 ? "SPI bus fspi" : "SPI bus hspi", lines.sck, lines.mosi, lines.miso)) {
+  const std::string name = std::string("SPI bus ") + SPI_CONTROLLERS[index].name;
+  if (!esp32hal->alloc_pins(name.c_str(), lines.sck, lines.mosi, lines.miso)) {
     return false;
   }
   reserved[index] = true;
@@ -31,4 +32,4 @@ void park_spi_chip_selects() {
   }
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

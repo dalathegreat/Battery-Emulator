@@ -5,6 +5,7 @@
 #include "../../communication/inverter_off_grid/comm_inverter_off_grid.h"
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/hal/hal.h"
+#include "../../devboard/hal/io_expander.h"
 #include "../../devboard/safety/safety.h"
 #include "../../devboard/utils/logging.h"
 
@@ -305,6 +306,8 @@ void init_events(void) {
   events.entries[EVENT_WEB_403].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_BATTERY_LOW].level = EVENT_LEVEL_WARNING;
   events.entries[EVENT_SUPPLY_AC_FAULT].level = EVENT_LEVEL_WARNING;
+  events.entries[EVENT_GPIO_EXPANDER_MISSING].level = EVENT_LEVEL_ERROR;
+  events.entries[EVENT_GPIO_EXPANDER_RESET].level = EVENT_LEVEL_ERROR;
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -629,21 +632,21 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       String message =
           "Inverter asked the emulator to restart, but the request was declined. "
           "Enable 'Accept reboot command from inverter' in the settings if you want to allow it next time.";
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
       if (inverter_off_grid_keep_battery) {
         message += " While the inverter is off grid, a request is declined even with that setting on.";
       }
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
       return message;
     }
     case EVENT_NO_ENABLE_DETECTED:
       return "Inverter Enable line has not been active for a long time. Check Wiring!";
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)  // Only the Unified firmware has the input that raises it
     case EVENT_INVERTER_OFF_GRID:
       return inverter_off_grid_keep_battery
                  ? "Inverter is running off grid. Battery maintenance skipped until back on grid."
                  : "Inverter is running off grid.";
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
     case EVENT_WEB_403:
       return "Forbidden webserver access blocked at least once in the last minute. "
              "Don't expose this device to the Internet!";
@@ -759,12 +762,22 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Missing GPIO Assignment: The component '" + esp32hal->failed_allocator() +
              "' requires a GPIO pin this board does not assign to it. Check the board's pin options in the settings, "
              "or its board configuration.";
-#ifdef HW_UNIFIED_S3  // Only the Unified firmware has the power supply alarm inputs that raise these
+#ifdef HW_UNIFIED  // Only the Unified firmware has the power supply alarm inputs that raise these
     case EVENT_SUPPLY_BATTERY_LOW:
       return "Power supply reports its backup battery low. Without AC mains the emulator will soon lose power!";
     case EVENT_SUPPLY_AC_FAULT:
       return "Power supply reports AC mains failure. The emulator is running from the supply's backup battery.";
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
+    // Only the Unified firmware has GPIO expanders
+    case EVENT_GPIO_EXPANDER_MISSING:
+      return String("GPIO expander ") + io_expander_id(events.entries[event].data) +
+             " does not respond. Check its power supply, its wiring and its address!";
+    case EVENT_GPIO_EXPANDER_RESET:
+      return String("GPIO expander ") + io_expander_id(events.entries[event].data) +
+             " was reset, which switched off its outputs. Contactors that it opened this way stay open until a "
+             "reboot. Check its power supply!";
+#endif  // HW_UNIFIED || UNIT_TEST
     default:
       return "";
   }

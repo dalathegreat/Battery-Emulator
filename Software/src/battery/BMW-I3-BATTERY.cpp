@@ -4,6 +4,7 @@
 #include "../communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/utils/common_functions.h"  //For CRC table
 #include "../devboard/utils/events.h"
 #ifndef SMALL_FLASH_DEVICE
@@ -943,12 +944,12 @@ void BmwI3Battery::apply_havrla_power_limits() {
 
 void BmwI3Battery::update_values() {  //This function maps all the values fetched via CAN to the battery datalayer
   if (contactor_recovery_force_wakeup_low) {
-    digitalWrite(wakeup_pin, LOW);  // Contactor watchdog recovery: pulse wakeup low to reset precharge latch
+    io_write(wakeup_pin, LOW);  // Contactor watchdog recovery: pulse wakeup low to reset precharge latch
   } else if (datalayer.system.info.equipment_stop_active == true || UserRequestBalancing == STARTING ||
              UserRequestBalancing == EXECUTING) {
-    digitalWrite(wakeup_pin, LOW);         // Turn off wakeup pin
+    io_write(wakeup_pin, LOW);             // Turn off wakeup pin
   } else if (millis64() > INTERVAL_1_S) {  // millis64: plain millis() wraps after 49.7 days
-    digitalWrite(wakeup_pin, HIGH);        // Wake up the battery
+    io_write(wakeup_pin, HIGH);            // Wake up the battery
   }
 
   // When balancing mode has stopped CAN, keep the alive counter refreshed
@@ -1386,19 +1387,19 @@ void BmwI3Battery::monitor_contactor_engagement(unsigned long currentMillis) {
         cw_recovery_phase_start = currentMillis;
         contactor_recovery_force_open = true;
         contactor_recovery_force_wakeup_low = true;
-        digitalWrite(wakeup_pin, LOW);  // Immediate, don't wait for next update_values()
+        io_write(wakeup_pin, LOW);  // Immediate, don't wait for next update_values()
       }
       break;
 
     case CW_RECOVERY_OPEN_LOW:
       contactor_recovery_force_open = true;
       contactor_recovery_force_wakeup_low = true;
-      digitalWrite(wakeup_pin, LOW);
+      io_write(wakeup_pin, LOW);
       if (currentMillis - cw_recovery_phase_start >= RECOVERY_WAKEUP_LOW_MS) {
         // Pulse done: wake the battery back up and let the close command resume.
         contactor_recovery_force_open = false;
         contactor_recovery_force_wakeup_low = false;
-        digitalWrite(wakeup_pin, HIGH);
+        io_write(wakeup_pin, HIGH);
         cw_close_request_start = 0;  // Restart the 5s monitor for the fresh close attempt
         cw_state = CW_MONITOR;
       }
@@ -1906,6 +1907,6 @@ void BmwI3Battery::setup(void) {  // Performs one time setup at startup
   }
   datalayer_battery->info.number_of_cells = NUMBER_OF_CELLS;
 
-  pinMode(wakeup_pin, OUTPUT);
-  digitalWrite(wakeup_pin, LOW);  // Set pin to low, prepare to wakeup later on!
+  io_pin_mode(wakeup_pin, OUTPUT);
+  io_write(wakeup_pin, LOW);  // Set pin to low, prepare to wakeup later on!
 }

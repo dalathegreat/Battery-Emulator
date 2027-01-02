@@ -2,9 +2,10 @@
 
 #include "CHARGEBYTE-CCS.h"
 #include "../datalayer/datalayer.h"
+#include "../devboard/hal/io_pins.h"
 #include "../devboard/hal/pin_levels.h"
 #include "../shunt/Shunt.h"
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 #include "../devboard/hal/board_config.h"
 #include "../devboard/hal/i2c_bus.h"
 #endif
@@ -78,17 +79,18 @@ void ChargebyteCCSBattery::handle_precharge() {
   static uint16_t contactorCloseDelay = 0;
   if (inCharge) {
     if (contactorCloseDelay == 100)  // start precharging after 1s
-      digitalWrite(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), HIGH));
+      io_write(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), HIGH));
     else if (contactorCloseDelay == 1000)  // fully connect after 10s
-      digitalWrite(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), HIGH));
+      io_write(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), HIGH));
     else if (contactorCloseDelay == 1200)  // turn off precharge contactor to reduce coil consumption
-      digitalWrite(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
+      io_write(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
 
-    if (contactorCloseDelay <= 1200)
+    // Held up while a precharge contactor on a GPIO expander has not switched yet
+    if (contactorCloseDelay <= 1200 && io_settled(CCS_PRECHARGE_CONTACTOR_PIN()))
       contactorCloseDelay++;
   } else if (contactorCloseDelay != 0) {
-    digitalWrite(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
-    digitalWrite(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), LOW));
+    io_write(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
+    io_write(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), LOW));
     contactorCloseDelay = 0;
   }
 
@@ -103,10 +105,10 @@ void ChargebyteCCSBattery::handle_precharge() {
     }
     if (cpPpDisconnectDelay == 6000) {  // disconnect CP and PP after 10s
       logging.println("Detected charge abort, disconnecting CP and PP...");
-      digitalWrite(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), HIGH));
+      io_write(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), HIGH));
     } else if (cpPpDisconnectDelay >= 6199) {  // reconnect after 1.9 more seconds
       logging.println("Recovering from charge abort, reconnecting CP and PP...");
-      digitalWrite(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), LOW));
+      io_write(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), LOW));
       wasInCharge = false;
       cpPpDisconnectDelay = 0;
     }
@@ -217,12 +219,12 @@ void ChargebyteCCSBattery::transmit_can(unsigned long now) {
 }
 
 void ChargebyteCCSBattery::setup() {
-  pinMode(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT);
-  pinMode(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT);
-  pinMode(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT);
-  digitalWrite(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
-  digitalWrite(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), LOW));
-  digitalWrite(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), LOW));
+  io_pin_mode(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT);
+  io_pin_mode(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT);
+  io_pin_mode(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT);
+  io_write(CCS_PRECHARGE_CONTACTOR_PIN(), OUTPUT_LEVEL(CCS_PRECHARGE_CONTACTOR_PIN(), LOW));
+  io_write(CCS_MAIN_CONCTACTOR_PIN(), OUTPUT_LEVEL(CCS_MAIN_CONCTACTOR_PIN(), LOW));
+  io_write(CCS_CP_PP_DISCONNECT_PIN(), OUTPUT_LEVEL(CCS_CP_PP_DISCONNECT_PIN(), LOW));
 
   strncpy(datalayer.system.info.battery_protocol, "CCS using chargebyte CME/CCF", 63);
   datalayer.system.info.battery_protocol[63] = '\0';
@@ -242,7 +244,7 @@ void ChargebyteCCSBattery::setup() {
   datalayer.battery.status.temperature_min_dC = 200;
   datalayer.battery.status.temperature_max_dC = 200;
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // Where the DAC is wired is the board's business, so the board config says,
   // and the DAC may share its I2C header with the display. Without it the
   // precharge voltage simply stays uncontrolled, as setPrechargeVoltage() checks.
@@ -270,11 +272,11 @@ void ChargebyteCCSBattery::setup() {
     logging.println("[CME-CCS] Failed initializing I2C bus for DAC");
     return;
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
       .device_address = board_config.precharge_dac_address,
       .scl_speed_hz = board_config.precharge_dac_i2c_hz,
 #else

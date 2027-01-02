@@ -1,14 +1,16 @@
 #ifndef _BOARD_CONFIG_H_
 #define _BOARD_CONFIG_H_
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <Arduino.h>
+#include <SPI.h>
 #include <soc/gpio_num.h>
 #include <cstdint>
 #include <string>
 #include <vector>
 #include "../utils/types.h"
+#include "io_expander.h"
 
 // Paths on the filesystem partition. The active file is board.json; the two
 // others exist so that neither a bad upload nor a firmware upgrade that
@@ -53,7 +55,7 @@ struct PortRow {
   // can say which components run on them.
   bool has_interface = false;
   comm_interface interface = comm_interface::Modbus;
-  bool on_usb_pins = false;  // one of its pins is IO19 or IO20
+  bool on_usb_pins = false;  // one of its pins is IO19 or IO20 of the ESP32-S3
 };
 
 struct ConfigIssue {
@@ -61,6 +63,18 @@ struct ConfigIssue {
   std::string port;  // port name from the file, or "" for file-level findings
   std::string text;
 };
+
+// The chip's two spare SPI controllers, by the names Arduino has for them, which
+// are also the ones an spi port's spi_bus takes.
+struct SpiController {
+  uint8_t bus;
+  const char* name;
+};
+#ifdef CONFIG_IDF_TARGET_ESP32
+inline constexpr SpiController SPI_CONTROLLERS[2] = {{HSPI, "hspi"}, {VSPI, "vspi"}};
+#else
+inline constexpr SpiController SPI_CONTROLLERS[2] = {{FSPI, "fspi"}, {HSPI, "hspi"}};
+#endif
 
 // An SPI bus from an spi port: the lines every device on it shares.
 struct SpiBus {
@@ -113,6 +127,9 @@ struct BoardConfig {
   uint8_t led_count = 1;
   uint8_t led_max_brightness = 40;
   bool led_grb = false;  // red and green swapped, as on the WS2812D-F5
+
+  // GPIO expanders. Their pins are numbered by their place in this list, see io_pins.h.
+  std::vector<IoExpanderConfig> expanders;
 
   // I2C display
   gpio_num_t display_sda = GPIO_NUM_NC;
@@ -169,8 +186,8 @@ struct BoardConfig {
   gpio_num_t can_se = GPIO_NUM_NC;
 
   // SPI CAN controllers: one MCP2515 and two MCP2518FD interfaces
-  // SPI buses by controller, [0] fspi and [1] hspi, and the CAN controllers on
-  // them. A controller's sck, sdi and sdo are its bus's lines.
+  // SPI buses in the order of SPI_CONTROLLERS, and the CAN controllers on them. A
+  // CAN controller's sck, sdi and sdo are its bus's lines.
   SpiBus spi_buses[2];
   McpPorts mcp2515;
   McpPorts mcp2518fd[2];
@@ -191,7 +208,7 @@ struct BoardConfig {
   gpio_num_t ap_button = GPIO_NUM_NC;
   uint8_t ap_button_pull = INPUT_PULLUP;  // also what the GPIO0 fallback gets
   bool gpio0_claimed = false;             // an enabled port uses GPIO0, so it is not free for the AP button fallback
-  bool usb_pins_claimed = false;          // an active port uses IO19 or IO20, so the board runs without USB
+  bool usb_pins_claimed = false;          // an active port uses the S3's IO19 or IO20, so the board runs without USB
   gpio_num_t wup1 = GPIO_NUM_NC;
   gpio_num_t wup2 = GPIO_NUM_NC;
 
@@ -223,18 +240,33 @@ struct BoardConfig {
   // a bus with no pins behind it stays out of the dropdowns.
   const char* name_for_interface(comm_interface iface) const;
 
-  // Outputs whose hardware is active low, one bit per GPIO. OUTPUT_LEVEL() in
-  // pin_levels.h flips the level the firmware drives on these.
+  // Outputs whose hardware is active low, one bit per GPIO; those on an expander are marked there instead.
+  // OUTPUT_LEVEL() in pin_levels.h flips the level the firmware drives on these.
   uint64_t active_low_pins = 0;
 
   void set_active_low(gpio_num_t pin) {
-    if (pin != GPIO_NUM_NC) {
+    if (io_on_expander(pin)) {
+      mark_on_expander(pin, &IoExpanderConfig::active_low);
+    } else if (pin != GPIO_NUM_NC) {
       active_low_pins |= 1ULL << pin;
     }
   }
 
+  // Marks a pin in one of its expander's masks. Does nothing for a pin of the ESP32.
+  void mark_on_expander(gpio_num_t pin, uint16_t IoExpanderConfig::* mask) {
+    if (io_on_expander(pin)) {
+      expanders[expander_of(pin)].*mask |= 1 << expander_bit(pin);
+    }
+  }
+
   uint8_t output_level(int pin, uint8_t level) const {
-    bool inverted = pin >= 0 && pin < 64 && ((active_low_pins >> pin) & 1);
+    bool inverted = false;
+    if (io_on_expander(pin)) {
+      const size_t index = expander_of(pin);  // Out of range once a factory reset has cleared the config
+      inverted = index < expanders.size() && ((expanders[index].active_low >> expander_bit(pin)) & 1);
+    } else {
+      inverted = pin >= 0 && pin < 64 && ((active_low_pins >> pin) & 1);
+    }
     return inverted ? !level : level;
   }
 
@@ -288,5 +320,5 @@ void erase_board_config();
 // in which case the previous configuration is still the active one.
 bool store_board_config(const char* json, size_t length);
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 #endif  // _BOARD_CONFIG_H_

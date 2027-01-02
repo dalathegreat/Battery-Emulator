@@ -38,11 +38,13 @@ jobs:
           - board_name: "DFRobot Edge101"
             pio_env: "dfrobot_edge101_330"
           # A Unified image names the flash size it is built for, as _<n>M, and the
-          # web installer offers it the board files of boards with that much flash.
-          # Another size is another entry, with a PlatformIO environment of its own
-          # for that size's partition table.
+          # web installer offers it the board files of boards with at least that much
+          # flash. Another size is another entry, with a PlatformIO environment of its
+          # own for that size's partition table.
           - board_name: "Unified ESP32-S3_16M"
             pio_env: "unified_esp32s3"
+          - board_name: "Unified ESP32_8M"
+            pio_env: "unified_esp32"
 
     steps:
     - uses: actions/checkout@v7

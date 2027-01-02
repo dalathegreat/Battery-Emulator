@@ -6,7 +6,7 @@
    off grid, such as the 12 V the Fronius GEN24 puts on IO 0 to lock out the grid contactors, and
    an optocoupler brings that to a GPIO. */
 
-#if defined(HW_UNIFIED_S3) || defined(UNIT_TEST)
+#if defined(HW_UNIFIED) || defined(UNIT_TEST)
 
 #include <stdint.h>
 
@@ -52,14 +52,14 @@ inline bool inverter_off_grid_takeover() {
   return false;
 }
 
-#endif  // HW_UNIFIED_S3 || UNIT_TEST
+#endif  // HW_UNIFIED || UNIT_TEST
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 // Claims and sets up the input the board config enables. Call once the config has loaded.
 void init_inverter_off_grid();
 
 // Reads and debounces the input, then handles it. Call every 10 ms.
 void monitor_inverter_off_grid();
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
 #endif  // _COMM_INVERTER_OFF_GRID_H_

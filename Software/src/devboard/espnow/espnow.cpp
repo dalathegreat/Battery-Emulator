@@ -381,7 +381,7 @@ static void send_system_frame() {
   put_u8_field(ESPNOW_KEY_CONTACTORS, datalayer.system.status.contactors_engaged);
   put_bool_field(ESPNOW_KEY_DC_BUS_LIVE, datalayer.system.status.dc_bus_live);
   put_bool_field(ESPNOW_KEY_EQUIPMENT_STOP, datalayer.system.info.equipment_stop_active);
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
   // The power supply's alarm inputs, each only when the board config enables its port
   const PsuSignals& psu = psu_signals();
   if (psu.has_ac_ok) {
@@ -390,7 +390,7 @@ static void send_system_frame() {
   if (psu.has_bat_low) {
     put_bool_field(ESPNOW_KEY_POWERSUPPLY_BAT_LOW, psu.bat_low);
   }
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
 
   end_frame();
 }

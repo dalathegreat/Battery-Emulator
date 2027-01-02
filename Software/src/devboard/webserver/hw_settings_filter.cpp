@@ -1,6 +1,6 @@
 #include "hw_settings_filter.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include "../hal/board_config.h"
 
@@ -39,8 +39,15 @@ String unavailable_settings_css() {
     hide_field(css, "CNTCTRLTRI");
   }
   // PWM economizing opens beneath any of the three contactor switches, so only
-  // the switches still on the page may open it.
-  if (!cfg.has_contactors() || !cfg.has_second_battery_contactors() || !cfg.has_third_battery_contactors()) {
+  // the switches still on the page may open it, and only with a contactor on a pin
+  // of the ESP32: a GPIO expander has no PWM.
+  auto has_pwm = [](gpio_num_t pin) {
+    return pin != GPIO_NUM_NC && !io_on_expander(pin);
+  };
+  const bool pwm_first = has_pwm(cfg.positive) || has_pwm(cfg.negative);
+  const bool pwm_second = has_pwm(cfg.second_battery);
+  const bool pwm_third = has_pwm(cfg.third_battery);
+  if (!pwm_first || !pwm_second || !pwm_third) {
     String shown;
     auto opened_by = [&shown](bool on_page, const char* field) {
       if (on_page) {
@@ -48,9 +55,9 @@ String unavailable_settings_css() {
         shown += String("form[data-") + field + "=\"true\"] .if-anycntctrl";
       }
     };
-    opened_by(cfg.has_contactors(), "cntctrl");
-    opened_by(cfg.has_second_battery_contactors(), "cntctrldbl");
-    opened_by(cfg.has_third_battery_contactors(), "cntctrltri");
+    opened_by(pwm_first, "cntctrl");
+    opened_by(pwm_second, "cntctrldbl");
+    opened_by(pwm_third, "cntctrltri");
     hide_block(css, "if-anycntctrl");
     if (shown.length()) {
       css += shown + "{display:contents!important}";
@@ -133,4 +140,4 @@ String missing_ports(InverterProtocolType type) {
   return missing;
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED

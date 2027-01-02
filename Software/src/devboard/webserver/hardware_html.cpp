@@ -1,8 +1,9 @@
 #include "hardware_html.h"
 
-#ifdef HW_UNIFIED_S3
+#ifdef HW_UNIFIED
 
 #include <LittleFS.h>
+#include <esp_mac.h>  // esp_read_mac(), MACSTR
 #include <utility>
 #include <vector>
 #include "../../battery/BATTERIES.h"
@@ -47,6 +48,18 @@ std::vector<std::pair<comm_interface, const char*>> interface_users() {
     add(getCANInterfaceName(charger->interface()), "Charger");
   }
   return users;
+}
+
+// Worded as esptool does. The flash size is the flash chip's, not the image's.
+String chip_description() {
+  const unsigned revision = ESP.getChipRevision();  // 100 * major + minor
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char text[128];
+  snprintf(text, sizeof(text), "%s (revision&nbsp;v%u.%u), Flash&nbsp;size:&nbsp;%uMB, MAC:&nbsp;" MACSTR,
+           ESP.getChipModel(), revision / 100, revision % 100,
+           static_cast<unsigned>(ESP.getFlashChipSize() / (1024 * 1024)), MAC2STR(mac));
+  return text;
 }
 
 }  // namespace
@@ -167,8 +180,9 @@ String hardware_processor(const String& var) {
   content += "</div>";
 
   // ── Validation findings ────────────────────────────────────────────────────
+  content += "<div class='card'><small>" + chip_description() + "</small>";
   if (!cfg.issues.empty()) {
-    content += "<div class='card'><h3>Validation</h3><ul style='text-align:left'>";
+    content += "<h3 style='margin:10px 0 0'>Validation</h3><ul style='text-align:left'>";
     for (const auto& issue : cfg.issues) {
       content += "<li class='";
       content += (issue.level == ConfigIssueLevel::Error) ? "err" : "warn";
@@ -180,8 +194,11 @@ String hardware_processor(const String& var) {
       content += html_escape(issue.text.c_str());
       content += "</li>";
     }
-    content += "</ul></div>";
+    content += "</ul>";
+  } else if (cfg.valid) {
+    content += "<h3 style='margin:10px 0 0'>Validation passed</h3>";
   }
+  content += "</div>";
 
   // ── Upload ─────────────────────────────────────────────────────────────────
   // Built here, emitted last, and only when the partition holds something.
@@ -223,4 +240,4 @@ String hardware_processor(const String& var) {
   return content;
 }
 
-#endif  // HW_UNIFIED_S3
+#endif  // HW_UNIFIED
