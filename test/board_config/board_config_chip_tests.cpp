@@ -159,11 +159,21 @@ TEST_F(BoardConfigChipTest, FlashPins) {
 }
 
 TEST_F(BoardConfigChipTest, TheOtherPinsDriveAnLedWithoutAFinding) {
-  for (int pin : {0, 2, 4, 5, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33}) {
+  for (int pin : {0, 2, 4, 5, 13, 14, 15, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33}) {
     parse({pin_port("statusled", pin)});
     EXPECT_EQ(findings(), "") << pin;
     EXPECT_EQ(status(), PortStatus::Active) << pin;
   }
+}
+
+TEST_F(BoardConfigChipTest, PsramPinsOfTheWroverModulesOnlyWarn) {
+  const std::string text =
+      " is wired to the PSRAM on ESP32-WROVER series modules and cannot be used for anything else there\n";
+  parse({port("rs485", R"("gpio": {"tx": 17, "rx": 36, "de_re": 16})")});
+  EXPECT_EQ(findings(), "Warning: rs485: tx: IO17" + text + "Warning: rs485: de_re: IO16" + text);
+  EXPECT_EQ(status(), PortStatus::Active);
+  EXPECT_EQ(cfg.rs485_tx, GPIO_NUM_17);
+  EXPECT_EQ(cfg.rs485_de, GPIO_NUM_16);
 }
 
 TEST_F(BoardConfigChipTest, InputOnlyPinsCannotBeDriven) {
@@ -190,7 +200,7 @@ TEST_F(BoardConfigChipTest, InputOnlyPinsCannotBeDriven) {
 
 TEST_F(BoardConfigChipTest, InputOnlyPinsReceive) {
   parse({port("nativecan", R"("gpio": {"tx": 32, "rx": 35})"),
-         port("rs485", R"("gpio": {"tx": 17, "rx": 36, "de_re": 16})"),
+         port("rs485", R"("gpio": {"tx": 22, "rx": 36, "de_re": 21})"),
          port("spi", R"("id": "spi_1", "gpio": {"sck": 18, "mosi": 23, "miso": 39})"),
          port("mcp2518fd", R"("bus": "spi_1", "gpio": {"cs": 5, "int": 34})")});
   EXPECT_EQ(findings(), "");
