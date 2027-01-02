@@ -566,9 +566,26 @@ void TeslaBattery::
     clear_event(EVENT_BATTERY_SOC_RECALIBRATION, battery_index);
   }
   // Events: Warning
-  if (BMS_contactorState == 5) {  // BMS has detected welded contactor(s)
-    set_event_latched(EVENT_CONTACTOR_WELDED, 0, battery_index);
-  } else if (BMS_contactorState != 5) {
+  // Debounce the BMS "welded" contactor state (0x212 byte1 bits0-2 == 5). When a pack's
+  // contactor engages onto a DC link that is already energised to roughly pack voltage, the
+  // Tesla HVP can momentarily report WELDED: it sees voltage already present on the link side
+  // and cannot distinguish "closing onto a live bus" from a real weld, even though the
+  // contactor is healthy. The link can already be live for several reasons, e.g. a connected
+  // inverter whose DC-link capacitors are pre-charged to ~400 V, one or more parallel packs on
+  // a shared busbar, or any other external source holding the bus up. These false bursts are
+  // short (~0.5 s observed). Require the state to persist for WELD_DEBOUNCE_CYCLES consecutive
+  // 1 Hz update cycles before raising the fault, and use a non-latched event so it self-clears
+  // once the BMS reports a non-welded state again (a genuine weld keeps reporting 5, so it
+  // still latches within a few seconds and stays set).
+  if (BMS_contactorState == 5) {  // BMS reports welded contactor(s)
+    if (weld_persist_count < WELD_DEBOUNCE_CYCLES) {
+      weld_persist_count++;
+    }
+    if (weld_persist_count >= WELD_DEBOUNCE_CYCLES) {
+      set_event(EVENT_CONTACTOR_WELDED, 0, battery_index);
+    }
+  } else {
+    weld_persist_count = 0;
     clear_event(EVENT_CONTACTOR_WELDED, battery_index);
   }
 

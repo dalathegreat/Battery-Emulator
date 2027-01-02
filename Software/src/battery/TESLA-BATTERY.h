@@ -744,6 +744,10 @@ class TeslaBattery : public CanBattery {
   bool BMS_activeHeatingWorthwhile = false;   //Change to bool
   bool BMS_cpMiaOnHvs = false;                //Change to bool
   uint8_t BMS_contactorState = 0;
+  // Debounce for the BMS "welded" contactor state (0x212 == 5). update_values() runs at 1 Hz,
+  // so this counts consecutive 1 s samples reporting welded before a fault is raised.
+  static constexpr uint8_t WELD_DEBOUNCE_CYCLES = 3;  // require >=3 s of continuous "welded"
+  uint8_t weld_persist_count = 0;
   uint8_t BMS_state = 0;
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
