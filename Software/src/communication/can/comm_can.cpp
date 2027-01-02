@@ -101,7 +101,8 @@ bool init_CAN() {
     const uint32_t errorCode = init_native_can(nativeIt->second.speed, tx_pin, rx_pin);
     if (errorCode == 0) {
       native_can_initialized = true;
-      logging.println("Native Can ok");
+      logging.println("Native CAN OK");
+      /**
       logging.print("Bit Rate prescaler: ");
       logging.println(settingsespcan->mBitRatePrescaler);
       logging.print("Time Segment 1:     ");
@@ -120,8 +121,9 @@ bool init_CAN() {
       logging.print("Sample point:       ");
       logging.print(settingsespcan->samplePointFromBitStart());
       logging.println("%");
+**/
     } else {
-      logging.print("Error Native Can: 0x");
+      logging.print("Error Native CAN: 0x");
       logging.println(errorCode, HEX);
       return false;
     }
@@ -150,7 +152,7 @@ bool init_CAN() {
     }
 #endif
 
-    logging.println("Dual CAN Bus (ESP32+MCP2515) selected");
+    logging.println("Dual CAN Bus (ESP32+MCP2515) OK");
 
     if (rst_pin != GPIO_NUM_NC) {
       pinMode(rst_pin, OUTPUT);
@@ -170,7 +172,7 @@ bool init_CAN() {
     }
 
     if (can2515->begin({(int)addonIt->second.speed * 1000UL, quartz_frequency})) {
-      logging.println("MCP2515 CAN ok");
+      logging.println("MCP2515 CAN OK");
     } else {
       logging.println("MCP2515 CAN init failed");
       set_event(EVENT_CANMCP2515_INIT_FAILURE, 1);
@@ -234,7 +236,7 @@ bool init_CAN() {
     canfd = new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS()), esp32hal->MCP2517_SCK(),
                                esp32hal->MCP2517_SDI(), esp32hal->MCP2517_SDO(), cs_pin, int_pin);
 
-    logging.println("CAN FD add-on (ESP32+MCP2517) selected");
+    logging.println("CAN FD (ESP32+MCP2517) OK");
 
     // Data bit rate is 4x the arbitration bit rate. An f_osc of 0 autodetects.
     auto bitRate = (int)speed * 1000UL;
@@ -273,7 +275,7 @@ bool init_CAN() {
     canfd_2 =
         new MCP2518FD_Lite(spi_host_for_bus(esp32hal->MCP2517_BUS2()), sck_pin, sdi_pin, sdo_pin, cs_pin, int_pin);
 
-    logging.println("CAN FD add-on 2 (ESP32+MCP2517) selected");
+    logging.println("CAN FD 2 (ESP32+MCP2517) OK");
 
     auto speed = fdAddonIt_2->second.speed;
     auto bitRate = (int)speed * 1000UL;
