@@ -84,7 +84,7 @@ Logging logging;
 static std::list<Transmitter*> transmitters;
 void register_transmitter(Transmitter* transmitter) {
   transmitters.push_back(transmitter);
-  DEBUG_PRINTF("transmitter registered, total: %d\n", transmitters.size());
+  DEBUG_PRINTF("Transmitter registered, total: %d\n", transmitters.size());
 }
 
 // Initialization functions
