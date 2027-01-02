@@ -101,7 +101,8 @@ bool init_CAN() {
     const uint32_t errorCode = init_native_can(nativeIt->second.speed, tx_pin, rx_pin);
     if (errorCode == 0) {
       native_can_initialized = true;
-      logging.println("Native Can ok");
+      logging.println("Native CAN OK");
+/**
       logging.print("Bit Rate prescaler: ");
       logging.println(settingsespcan->mBitRatePrescaler);
       logging.print("Time Segment 1:     ");
@@ -120,8 +121,9 @@ bool init_CAN() {
       logging.print("Sample point:       ");
       logging.print(settingsespcan->samplePointFromBitStart());
       logging.println("%");
+**/
     } else {
-      logging.print("Error Native Can: 0x");
+      logging.print("Error Native CAN: 0x");
       logging.println(errorCode, HEX);
       return false;
     }
